@@ -1,0 +1,696 @@
+{
+ "format": "threefold.recording",
+ "version": 1,
+ "created": "2026-12-17T17:39:44.935Z",
+ "scene": "room",
+ "source": "scenes/room.js",
+ "params": {
+  "seed": 7,
+  "drawers": 3,
+  "belonging": 2
+ },
+ "visual": "final",
+ "fingerprint": "157e90cad6c5969e",
+ "toolchain": {
+  "node": "v26.15.0",
+  "three": "0.187.0",
+  "playwright-core": "1.66.0",
+  "defold": "1.14.2",
+  "defold_sha1": "6e41e89fcfe6b560631b4387edbe3740c398f73c",
+  "bob_sha256": "360254ced485cd1ed35c56143acefc3954ee3753745e110699643c9fc9cdf7c9",
+  "platform": "darwin-arm64",
+  "revision": "50db98d6a6d55c9101a733caea9a4c3159ad55f0",
+  "dirty": true
+ },
+ "fixed_rate": 60,
+ "bindings": "preview/input/game.input_binding",
+ "trace_every": 30,
+ "driven_by": "tour input_only",
+ "frames": 310,
+ "final_state": {
+  "inventory": {},
+  "stats": {
+   "lights": 3,
+   "meshes": 111,
+   "zones": 2,
+   "vertices": 24972,
+   "draw_calls": 31,
+   "collision_shapes": 29,
+   "batches": 31,
+   "unlit_batches": 0,
+   "materials": 20,
+   "scripts": 5,
+   "collision_bodies": 11,
+   "nodes": 157,
+   "motion_groups": 7,
+   "triangles": 8324
+  },
+  "audio": {
+   "right": 0,
+   "left": 0,
+   "level": 0
+  },
+  "animations": {},
+  "ok": true,
+  "flashlight": false,
+  "sounds": {},
+  "objects": {
+   "drawer_1": {
+    "t": 0,
+    "open": false,
+    "position": [
+     -0.75,
+     0.083999998867512,
+     -1.3480000495911
+    ]
+   },
+   "player": {
+    "inventory": {},
+    "position": [
+     0.029531192034483,
+     4.1909515857697e-8,
+     1.3600000143051
+    ]
+   },
+   "cassette": {
+    "position": [
+     -0.92521703243256,
+     0.37933298945427,
+     -1.3107709884644
+    ],
+    "collected": false
+   },
+   "drawer_2": {
+    "t": 0,
+    "open": false,
+    "position": [
+     -0.75,
+     0.3673329949379,
+     -1.3480000495911
+    ]
+   },
+   "radio": {
+    "position": [
+     1.1000000238419,
+     0.75999999046326,
+     -0.60000002384186
+    ]
+   },
+   "drawer_3": {
+    "t": 0,
+    "open": false,
+    "position": [
+     -0.75,
+     0.65066701173782,
+     -1.3480000495911
+    ]
+   },
+   "door": {
+    "t": 1,
+    "open": true,
+    "position": [
+     0.37000000476837,
+     0,
+     1.6599999666214
+    ]
+   }
+  },
+  "player": {
+   "pitch": 0,
+   "yaw": -1.1927080055488e-15,
+   "position": [
+    0.029531192034483,
+    -0.0083332918584347,
+    1.3600000143051
+   ]
+  },
+  "events": [
+   {
+    "seq": 1,
+    "type": "opening",
+    "object": "door",
+    "t": 0.11666666666667
+   },
+   {
+    "seq": 2,
+    "type": "opened",
+    "object": "door",
+    "t": 0.91666666666667
+   }
+  ],
+  "morphs": {},
+  "clock": 5.1666666666667,
+  "snapshot_version": 1,
+  "frame": 310,
+  "fixed_dt": 0.016666666666667
+ },
+ "trace": [
+  {
+   "objects": {
+    "drawer_1": {
+     "open": false,
+     "t": 0
+    },
+    "player": {
+     "inventory": {}
+    },
+    "cassette": {
+     "collected": false
+    },
+    "drawer_2": {
+     "open": false,
+     "t": 0
+    },
+    "radio": {},
+    "drawer_3": {
+     "open": false,
+     "t": 0
+    },
+    "door": {
+     "open": true,
+     "t": 0.479
+    }
+   },
+   "player": [
+    0.80000001192093,
+    -0.0083333132788539,
+    2.4433333873749
+   ],
+   "f": 30
+  },
+  {
+   "objects": {
+    "drawer_1": {
+     "open": false,
+     "t": 0
+    },
+    "player": {
+     "inventory": {}
+    },
+    "cassette": {
+     "collected": false
+    },
+    "drawer_2": {
+     "open": false,
+     "t": 0
+    },
+    "radio": {},
+    "drawer_3": {
+     "open": false,
+     "t": 0
+    },
+    "door": {
+     "open": true,
+     "t": 1
+    }
+   },
+   "player": [
+    0.80000001192093,
+    -0.0083332983776927,
+    1.6420639753342
+   ],
+   "f": 60
+  },
+  {
+   "objects": {
+    "drawer_1": {
+     "open": false,
+     "t": 0
+    },
+    "player": {
+     "inventory": {}
+    },
+    "cassette": {
+     "collected": false
+    },
+    "drawer_2": {
+     "open": false,
+     "t": 0
+    },
+    "radio": {},
+    "drawer_3": {
+     "open": false,
+     "t": 0
+    },
+    "door": {
+     "open": true,
+     "t": 1
+    }
+   },
+   "player": [
+    0.80000001192093,
+    -0.0083333179354668,
+    0.84084093570709
+   ],
+   "f": 90
+  },
+  {
+   "objects": {
+    "drawer_1": {
+     "open": false,
+     "t": 0
+    },
+    "player": {
+     "inventory": {}
+    },
+    "cassette": {
+     "collected": false
+    },
+    "drawer_2": {
+     "open": false,
+     "t": 0
+    },
+    "radio": {},
+    "drawer_3": {
+     "open": false,
+     "t": 0
+    },
+    "door": {
+     "open": true,
+     "t": 1
+    }
+   },
+   "player": [
+    0.80000001192093,
+    -0.0083333039656281,
+    0.040841154754162
+   ],
+   "f": 120
+  },
+  {
+   "objects": {
+    "drawer_1": {
+     "open": false,
+     "t": 0
+    },
+    "player": {
+     "inventory": {}
+    },
+    "cassette": {
+     "collected": false
+    },
+    "drawer_2": {
+     "open": false,
+     "t": 0
+    },
+    "radio": {},
+    "drawer_3": {
+     "open": false,
+     "t": 0
+    },
+    "door": {
+     "open": true,
+     "t": 1
+    }
+   },
+   "player": [
+    0.80000001192093,
+    -0.0083333030343056,
+    0.014999991282821
+   ],
+   "f": 150
+  },
+  {
+   "objects": {
+    "drawer_1": {
+     "open": false,
+     "t": 0
+    },
+    "player": {
+     "inventory": {}
+    },
+    "cassette": {
+     "collected": false
+    },
+    "drawer_2": {
+     "open": false,
+     "t": 0
+    },
+    "radio": {},
+    "drawer_3": {
+     "open": false,
+     "t": 0
+    },
+    "door": {
+     "open": true,
+     "t": 1
+    }
+   },
+   "player": [
+    0.59554916620255,
+    -0.0083332937210798,
+    -0.0091267330572009
+   ],
+   "f": 180
+  },
+  {
+   "objects": {
+    "drawer_1": {
+     "open": false,
+     "t": 0
+    },
+    "player": {
+     "inventory": {}
+    },
+    "cassette": {
+     "collected": false
+    },
+    "drawer_2": {
+     "open": false,
+     "t": 0
+    },
+    "radio": {},
+    "drawer_3": {
+     "open": false,
+     "t": 0
+    },
+    "door": {
+     "open": true,
+     "t": 1
+    }
+   },
+   "player": [
+    0.25271818041801,
+    -0.0083332983776927,
+    -0.0097502591088414
+   ],
+   "f": 210
+  },
+  {
+   "objects": {
+    "drawer_1": {
+     "open": false,
+     "t": 0
+    },
+    "player": {
+     "inventory": {}
+    },
+    "cassette": {
+     "collected": false
+    },
+    "drawer_2": {
+     "open": false,
+     "t": 0
+    },
+    "radio": {},
+    "drawer_3": {
+     "open": false,
+     "t": 0
+    },
+    "door": {
+     "open": true,
+     "t": 1
+    }
+   },
+   "player": [
+    0.029531234875321,
+    -0.0083332993090153,
+    -0.15560811758041
+   ],
+   "f": 240
+  },
+  {
+   "objects": {
+    "drawer_1": {
+     "open": false,
+     "t": 0
+    },
+    "player": {
+     "inventory": {}
+    },
+    "cassette": {
+     "collected": false
+    },
+    "drawer_2": {
+     "open": false,
+     "t": 0
+    },
+    "radio": {},
+    "drawer_3": {
+     "open": false,
+     "t": 0
+    },
+    "door": {
+     "open": true,
+     "t": 1
+    }
+   },
+   "player": [
+    0.029531199485064,
+    -0.0083333030343056,
+    0.64439183473587
+   ],
+   "f": 270
+  },
+  {
+   "objects": {
+    "drawer_1": {
+     "open": false,
+     "t": 0
+    },
+    "player": {
+     "inventory": {}
+    },
+    "cassette": {
+     "collected": false
+    },
+    "drawer_2": {
+     "open": false,
+     "t": 0
+    },
+    "radio": {},
+    "drawer_3": {
+     "open": false,
+     "t": 0
+    },
+    "door": {
+     "open": true,
+     "t": 1
+    }
+   },
+   "player": [
+    0.029531143605709,
+    -0.0083333514630795,
+    1.3866666555405
+   ],
+   "f": 300
+  }
+ ],
+ "events": [
+  {
+   "f": 7,
+   "type": "keydown",
+   "code": "KeyE",
+   "key": "e",
+   "keyCode": 69
+  },
+  {
+   "f": 8,
+   "type": "keyup",
+   "code": "KeyE",
+   "key": "e",
+   "keyCode": 69
+  },
+  {
+   "f": 26,
+   "type": "keydown",
+   "code": "KeyW",
+   "key": "w",
+   "keyCode": 87
+  },
+  {
+   "f": 141,
+   "type": "keyup",
+   "code": "KeyW",
+   "key": "w",
+   "keyCode": 87
+  },
+  {
+   "f": 144,
+   "type": "mousemove",
+   "x": 640,
+   "y": 360
+  },
+  {
+   "f": 146,
+   "type": "mousemove",
+   "x": 630,
+   "y": 360
+  },
+  {
+   "f": 147,
+   "type": "mousemove",
+   "x": 621,
+   "y": 360
+  },
+  {
+   "f": 148,
+   "type": "mousemove",
+   "x": 612,
+   "y": 360
+  },
+  {
+   "f": 149,
+   "type": "mousemove",
+   "x": 603,
+   "y": 360
+  },
+  {
+   "f": 150,
+   "type": "mousemove",
+   "x": 594,
+   "y": 360
+  },
+  {
+   "f": 151,
+   "type": "mousemove",
+   "x": 585,
+   "y": 360
+  },
+  {
+   "f": 152,
+   "type": "mousemove",
+   "x": 575,
+   "y": 360
+  },
+  {
+   "f": 153,
+   "type": "mousemove",
+   "x": 566,
+   "y": 360
+  },
+  {
+   "f": 154,
+   "type": "mousemove",
+   "x": 557,
+   "y": 360
+  },
+  {
+   "f": 155,
+   "type": "mousemove",
+   "x": 548,
+   "y": 360
+  },
+  {
+   "f": 156,
+   "type": "mousemove",
+   "x": 539,
+   "y": 360
+  },
+  {
+   "f": 157,
+   "type": "mousemove",
+   "x": 530,
+   "y": 360
+  },
+  {
+   "f": 162,
+   "type": "keydown",
+   "code": "KeyW",
+   "key": "w",
+   "keyCode": 87
+  },
+  {
+   "f": 222,
+   "type": "keyup",
+   "code": "KeyW",
+   "key": "w",
+   "keyCode": 87
+  },
+  {
+   "f": 224,
+   "type": "mousemove",
+   "x": 539,
+   "y": 360
+  },
+  {
+   "f": 225,
+   "type": "mousemove",
+   "x": 548,
+   "y": 360
+  },
+  {
+   "f": 226,
+   "type": "mousemove",
+   "x": 557,
+   "y": 360
+  },
+  {
+   "f": 227,
+   "type": "mousemove",
+   "x": 566,
+   "y": 360
+  },
+  {
+   "f": 228,
+   "type": "mousemove",
+   "x": 575,
+   "y": 360
+  },
+  {
+   "f": 229,
+   "type": "mousemove",
+   "x": 585,
+   "y": 360
+  },
+  {
+   "f": 230,
+   "type": "mousemove",
+   "x": 594,
+   "y": 360
+  },
+  {
+   "f": 231,
+   "type": "mousemove",
+   "x": 603,
+   "y": 360
+  },
+  {
+   "f": 232,
+   "type": "mousemove",
+   "x": 612,
+   "y": 360
+  },
+  {
+   "f": 233,
+   "type": "mousemove",
+   "x": 621,
+   "y": 360
+  },
+  {
+   "f": 234,
+   "type": "mousemove",
+   "x": 630,
+   "y": 360
+  },
+  {
+   "f": 235,
+   "type": "mousemove",
+   "x": 640,
+   "y": 360
+  },
+  {
+   "f": 240,
+   "type": "keydown",
+   "code": "KeyS",
+   "key": "s",
+   "keyCode": 83
+  },
+  {
+   "f": 300,
+   "type": "keyup",
+   "code": "KeyS",
+   "key": "s",
+   "keyCode": 83
+  }
+ ],
+ "canvas": [
+  1280,
+  720
+ ],
+ "viewport": [
+  1280,
+  720
+ ],
+ "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36"
+}

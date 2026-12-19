@@ -1,0 +1,158 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { buildComponents, dataModule, inputBindings, installPerspective } from 'threefold/components';
+import { ROOT } from '../packages/scripts/build.mjs';
+
+function fixture(t) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'threefold-components-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const source = path.join(tmp, 'game');
+  const project = path.join(tmp, 'project');
+  fs.mkdirSync(source);
+  return {
+    source, project,
+    write: (name, code) => fs.writeFileSync(path.join(source, name), code),
+    read: name => fs.readFileSync(path.join(project, name), 'utf8'),
+  };
+}
+
+test('TypeScript game and GUI share one module and expose only actual callbacks', t => {
+  const { source, project, write, read } = fixture(t);
+  write('state.ts', 'export const model = { score: 0 }');
+  write('game.ts', `
+    import { model } from './state';
+    export function init() { model.score = 42 }
+    export function on_input() { model.score++ }
+    export const noise = "function ____exports.final(";
+    export const update = 1;
+  `);
+  write('hud.ts', `
+    import { model } from './state';
+    export function update() {
+      const label = gui.get_node("score");
+      gui.set_pivot(label, gui.PIVOT_CENTER);
+      gui.set_text(label, tostring(model.score));
+    }
+  `);
+  const entries = { 'main/game.script': 'game.ts', 'hud.gui_script': 'hud.ts' };
+  const declarations = path.join(project, 'defold.d.ts');
+  buildComponents({ source, project, entries, declarations });
+  assert.equal(fs.existsSync(path.join(project,'threefold/stdlib/bodycam.lua')), false);
+  assert.match(read('defold.d.ts'), /WINDOW_EVENT_FOCUS_LOST/);
+  for (const name of ['game', 'hud']) assert.match(read(name + '.lua'), /require\("state"\)/);
+  assert.match(read('main/game.script'), /on_input = component.on_input/);
+  assert.doesNotMatch(read('main/game.script'), /update|final|noise/);
+  assert.match(read('hud.gui_script'), /update = component.update/);
+  assert.match(read('hud.lua'), /gui\.PIVOT_CENTER/);
+  assert.throws(() => buildComponents({ source, project, entries: { 'bad.script': 'state.ts' } }), /No exported/);
+  assert.throws(() => buildComponents({ source, project, entries: { '../bad.script': 'game.ts' } }), /Invalid component/);
+  const lastGood = read('game.lua');
+  write('game.ts', 'export function init() { const x: number = "bad"; }');
+  assert.throws(() => buildComponents({ source, project, entries }), /game.ts.*TS2322/);
+  assert.equal(read('game.lua'), lastGood);
+});
+
+test('native data handles Lua keywords, control characters and one-based lists', () => {
+  assert.match(dataModule({ end: ['a\nb', true, 0.00000001234567] }), /\["end"\]=\{"a\\010b",true,1.234567e-8\}/);
+  assert.throws(() => dataModule({ bad: NaN }), /finite/);
+  assert.equal(inputBindings({ keys: { LSHIFT: 'run' }, mouse: { LEFT: 'use' } }),
+    'key_trigger { input: KEY_LSHIFT action: "run" }\nmouse_trigger { input: MOUSE_BUTTON_LEFT action: "use" }\n');
+  assert.throws(() => inputBindings({ keys: { W: 'bad"' } }), /Invalid/);
+});
+
+test('perspective effects are staged in the game with the meter before the final pass', t => {
+  const { project, read } = fixture(t);
+  fs.cpSync(path.join(ROOT, 'preview/main/renderer'), path.join(project, 'main/renderer'), { recursive: true });
+  installPerspective({ project, passes: { skinned: false, morph: false }, effects: { scale: 1.125 } });
+  const render = read('main/renderer/preview.render_script');
+  assert.match(render, /scale=1\.125/);
+  assert.match(render, /meter\(self\)\s+fx\.finish/);
+  assert.match(read('stdlib/postfx/finish.fp'), /sensorColor\(rgb,uv\)/);
+  assert.match(read('stdlib/postfx/meter.material'), /\/stdlib\/postfx\/meter.fp/);
+  const materials = read('main/renderer/preview.render');
+  assert.throws(() => installPerspective({ project }), /already installed/);
+  assert.equal(read('main/renderer/preview.render'), materials);
+  assert.throws(() => installPerspective({ project, effects: { missing: 2 } }), /Invalid effect/);
+});
+
+test('chest lamps compile without a viewmodel and reject conflicting light sources', async () => {
+  const { deriveLighting } = await import('../packages/compiler/lighting.mjs');
+  const { normalize } = await import('threefold/scene');
+  const { compile } = await import('threefold/compiler');
+  const THREE = await import('three');
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+  const scene = compile(normalize(mesh, { id: 'mounted_light' }));
+  const flashlight = { mount: 'chest', shadow: true, bounce: .34, softRadius: 1.24, angle: 34, range: 14 };
+  const { lighting } = deriveLighting(scene, { player: { flashlight } });
+  assert.equal(lighting.flashlight.mount, 'chest');
+  assert.equal(lighting.flashlight.shadow, true);
+  assert.equal(lighting.flashlight.soft_radius, 1.24);
+  assert.equal(lighting.flashlight.bounce, .34);
+  for (const invalid of [{bounce: -1}, {bounce: 1.5}, {bounce: NaN}, {shadow: false}]) {
+    const problems = [];
+    deriveLighting(scene, { player: { flashlight: {...flashlight,...invalid} } }, (...args) => problems.push(args));
+    assert.equal(problems[0][1], 'flashlight-bounce');
+  }
+  const errors = [];
+  const invalid = { ...flashlight, light: 'held_spot' };
+  deriveLighting(scene, { player: { flashlight: invalid } }, (...args) => errors.push(args));
+  assert.deepEqual(errors[0].slice(0, 2), ['error', 'flashlight-mount']);
+  const legacy = deriveLighting(scene, { player: { flashlight: { intensity: 17 } } });
+  assert.equal(legacy.lighting.flashlight.mount, undefined);
+});
+
+test('camera harness is compiled into a standalone game only when imported', t => {
+  const { source, project, write, read } = fixture(t);
+  write('entry.ts', `
+    import { updateHarness, type Motion } from 'threefold/stdlib/bodycam';
+    const motion: Motion = {};
+    export function update(self: unknown, dt: number) {
+      return updateHarness(motion, { x: 0, z: 0, eye: 1.5, yaw: 0 }, dt, true, true)
+    }
+  `);
+  buildComponents({ source, project, entries: { 'game.script': 'entry.ts' } });
+  assert.match(read('entry.lua'), /require\("threefold.stdlib.bodycam"\)/);
+  assert.match(read('threefold/stdlib/bodycam.lua'), /function ____exports.updateHarness/);
+});
+
+test('interior AO shades static contacts and excludes moving or distant geometry', async () => {
+  const { bakeInteriorAO } = await import('threefold/compiler');
+  const floor = [0,0,0, 0,0,.12, .12,0,0];
+  const receiver = { group: 'room', positions: [...floor, ...floor.map((v,i)=> i%3===0 ? v+20 : v)],
+    normals: Array(6).fill([0,1,0]).flat() };
+  // A small downward-facing slab immediately over the first triangle.
+  const slab = { group: 'door', positions: [-.3,.04,-.3, .7,.04,-.3, -.3,.04,.7],
+    normals: Array(3).fill([0,-1,0]).flat() };
+  const scene = { ir: { nodes: [{ id: 'room' }] }, batches: [receiver,slab] };
+  const volumes = [{ position: [0,0,0], size: [2,2,2] }];
+  assert.equal(bakeInteriorAO(scene, volumes).shaded, 0);
+  assert.equal(slab.ao, undefined);
+  slab.group = 'room';
+  assert.ok(bakeInteriorAO(scene, volumes).shaded >= 3);
+  assert.ok(receiver.ao[0] < .6);
+  assert.deepEqual([...receiver.ao.slice(3)], [1,1,1]);
+  assert.throws(() => bakeInteriorAO(scene, [{position:[0,0,0],size:[0,1,1]}]), /volume/);
+});
+
+test('component compatibility checks resolve symbols, including shadowed names', t => {
+  const {source, project, write, read} = fixture(t);
+  const warnings = [];
+  const build = () => buildComponents({source, project, entries: {'boot.script':'main.ts'},
+    onWarning: message => warnings.push(message)});
+  write('main.ts', 'export function init(){ print(Date.now()) }');
+  assert.throws(build, /main.ts\(1,.*TS99001.*Date/);
+  assert.equal(fs.existsSync(path.join(project,'main.lua')), false);
+  write('main.ts', `
+    const JSON = { encode: (v: string) => v }
+    export function init() {
+      const data = { Date: "today", value: "" }
+      print(JSON.encode(data.Date), data.value || "unset", data.value ?? "untouched")
+    }`);
+  build();
+  assert.match(read('main.lua'), /today/);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /main.ts\(5,.*TS99002/);
+});

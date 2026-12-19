@@ -1,0 +1,3 @@
+material: "/stdlib/postfx/finish.material"
+vertices: "/stdlib/postfx/screen.buffer"
+position_stream: "position"

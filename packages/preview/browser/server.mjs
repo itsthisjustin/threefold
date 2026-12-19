@@ -1,0 +1,63 @@
+// Browser preview server. Serves the preview app, three, the ThreeFold
+// packages and the authored source straight from disk (reload the page to see
+// edits; no build step). TypeScript sources are type-stripped on the fly with
+// Node's own stripper, like `node` does when it runs them.
+//
+//   GET /                       the preview app
+//   GET /api/config             { source, params }
+//   GET /api/compiled           collision shapes and motion groups from the compiler (overlays)
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { stripTypeScriptTypes } from 'node:module';
+import { serve } from '../automation/session.mjs';
+
+export async function startPreviewServer({ root, source, sets = {}, port = 0, visual = 'final' }) {
+  // A standalone quickstart keeps its imports beside the scene. Serve just
+  // that directory under /src/ and keep the SDK packages under /packages/.
+  const sourceRoot = path.relative(root, source).startsWith('..') ? path.dirname(source) : root;
+  const rel = path.relative(sourceRoot, source);
+  const json = (res, obj) => { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+
+  const handler = async (req, res) => {
+    const url = new URL(req.url, 'http://x');
+    const p = url.pathname;
+    if (p === '/' || p === '/index.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+      res.end(fs.readFileSync(path.join(root, 'packages/preview/browser/index.html')));
+      return true;
+    }
+    if (p === '/api/config') { json(res, { source: `/src/${rel}`, params: sets, visual }); return true; }
+    if (p === '/api/compiled') {
+      const { normalize } = await import('../../scene/index.mjs');
+      const { compile } = await import('../../compiler/compile.mjs');
+      const mod = await import(pathToFileURL(source).href + `?v=${Date.now()}`);
+      const params = { ...Object.fromEntries(Object.entries(mod.params || {}).map(([k, s]) => [k, s.default])), ...sets };
+      const obj = typeof mod.default === 'function' ? await mod.default(params) : mod.default;
+      const c = compile(normalize(obj.isObject3D ? obj : obj.root, { id: 'preview' }));
+      json(res, {
+        stats: c.stats,
+        groups: [...c.groups.values()].map((g) => ({ id: g.id, world: g.world })),
+        bodies: c.bodies.map((b) => ({ group: b.group, type: b.type, collision_group: b.collision_group, shapes: b.shapes })),
+        diagnostics: c.diagnostics,
+      });
+      return true;
+    }
+    if (p.startsWith('/src/') && p.endsWith('.ts')) {
+      const f = path.join(sourceRoot, p.slice(5));
+      if (!f.startsWith(sourceRoot + path.sep) || !fs.existsSync(f)) return false;
+      res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' });
+      res.end(stripTypeScriptTypes(fs.readFileSync(f, 'utf8')));
+      return true;
+    }
+    return false;
+  };
+  const server = await serve([
+    ['/node_modules/', path.join(root, 'node_modules')],
+    ['/packages/', path.join(root, 'packages')],
+    ['/src/', sourceRoot],
+  ], handler);
+  if (port) { server.close(); await new Promise((ok) => server.listen(port, '127.0.0.1', ok)); }
+  return server;
+}

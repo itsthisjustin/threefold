@@ -1,0 +1,92 @@
+# Agent Guide
+
+ThreeFold is designed from the ground up for coding agents (Claude Code, Codex, Cursor, Antigravity, Gemini CLI, and similar tools). Every step — authoring, compiling, rendering, inspecting, and playtesting — can run from the command line without a GUI editor.
+
+## Game source
+
+Build the world in Three.js (JS or TS). Write all new game behavior in TypeScript,
+including input, camera behavior, menus, HUD, saves and level flow. Use
+`defineScript` from `threefold/runtime` and attach the entry point through
+`userData.threefold.script` or `player.script`. Paths are relative to the scene.
+Use supported Defold APIs from TypeScript.
+
+Do not handwrite game Lua, Defold `.script`, `.gui_script` or `.render_script`
+files, replace the SDK host, patch generated resources or bypass script compilation.
+This applies even when a game already has a custom Lua host. Keep legacy behavior
+working and identify the integration needed to run TypeScript before adding features.
+
+If a capability is missing, describe the gap. When SDK changes are in scope,
+implement reusable support in the SDK with a test and expose it to game authors.
+Otherwise report the limitation before taking a native approach. Keep engine Lua
+and shader implementation in the SDK unless the user explicitly requests a custom host.
+
+For a project that already owns a Defold collection, use `buildComponents`
+from `threefold/components` for TypeScript game and GUI entry points.
+See `docs/components.md` in the SDK checkout. Verify these callbacks in the
+actual project bundle. Scene validation only covers scene scripts.
+
+For scene scripts, run `threefold validate <scene> --json` and check the expected entry points in
+`scripts`. Built-in scripts alone can pass validation. Prove the behavior with a
+tour in Defold.
+
+## How agents learn ThreeFold (without pointing them at this repo)
+
+There are **three** ways an agent can work with ThreeFold from any project directory:
+
+### 1. Standalone project scaffolding (`threefold init`)
+
+When you run `threefold init my-game`, ThreeFold writes:
+- `AGENTS.md` — concise project-level workflow and CLI commands.
+- `CLAUDE.md` — `@AGENTS.md`, loaded automatically by Claude Code.
+- `.agents/skills/threefold/SKILL.md` — the full portable Agent Skill, discovered automatically by skill-aware agents.
+
+Run `cd my-game && npm install`. Keep the linked SDK checkout in place. Edit `scenes/main.js` and scripts under `scenes/scripts/` (`scripts/` in the room quickstart). Use `npm run render` and `npm run tour` to capture and check the result.
+
+### 2. Global Agent Skill (`threefold skill install`)
+
+If you want your coding agent to know ThreeFold across *all* workspaces (even before running `threefold init`), install the portable Agent Skill (`skills/threefold/SKILL.md`):
+
+```bash
+threefold skill install            # -> ~/.agents/skills/threefold/SKILL.md
+threefold skill install --claude   # -> ~/.claude/skills/threefold/SKILL.md
+threefold skill install --project  # -> ./.agents/skills/threefold/SKILL.md
+```
+
+The skill follows the open Agent Skills format (`SKILL.md` with YAML frontmatter) and gives the agent the full authoring/scripting/verification workflow plus explicit guardrails on what is not implemented yet.
+
+### 3. Machine-readable web docs (`llms.txt`)
+
+When hosting the documentation website (`site/`), `site/llms.txt` provides a clean, LLM-optimized index and quick reference so agents given only the website URL can read the workflow and API directly.
+
+## Machine-friendly CLI design
+
+Every `threefold` command is designed for programmatic agent use:
+
+- **Structured JSON output:** pass `--json` to `list`, `describe`, `inspect`, or `validate` for parseable output.
+- **Live schema discovery:**
+  - `threefold help` — text overview of commands and flags.
+  - `threefold schema metadata` — exact JSON schema for `userData.threefold`.
+  - `threefold list assets` & `threefold describe <asset-id>` — registered procedural assets and their typed parameter schemas.
+- **Deterministic exit codes:**
+  - `0` — success
+  - `1` — validation, test, tour, or assertion failure
+  - `2` — CLI usage error
+  - `3` — build or screenshot capture failure
+  - `4` — environment/toolchain problem (run `threefold doctor`)
+
+## The agent verification loop
+
+A disciplined agent loop in ThreeFold follows four rules:
+
+1. **Always check `.threefold/NEXT.md` first** if it exists in an existing project, and run `threefold checkpoint verify` before making changes.
+2. **A successful build is not visual success.** Run `threefold render <scene> --views all` and **open the PNGs** with an image-reading tool. Compare against Three.js with `threefold compare <scene>`. Choose thresholds for the scene after reviewing the differences.
+3. **Screenshots are not gameplay.** Prove every interactive mechanic with `threefold tour <scene> --tour all` using `walk`, `look`, `use`, and real `input` steps — not `player` teleports or `interact` shortcuts.
+4. **Prove your tests can fail.** Write paired tours (intended path, alternative path, blocked/failure cases, recovery, reset, persistence across `reload`), then temporarily break the mechanic to confirm the tour fails before trusting it.
+
+## Recommended starter prompts
+
+**Starting a brand-new game:**
+> Use the ThreeFold skill to scaffold a new project in `./my-game` with `threefold init`, install dependencies, verify `npx threefold doctor`, and build a small interactive puzzle room with a locked door, a key inside a drawer, and paired tours proving both the happy path and locked-door failure. Render all views and show me the screenshots.
+
+**Working inside the ThreeFold repo:**
+> Read `AGENTS.md`, run `bin/threefold doctor`, then render and tour `scenes/quickstart_bellwether.js` and show me the screenshots.

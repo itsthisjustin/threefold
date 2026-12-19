@@ -1,0 +1,38 @@
+{
+  "name": "threefold",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ThreeFold: Three.js in, native Defold games out, built and verified by coding agents",
+  "homepage": "https://threefold.build",
+  "repository": "https://github.com/itsthisjustin/threefold",
+  "bugs": "https://github.com/itsthisjustin/threefold/issues",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "threefold": "./bin/threefold"
+  },
+  "engines": {
+    "node": ">=23.6"
+  },
+  "dependencies": {
+    "playwright-core": "^1.50.0",
+    "three": "0.187.0"
+  },
+  "exports": {
+    "./authoring": "./packages/authoring/index.mjs",
+    "./scene": "./packages/scene/index.mjs",
+    "./compiler": "./packages/compiler/compile.mjs",
+    "./runtime": {
+      "types": "./packages/scripts/types/runtime.d.ts"
+    },
+    "./stdlib/bodycam": "./stdlib/bodycam.ts",
+    "./components": "./packages/scripts/project.mjs"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "@ts-defold/types": "1.2.90",
+    "jpeg-js": "^0.4.4",
+    "typescript": "6.0.2",
+    "typescript-to-lua": "1.37.5"
+  }
+}

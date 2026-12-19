@@ -1,0 +1,24 @@
+#version 140
+// Keep the mesh buffer resident. Both the main and depth passes transform
+// the original positions with the object's world matrix.
+
+in highp vec4 position;
+in highp vec2 texcoord0;
+
+out highp vec2 var_texcoord0;
+
+#include "/main/shaders/threefold_wind.glsl"
+uniform vs_uniforms
+{
+    highp vec4 wind;
+    highp mat4 mtx_world;
+    highp mat4 mtx_light;
+};
+
+void main()
+{
+    var_texcoord0 = texcoord0;
+    vec4 world = mtx_world * vec4(position.xyz, 1.0);
+    world.xyz += wind_offset(world.xyz, wind);
+    gl_Position = mtx_light * world;
+}

@@ -1,0 +1,71 @@
+#version 140
+// threefold PBR-lite vertex program for skinned meshes (Three.js SkinnedMesh).
+// Same outputs as threefold.vp, so it shares threefold.fp.
+//
+// The material uses VERTEX_SPACE_LOCAL: positions and normals arrive in the
+// mesh's bind space, untouched by the engine. Each bone's skinning matrix
+// (world transform x boneInverse x bindMatrix, set every frame by
+// threefold.runtime.skin) is three rows of `bones`; four weighted bones per
+// vertex take the vertex straight to world space, as Three.js does.
+
+in highp vec4 position;
+in mediump vec3 normal;
+in highp vec2 texcoord0;
+in highp vec2 texcoord1;        // second UV set (a light map on uv1; 0 when absent)
+in mediump vec4 color;
+in mediump float ao;
+in mediump vec4 skin_index;
+in mediump vec4 skin_weight;
+in highp float morph_vertex;      // morph targets (threefold_morph.glsl), applied before skinning
+
+out highp vec4 var_position;
+out mediump vec3 var_normal;
+out highp vec2 var_texcoord0;
+out highp vec2 var_texcoord1;
+out mediump vec4 var_color;
+out mediump float var_ao;
+out highp vec4 var_light_pos;
+
+uniform vs_uniforms
+{
+    highp mat4 mtx_view;
+    highp mat4 mtx_proj;
+    highp mat4 mtx_light;
+    highp vec4 shadow_vs;
+    highp vec4 bones[192];   // 64 bones x 3 rows (row-major 3x4)
+    highp vec4 morph_info;
+    highp vec4 morph_scale;
+    highp vec4 morph_weights[16];
+};
+
+uniform highp sampler2D morph_data;
+
+#include "/main/shaders/threefold_morph.glsl"
+
+mat4 bone(float i)
+{
+    int k = int(i + 0.5) * 3;
+    // rows -> a column-major mat4
+    vec4 r0 = bones[k], r1 = bones[k + 1], r2 = bones[k + 2];
+    return mat4(r0.x, r1.x, r2.x, 0.0,
+                r0.y, r1.y, r2.y, 0.0,
+                r0.z, r1.z, r2.z, 0.0,
+                r0.w, r1.w, r2.w, 1.0);
+}
+
+void main()
+{
+    mat4 skin = bone(skin_index.x) * skin_weight.x + bone(skin_index.y) * skin_weight.y
+              + bone(skin_index.z) * skin_weight.z + bone(skin_index.w) * skin_weight.w;
+    vec3 p = position.xyz, n = normal;
+    apply_morph(p, n);
+    vec4 world = vec4((skin * vec4(p, 1.0)).xyz, 1.0);
+    var_position = world;
+    var_normal = normalize(mat3(skin) * n);
+    var_texcoord0 = texcoord0;
+    var_texcoord1 = texcoord1;
+    var_color = color;
+    var_ao = ao;
+    var_light_pos = mtx_light * vec4(world.xyz + var_normal * shadow_vs.x, 1.0);
+    gl_Position = mtx_proj * mtx_view * world;
+}

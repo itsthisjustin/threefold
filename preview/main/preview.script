@@ -1,0 +1,330 @@
+-- ThreeFold preview host.
+-- Everything it shows comes from main/generated/scene.lua, written by the
+-- compiler (`threefold compile|render` for Three.js scenes) or by the Lua
+-- asset pipeline (`threefold render <lua asset>`). It:
+--   1. applies material + lighting constants to every mesh component,
+--   2. drives the camera: a named view (?view=<name>, or the threefold.view
+--      config key on desktop), an inspection camera set by automation, or the
+--      first-person player when the scene has one,
+--   3. runs the script host (forwarding input to scripts' onInput) and the
+--      automation bridge; the player is an ordinary script (stdlib/player.ts)
+--      that the bridge drives through messages (pose, walk, use),
+--   4. signals readiness after a few rendered frames
+--      (window.threefold_ready in HTML5, and a THREEFOLD_READY log line).
+
+local scene = require("main.generated.scene")
+local scripts = require("main.generated.scripts")
+local api = require("threefold.runtime.api")
+local animation = require("threefold.runtime.animation")
+local skin = require("threefold.runtime.skin")
+local morph = require("threefold.runtime.morph")
+local audio = require("threefold.runtime.audio")
+local lights = require("threefold.runtime.lights")
+local probes = require("threefold.runtime.probes")
+local shaders = require("threefold.runtime.shaders")
+local state = require("threefold.runtime.state")
+local bridge = require("threefold.runtime.bridge")
+local interact = require("threefold.runtime.interact")
+
+local READY_AFTER_FRAMES = 5
+
+local function v3(t) return vmath.vector3(t[1], t[2], t[3]) end
+
+local function js_string(s)
+    return "'" .. tostring(s):gsub("\\", "\\\\"):gsub("'", "\\'"):gsub("\n", "\\n") .. "'"
+end
+
+local function query(name)
+    if html5 then
+        local v = html5.run("new URLSearchParams(window.location.search).get('" .. name .. "') || ''")
+        if v and v ~= "" then return v end
+    end
+    local v = sys.get_config_string("threefold." .. name, "")
+    if v ~= "" then return v end
+    return nil
+end
+
+local function signal(kind, detail)
+    print("THREEFOLD_" .. kind .. " " .. tostring(detail))
+    if html5 then
+        if kind == "READY" then
+            html5.run("window.threefold_ready = " .. js_string(detail))
+        else
+            html5.run("window.threefold_error = " .. js_string(detail))
+        end
+    end
+end
+
+local presentation = require("threefold.runtime.presentation")
+local mesh_urls = presentation.mesh_urls
+local apply_materials = presentation.apply_materials
+local apply_unlit = presentation.apply_unlit
+local send_camera = presentation.send_camera
+local current_camera = presentation.current_camera
+local place_viewmodels = presentation.place_viewmodels
+local update_flashlight = presentation.update_flashlight
+
+-- the player is the object with id "player" (stdlib/player.ts, or the game's own
+-- script answering the same messages: pose, walk, use)
+local PLAYER = "player"
+local function player_go()
+    local rec = state.objects[PLAYER]
+    return rec and rec.go
+end
+local function to_player(message, data)
+    local r, err = interact.message(PLAYER, message, data)
+    if err then return { ok = false, error = err } end
+    return r
+end
+
+local function register_player_commands(self)
+    bridge.register("player", function(cmd)
+        -- teleport (setup only: navigation tests walk)
+        to_player("pose", { position = cmd.position and v3(cmd.position), yaw = cmd.yaw and math.rad(cmd.yaw), pitch = cmd.pitch and math.rad(cmd.pitch) })
+        state.camera_override = nil
+        bridge.wait_frames(3)
+        local p = go.get_position(player_go())
+        return { position = { p.x, p.y, p.z } }
+    end)
+    bridge.register("look", function(cmd)
+        local P = state.player
+        if not P then return { ok = false, error = "no player" } end
+        local at = cmd.at and v3(cmd.at)
+        if cmd.object then
+            local rec = state.objects[cmd.object]
+            if not rec then return { ok = false, error = "no object '" .. tostring(cmd.object) .. "'" } end
+            at = interact.aim_point(rec, P.eye)
+        end
+        local yaw, pitch
+        if at then
+            local d = at - P.eye
+            yaw, pitch = math.atan2(-d.x, -d.z), math.atan2(d.y, math.sqrt(d.x * d.x + d.z * d.z))
+        else
+            yaw, pitch = cmd.yaw and math.rad(cmd.yaw), cmd.pitch and math.rad(cmd.pitch)
+        end
+        to_player("pose", { yaw = yaw, pitch = pitch })
+        state.camera_override = nil
+        bridge.wait_frames(2)
+        return { yaw = math.deg(state.player.yaw), pitch = math.deg(state.player.pitch) }
+    end)
+    bridge.register("walk", function(cmd)
+        -- walk to [x, z] through the physics world; reports whether it got there
+        local target = vmath.vector3(cmd.to[1], 0, cmd.to[#cmd.to])
+        local tolerance = cmd.tolerance or 0.15
+        local timeout = cmd.timeout or 20
+        local start = socket.gettime()
+        local last_progress, best = start, math.huge
+        state.camera_override = nil
+        local id = player_go()
+        while true do
+            local p = go.get_position(id)
+            local d = vmath.vector3(target.x - p.x, 0, target.z - p.z)
+            local dist = vmath.length(d)
+            if dist < tolerance then to_player("walk", {}); break end
+            if dist < best - 0.02 then best = dist; last_progress = socket.gettime() end
+            local now = socket.gettime()
+            if now - last_progress > 1.5 or now - start > timeout then
+                to_player("walk", {})
+                bridge.wait_frames(2)
+                return { reached = false, blocked = true, position = { p.x, p.y, p.z }, remaining = dist }
+            end
+            local dir = vmath.normalize(d)
+            to_player("walk", { x = dir.x, z = dir.z, face = cmd.face ~= false })
+            coroutine.yield()
+        end
+        bridge.wait_frames(2)
+        local p = go.get_position(id)
+        return { reached = true, position = { p.x, p.y, p.z } }
+    end)
+    bridge.register("use", function() local r = to_player("use", {}); bridge.wait_frames(1); return r end)
+end
+
+local function register_commands(self)
+    bridge.register("flashlight", function(cmd)
+        if cmd.on == nil then state.flashlight = not state.flashlight else state.flashlight = cmd.on end
+        bridge.wait_frames(2)
+        return { on = state.flashlight }
+    end)
+    bridge.register("ping", function() return { asset = scene.asset, frames = self.frames } end)
+    bridge.register("view", function(cmd)
+        local v = scene.views[cmd.name]
+        if not v then return { ok = false, error = "unknown view '" .. tostring(cmd.name) .. "'" } end
+        state.camera_override = { eye = v3(v.eye), target = v3(v.target), fov = math.rad(v.fov or self.fov_default), viewmodel = v.viewmodel }
+        bridge.wait_frames(3)
+        return { view = cmd.name }
+    end)
+    bridge.register("camera", function(cmd)
+        local eye = v3(cmd.eye or cmd.position)
+        local target = cmd.target and v3(cmd.target) or v3(cmd.lookAt)
+        state.camera_override = { eye = eye, target = target, fov = math.rad(cmd.fov or self.fov_default), viewmodel = cmd.viewmodel }
+        bridge.wait_frames(3)
+        return {}
+    end)
+    bridge.register("activate", function(cmd)
+        local r = interact.activate(cmd.object)
+        while interact.moving() do coroutine.yield() end
+        bridge.wait_frames(2)
+        return r
+    end)
+    bridge.register("settle", function()
+        -- until everything has arrived or is held by the player (reported)
+        while interact.moving() do coroutine.yield() end
+        bridge.wait_frames(2)
+        local blocked = interact.blocked_ids()
+        return { blocked = #blocked > 0 and blocked or nil }
+    end)
+    -- the game's own state trace (frame-locked runs): every 30th frame
+    bridge.register("trace", function() return { trace = state.trace } end)
+    -- animation clips: { clip, time } holds the clip at that time; play = true keeps it playing
+    bridge.register("animation", function(cmd)
+        local ok, err = pcall(function()
+            if cmd.stop then animation.stop(cmd.clip)
+            elseif cmd.time ~= nil then animation.seek(cmd.clip, cmd.time, cmd.play)
+            else animation.play(cmd.clip, { loop = cmd.loop, speed = cmd.speed }) end
+        end)
+        if not ok then return { ok = false, error = tostring(err) } end
+        bridge.wait_frames(2)
+        return { clip = cmd.clip, time = animation.time(cmd.clip), animations = animation.snapshot() }
+    end)
+    bridge.register("state", function()
+        local p = state.player
+        -- `inventory` in tours and replays: the player object's (stdlib/inventory.ts)
+        local holder = state.objects[PLAYER]
+        return {
+            inventory = holder and holder.state.inventory or {},
+            snapshot_version = 1, frame = state.frame, clock = state.clock, fixed_dt = state.fixed_dt,
+            objects = interact.snapshot(), events = state.events, animations = animation.snapshot(), morphs = morph.snapshot(), lights = lights.snapshot(), uniforms = shaders.snapshot(), sounds = audio.snapshot(), audio = audio.levels(),
+            player = p and { position = { p.position.x, p.position.y, p.position.z }, yaw = math.deg(p.yaw), pitch = math.deg(p.pitch) } or nil,
+            flashlight = state.flashlight, stats = scene.stats,
+        }
+    end)
+    bridge.register("timing", function(cmd)
+        -- fixed update rate for tests (frames per second; 0 = display rate)
+        sys.set_update_frequency(cmd.fps or 0)
+        self.fps = cmd.fps or 0
+        -- fixed = true: simulate exactly 1/fps (or 1/60) per frame, whatever the wall clock
+        if cmd.fixed ~= nil then state.fixed_dt = cmd.fixed and 1 / ((cmd.fps and cmd.fps > 0) and cmd.fps or 60) or nil end
+        bridge.wait_frames(3)
+        -- measure what we actually got over half a second of real time
+        local t0, n = socket.gettime(), 0
+        while socket.gettime() - t0 < 0.5 do n = n + 1; coroutine.yield() end
+        return { fps = self.fps, fixed_dt = state.fixed_dt, measured_fps = n / (socket.gettime() - t0) }
+    end)
+    bridge.register("reset", function()
+        -- back to the initial state: objects (the player and its inventory too), events
+        shaders.reset()           -- before the scripts' init, which may set uniforms
+        interact.reset_all()
+        animation.reset()
+        audio.reset()
+        state.flashlight = (scene.lighting.flashlight and scene.lighting.flashlight.on) or false
+        for _, hook in ipairs(state.reset_hooks) do hook() end
+        state.camera_override = nil
+        bridge.wait_frames(3)
+        return { reset = true }
+    end)
+end
+
+function init(self)
+    self.frames = 0
+    self.failed = false
+    self.fov_default = 50
+    self.near, self.far = 0.05, 200
+    self.urls = mesh_urls()
+    -- ?fixed=60: frame-locked simulation from the first frame (record / replay)
+    local fixed = tonumber(query("fixed") or "")
+    if fixed and fixed > 0 then state.fixed_dt = 1 / fixed end
+    state.spawn = scene.player and scene.player.spawn or nil
+
+    local name = query("view")
+    if name or not scene.player then
+        name = name or scene.default_view
+        local view = scene.views[name]
+        if not view then
+            local names = {}
+            for k in pairs(scene.views) do names[#names + 1] = k end
+            table.sort(names)
+            self.failed = true
+            signal("ERROR", "unknown view '" .. tostring(name) .. "'. Available: " .. table.concat(names, ", "))
+            return
+        end
+        state.camera_override = { eye = v3(view.eye), target = v3(view.target), fov = math.rad(view.fov or 40), viewmodel = view.viewmodel,
+            near = view.near, far = view.far, ortho = view.ortho }
+    end
+    self.view_name = name or "player"
+
+    local L = scene.lighting
+    if L.shadows then
+        msg.post("@render:", "threefold_shadow", {
+            center = v3(L.shadows.center), radius = L.shadows.radius, dir = v3(L.sun_dir),
+        })
+    end
+    apply_materials(self)
+    shaders.init(scene)       -- before the scripts' init, which may set uniforms
+    apply_unlit()
+    state.flashlight = (L.flashlight and L.flashlight.on) or false
+    morph.init(scene, self.urls)   -- before animation: autoplayed clips set weights
+    animation.init(scene)
+    do
+        local by_node = {}
+        for i, m in ipairs(scene.meshes) do
+            if m.skin then by_node[m.skin] = by_node[m.skin] or {}; table.insert(by_node[m.skin], self.urls[i]) end
+        end
+        for _, m in ipairs(scene.shader_meshes or {}) do   -- translated ShaderMaterials with the skinning chunks
+            if m.skin then by_node[m.skin] = by_node[m.skin] or {}; table.insert(by_node[m.skin], msg.url(nil, m.go, m.component)) end
+        end
+        skin.init(scene, by_node)
+    end
+    audio.init(scene)
+    lights.init(scene)
+    probes.init(scene)
+    interact.init(scene.objects or {}, scene.persist and scene.asset or nil, scripts, scene)
+    register_commands(self)
+    if state.objects[PLAYER] then register_player_commands(self) end
+    -- input goes to the scripts (onInput): the standard player's keys and mouse look
+    msg.post(".", "acquire_input_focus")
+end
+
+function update(self, dt)
+    if self.failed then return end
+    dt = state.fixed_dt or dt
+    state.frame = state.frame + 1
+    state.clock = state.clock + dt
+    animation.update(dt)
+    interact.update(dt)
+    skin.update()
+    audio.update()
+    -- a script changed a point light (threefold/runtime setLight)
+    if api.lights_dirty then api.lights_dirty = false; lights.refresh() end
+    local cam_eye, cam_target, cam_fov, cam = current_camera(self)
+    place_viewmodels(self, cam_eye, cam_target, cam)   -- before the lights: a beam in a viewmodel follows it this frame
+    lights.update()   -- lights in moving objects follow them
+    if state.fixed_dt then
+        -- frame-locked run (record / replay): publish the frame for the page's
+        -- input layer, and keep a trace sampled at exact frames
+        if state.frame % 30 == 0 and state.player then
+            local p, objs = state.player.position, {}
+            -- whatever each script publishes (numbers to 1/1000), not the position
+            for id, o in pairs(interact.snapshot()) do
+                local s = {}
+                for k, v in pairs(o) do
+                    if k ~= "position" then s[k] = type(v) == "number" and math.floor(v * 1000 + 0.5) / 1000 or v end
+                end
+                objs[id] = s
+            end
+            table.insert(state.trace, { f = state.frame, player = { p.x, p.y, p.z }, objects = objs })
+        end
+        if html5 then html5.run("window.threefold_frame=" .. state.frame) end
+    end
+    if cam_eye then send_camera(self, cam_eye, cam_target, cam_fov, cam or {}) end
+    update_flashlight(self)
+    bridge.poll()
+    self.frames = self.frames + 1
+    if self.frames == READY_AFTER_FRAMES then
+        signal("READY", self.view_name)
+    end
+end
+
+function on_input(self, action_id, action)
+    if self.failed then return end
+    interact.input(action_id, action)
+end

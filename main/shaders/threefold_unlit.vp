@@ -1,0 +1,58 @@
+#version 140
+// threefold unlit vertex program: Three.js Points, Lines and Sprites.
+// Vertex streams: position (vec3: the anchor, a point's or sprite's centre or a
+// line vertex), texcoord0 (vec2), color (vec4, sRGB), offset (vec2).
+//
+// The expansion follows three.js's own shaders:
+//   points (points.glsl.js)  gl_PointSize = size, times scale / -mvPosition.z with
+//       size attenuation (scale = half the canvas height): a point is size / depth
+//       of NDC height, or size pixels without attenuation. Here each point is a
+//       quad; offset is its corner (-1..1), applied in clip space.
+//   sprites (sprite.glsl.js) the corner, already moved by center, scaled by the
+//       sprite's world scale and turned by the material's rotation, is added to
+//       the view-space centre; without size attenuation it is multiplied by
+//       -mvPosition.z first (constant screen size).
+//   lines: drawn as they are (1-pixel line primitives, like WebGL).
+// VERTEX_SPACE_WORLD: the engine moves position into world space; offset is
+// left alone (it is not a position).
+
+in highp vec4 position;
+in highp vec2 texcoord0;
+in mediump vec4 color;
+in highp vec2 offset;
+
+out highp vec2 var_texcoord0;
+out mediump vec4 var_color;
+out highp float var_dist;
+
+uniform vs_uniforms
+{
+    highp mat4 mtx_view;
+    highp mat4 mtx_proj;
+    highp vec4 unlit_params;   // x = kind (0 lines, 1 points, 2 sprite), y = point size, z = size attenuation
+    highp vec4 viewport;       // xy = framebuffer size in pixels (set by the render script)
+};
+
+void main()
+{
+    vec4 mv = mtx_view * vec4(position.xyz, 1.0);
+    bool perspective = mtx_proj[2][3] != 0.0;
+    float kind = unlit_params.x;
+    if (kind > 1.5) {
+        vec2 s = offset;
+        if (unlit_params.z < 0.5 && perspective) s *= -mv.z;
+        mv.xy += s;
+    }
+    vec4 clip = mtx_proj * mv;
+    if (kind > 0.5 && kind < 1.5) {
+        // half the point's height in clip units: NDC height size / depth (times w = depth),
+        // or size pixels
+        float half_h = (unlit_params.z > 0.5 && perspective) ? 0.5 * unlit_params.y
+                                                            : unlit_params.y / viewport.y * clip.w;
+        clip.xy += offset * vec2(half_h * viewport.y / viewport.x, half_h);
+    }
+    var_texcoord0 = texcoord0;
+    var_color = color;
+    var_dist = length(mv.xyz);
+    gl_Position = clip;
+}

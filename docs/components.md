@@ -1,0 +1,113 @@
+# TypeScript game and GUI components
+
+Use a scene script with `defineScript` for an object or player in the default ThreeFold host. For projects that own a Defold collection and need lifecycle callbacks or a GUI context, use `threefold/components` from a Node build step. The full Bellwether game uses this path. The Bellwether quickstart uses scene scripts.
+
+## What can be converted?
+
+ThreeFold runs the scene builder in Node. That code may import Three.js, read files and generate resources. Only the gameplay modules go through TypeScriptToLua. Both gameplay paths target Lua 5.1 and use Defold APIs.
+
+| Source | What to expect |
+| --- | --- |
+| Three.js scene builder | Runs at build time. Inspect normalization diagnostics for unsupported material and animation features. |
+| TypeScript modules, classes, arrays and maps | Compile through TypeScriptToLua. Test the emitted behavior in Defold. |
+| DOM, browser animation loops and Node APIs in gameplay | The host APIs are unavailable in Defold. Supply input and updates through script callbacks. |
+| JavaScript `Date` and `JSON` globals | ThreeFold reports TS99001 before writing a new gameplay bundle. Use elapsed time or `os.time`, and check the Defold `json` API for compatible data. |
+| Numeric or string `value \|\| fallback` | TS99002 warns when the inferred left type can include zero or an empty string. Use `??` to preserve those values or compare explicitly to replace them. |
+| Regular expression literals | TypeScriptToLua rejects them. Lua string patterns use different syntax. |
+| Native resources and external modules | The project supplies GUI layouts, font files, boot collections and referenced external modules. A declared type alone cannot supply a runtime implementation. |
+
+The checks cover selected cases. In particular, `any`, ambient declarations, callbacks with misspelled names, and differences in JavaScript truthiness can still pass compilation. Component entries bind recognized named exports. A component with only a default export has no lifecycle callbacks. A project with its own host must wire scene script dispatch if it wants both paths.
+
+For a new game, first compile and run one interaction that spans input, a scene object, HUD state and save/load. Exercise zero, empty strings and missing values. Validate both the HTML5 and native builds before migrating the rest.
+
+## Staging a project
+
+Run this after staging the Defold project and before bundling with Bob. The source directory contains only game TypeScript and declarations. Keep the output directory separate and rebuild it from clean inputs.
+
+```js
+import { buildComponents, dataModule, inputBindings } from 'threefold/components'
+import { writeFileSync } from 'node:fs'
+
+const project = '.build/project'
+writeFileSync(project + '/items.lua', dataModule({ names: ['Key', 'Radio'] }))
+writeFileSync(project + '/input/game.input_binding', inputBindings({
+  keys: { E: 'use', LSHIFT: 'run' }, mouse: { LEFT: 'use' },
+}))
+
+buildComponents({
+  source: 'game',
+  declarations: '.build/defold.d.ts',
+  project,
+  external: ['items'],
+  entries: { 'main/game.script': 'main.ts', 'hud.gui_script': 'hud.ts' },
+})
+```
+
+Reference the resulting components from a game object and GUI resource in the collection. Each entry exports named Defold callbacks. Imports share a module instance within the same Lua context. Include a shared script context in the project configuration when game and GUI share state directly.
+
+```ts
+// game/state.ts
+export const model = { score: 0 }
+
+// game/main.ts
+import { model } from './state'
+export function init() { model.score = 42 }
+
+// game/hud.ts
+import { model } from './state'
+export function update() {
+  gui.set_text(gui.get_node('score'), tostring(model.score))
+}
+```
+
+The optional `declarations` path writes flat Defold constants for editors. Include this file and `@ts-defold/types` in the game’s TypeScript configuration.
+
+The compiler checks TypeScript against Defold declarations and writes native modules plus callback bindings. Declare externally staged module names in `external` when using `require`. A data module preserves string keys and emits one-based Lua lists. Use this path for plain finite data. An entry that replaces the default host owns initialization, input dispatch, saving and replay. It does not automatically run scene scripts or provide the default tour protocol.
+
+## Outdoor post-processing
+
+For a clean staged copy of the SDK renderer, insert the screen instance described in [the pipeline guide](../stdlib/postfx/README.md) in the boot collection. Then call `installPerspective({ project, effects: { scale: 1.125, bloom: 0.19 } })` from `threefold/components` once per clean build. This installs the shaders, meter and render passes. Pass `passes: { skinned: false, morph: false }` only when compilation proves those meshes are absent.
+
+The camera can post a `bodycam` message to `@render:`. Its `optics` vector contains enable (0 or 1), roll in radians, and horizontal and vertical shutter travel in screen UV units. The first two components of `sensor` contain time and frame delta in seconds. Zero time freezes grain. Zero delta pauses exposure. The renderer owns `sensor.z`. Set `sensor.w` to a positive shutter time in seconds to reproject the previous camera pose using scene depth. This replaces the manual UV offset for continuous motion. The shutter caps travel during fast turns and discards history on camera cuts, pause and FOV changes. It tracks camera motion only. Moving meshes have no individual velocity buffer.
+
+With `buildComponents`, import `updateHarness` and `Motion` from `threefold/stdlib/bodycam`. Store one `Motion` object per camera. The pose uses metres and yaw in radians, with zero facing −Z and positive yaw turning right. Apply the offsets to the rendered eye while keeping interaction rays and collision on the player.
+
+```ts
+import { updateHarness, type Motion } from 'threefold/stdlib/bodycam'
+
+const motion: Motion = {}
+function camera(x: number, z: number, eye: number, yaw: number, dt: number, time: number, reduced: boolean) {
+  const [active, roll, side, rise, shutter] =
+    updateHarness(motion, { x, z, eye, yaw }, dt, true, !reduced)
+  msg.post('@render:', 'bodycam', {
+    optics: vmath.vector4(active ? 1 : 0, roll, 0, 0),
+    sensor: vmath.vector4(reduced ? 0 : time, dt, 0, shutter),
+  })
+  return vmath.vector3(x + side * Math.cos(yaw), eye + rise, z + side * Math.sin(yaw))
+}
+```
+
+The exposure meter weights the center of the frame and combines fast and slow responses. The finish pass clips saturated channels. The optional `weather` message takes `weather` (evening, cloud cover, rain, night vision) and `clock` (time, interference, flash enable, reserved) vectors. Verify the result in the native build.
+
+## Full-game acceptance
+
+On Apple Silicon with Defold, Lua and the SDK dependencies installed, run `tools/test-bellwether.sh`. It expects the full sibling checkout at `../bellwether` or the path in `BELLWETHER`. The test rejects handwritten runtime scripts, checks scene contracts, compiles the TypeScript game and HUD, and drives a native replay through both banks, all recoveries, a campaign ending and reset. Replay saves use a separate profile. Set `CONTACT_SHEET=1` for video. The accelerated replay checks behavior and does not measure real-time performance.
+
+## Chest light
+
+Set `player.flashlight` to `{ mount: 'chest', angle: 34, range: 14, intensity: 19, penumbra: 0.68, shadow: true, softRadius: 1.24, bounce: 0.34 }`. The standard player uses F to toggle it. The source stays centered 30 cm below the eye as the player crouches or looks down. Beam pitch follows the camera with a reduced vertical component. The Defold shadow pass uses the same origin and direction as the visible beam. Omit the handheld viewmodel from the scene. Omit `mount` for the original handheld behavior. A named scene light uses its own transform and cannot be combined with the chest mount.
+
+`bounce` ranges from 0 (default) to 1 and requires the built-in shadowed light. Defold samples five locations in the beam depth map to approximate nearby diffuse reflections. A depth-only map cannot recover material tint or every occluder outside the cone. The direct Three.js authoring preview shows only the primary beam.
+
+## Interior contact shadows
+
+A scene can scope its existing AO bake to specific rooms. The quickstart uses this to shade the depot desk.
+
+```js
+export const ao = {
+  volumes: [{ position: [-3, 1.35, 11], size: [2.3, 2.9, 6] }],
+  radius: 0.32, samples: 24, strength: 0.64,
+}
+```
+
+In a custom build, call `bakeInteriorAO(compiled, volumes, options)` from `threefold/compiler` after compilation and before writing Defold resources. Each volume has `position` (center) and `size` (full extents) in static root coordinates. Options use the same radius, strength, samples and bias as the scene AO bake. The result reports `vertices` and `shaded`. Opaque static triangles just outside the box can cast contact shadows inside it. Moving and transparent meshes are excluded. Pair this with `bakeProbes` for indirect color. Large triangles need extra subdivisions or a texture for fine contact detail.

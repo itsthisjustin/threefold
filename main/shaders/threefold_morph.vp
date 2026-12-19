@@ -1,0 +1,53 @@
+#version 140
+// threefold PBR-lite vertex program for meshes with morph targets. Same
+// outputs as threefold.vp (shares threefold.fp), but VERTEX_SPACE_LOCAL: the
+// morph deltas apply to the mesh's own vertices, then mtx_world takes them to
+// world space (the engine can't pre-transform them as it does for batches).
+
+in highp vec4 position;
+in mediump vec3 normal;
+in highp vec2 texcoord0;
+in highp vec2 texcoord1;        // second UV set (a light map on uv1; 0 when absent)
+in mediump vec4 color;
+in mediump float ao;
+in highp float morph_vertex;
+
+out highp vec4 var_position;
+out mediump vec3 var_normal;
+out highp vec2 var_texcoord0;
+out highp vec2 var_texcoord1;
+out mediump vec4 var_color;
+out mediump float var_ao;
+out highp vec4 var_light_pos;
+
+uniform vs_uniforms
+{
+    highp mat4 mtx_world;
+    highp mat4 mtx_normal;
+    highp mat4 mtx_view;
+    highp mat4 mtx_proj;
+    highp mat4 mtx_light;
+    highp vec4 shadow_vs;
+    highp vec4 morph_info;
+    highp vec4 morph_scale;
+    highp vec4 morph_weights[16];
+};
+
+uniform highp sampler2D morph_data;
+
+#include "/main/shaders/threefold_morph.glsl"
+
+void main()
+{
+    vec3 p = position.xyz, n = normal;
+    apply_morph(p, n);
+    vec4 world = mtx_world * vec4(p, 1.0);
+    var_position = world;
+    var_normal = normalize(mat3(mtx_normal) * n);
+    var_texcoord0 = texcoord0;
+    var_texcoord1 = texcoord1;
+    var_color = color;
+    var_ao = ao;
+    var_light_pos = mtx_light * vec4(world.xyz + var_normal * shadow_vs.x, 1.0);
+    gl_Position = mtx_proj * mtx_view * world;
+}

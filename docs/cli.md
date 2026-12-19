@@ -1,0 +1,68 @@
+# CLI Reference
+
+Invoke via `threefold <command> [args] [--json]` (after `npm link` or inside a scaffolded project with `npx threefold`) or `bin/threefold` inside the ThreeFold repository.
+
+Use `--json` with commands such as `list`, `describe`, `validate`, `tour`, and `evidence`. Help and preview messages are plain text.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success |
+| `1` | Validation, test, comparison, or tour failure |
+| `2` | CLI usage error |
+| `3` | Build or screenshot capture failure |
+| `4` | Environment/toolchain error (run `threefold doctor`) |
+
+## Project & Agent Setup
+
+| Command | Description |
+|---|---|
+| `init [dir] [--quickstart id] [--force]` | Creates a project linked to this SDK. Bellwether is the default (`package.json`, `scenes/main.js`, `scenes/scripts/terminal.ts`, `AGENTS.md`, `CLAUDE.md`, `.agents/skills/threefold/SKILL.md`). |
+| `skill [show\|install [dir]]` | Shows the Agent Skill path or installs `SKILL.md` (`--claude` for `~/.claude/skills/threefold`, `--project` for `.agents/skills/threefold`, default `~/.agents/skills/threefold`). |
+| `doctor` | Verifies Java, `bob.jar`, Node, `three`, `playwright-core`, headless Chromium, and the preview project. |
+
+## Discovery
+
+| Command | Description |
+|---|---|
+| `list quickstarts` | Lists the five starter IDs. Add `--json` for controls. |
+| `list assets` | Lists registered asset constructors (`assets/**` plus `THREEFOLD_ASSETS`). |
+| `describe <asset-id>` | Prints parameter schema: type, default, min, max, allowed values, description. |
+| `schema metadata` | Prints the `userData.threefold` JSON schema. |
+
+## Validation & Inspection
+
+| Command | Description |
+|---|---|
+| `validate <source>` | Normalizes, compiles, and type-checks gameplay scripts; exits `1` on errors. |
+| `inspect <source>` | Reports batches (draw calls), motion groups, collision bodies, interactive objects, lights, views, and tours. |
+| `normalize <file.glb\|gltf> [--width m] [--pivot ...] [--out file]` | Validates a glTF model (units, handedness, bounds, normals, textures, hierarchy, collision fit) and writes a normalized copy without modifying the original. |
+| `verify-geometry <source>` | Proves semantic batching is lossless (triangle oracle) and `.buffer` files round-trip. |
+| `verify-resources [source]` | Checks compiled and bundled files against SHA-256 manifests. |
+| `test` | Runs the ThreeFold test suite (`tests/*.test.mjs`). |
+
+## Build, Render & Preview
+
+| Command | Description |
+|---|---|
+| `compile <source> [--force]` | Writes IR to `generated/<id>/` and Defold resources to `preview/`. Cached on source import graph, params, and compiler files. |
+| `build <source>` | Compiles and bundles the Defold project for HTML5 with `bob.jar`. |
+| `render <source> [--target defold\|browser] [--views a,b\|all\|orbit] [--output dir\|file.png] [--no-build]` | Captures screenshots to `artifacts/<id>/<target>/<view>.png` (default target: `defold`). |
+| `play <scene> [--host h] [--port n]` | Builds and serves the playable HTML5 game on localhost by default. |
+| `preview <source> [--port n]` | Starts a live Three.js visual preview without gameplay scripts (reload after edits). |
+
+## Playtest, Diff & Release Verification
+
+| Command | Description |
+|---|---|
+| `tour <source> [--tour name\|all] [--target defold\|native\|browser] [--visual graybox\|final] [--fps n]` | Runs scripted gameplay tours in fresh game instances; writes screenshots and `tour.json`. |
+| `compare <source> [--views a,b \| --tour name] [--max m --max-changed c]` | Renders both browser and Defold targets and writes `artifacts/<id>/comparison.html` or `artifacts/<id>/compare-<tour>/comparison.html` for tour comparisons. |
+| `compare <source> --behavior [--tour name\|all]` | Runs tours with graybox and final visuals and diffs behaviour (`artifacts/<id>/behavior.json`). |
+| `record <scene> [--drive tour] [--fixed 60] [--host h --port n]` | Requires a scene with a player. Records human input (`F9` saves) or an input-only tour, frame-locked (`recordings/<scene>-*.json`). |
+| `replay <recording.json> [--repeat n] [--video]` | Replays recorded input through the game's listeners; compares state/trace and reports frame timings. |
+| `verify-build <scene> [--tour all\|name\|none] [--recording file\|none] [--native none] [--keep]` | Checks clean copies, hashes, and workspace paths. HTML5 runs offline with tours and replays. Native network access is unrestricted and native input tours can be skipped. Review unverified items. |
+| `evidence <scene> [--reviewed "note"]` | Writes `artifacts/<id>/evidence.json`. For a passing exit status run the tours, `compare --behavior` and `verify-build` on the same source first. Review reported gaps separately. |
+| `checkpoint save\|verify\|compare\|restore ...` | Saves/verifies/compares/restores verified playable builds in `.threefold/checkpoints/` and maintains `.threefold/NEXT.md`. |
+
+Pass scene/asset parameters to any `<source>` command with `--set key=value`.

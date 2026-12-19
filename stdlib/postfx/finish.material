@@ -1,0 +1,36 @@
+name: "postfx_finish"
+tags: "postfx"
+vertex_program: "/stdlib/postfx/screen.vp"
+fragment_program: "/stdlib/postfx/finish.fp"
+vertex_space: VERTEX_SPACE_WORLD
+fragment_constants { name: "lens" type: CONSTANT_TYPE_USER }
+fragment_constants { name: "frame" type: CONSTANT_TYPE_USER }
+fragment_constants { name: "look" type: CONSTANT_TYPE_USER }
+samplers {
+    name: "scene_tex"
+    wrap_u: WRAP_MODE_CLAMP_TO_EDGE
+    wrap_v: WRAP_MODE_CLAMP_TO_EDGE
+    filter_min: FILTER_MODE_MIN_LINEAR
+    filter_mag: FILTER_MODE_MAG_LINEAR
+}
+samplers {
+    name: "depth_tex"
+    wrap_u: WRAP_MODE_CLAMP_TO_EDGE
+    wrap_v: WRAP_MODE_CLAMP_TO_EDGE
+    filter_min: FILTER_MODE_MIN_NEAREST
+    filter_mag: FILTER_MODE_MAG_NEAREST
+}
+samplers {
+    name: "ambient_tex"
+    wrap_u: WRAP_MODE_CLAMP_TO_EDGE
+    wrap_v: WRAP_MODE_CLAMP_TO_EDGE
+    filter_min: FILTER_MODE_MIN_LINEAR
+    filter_mag: FILTER_MODE_MAG_LINEAR
+}
+samplers {
+    name: "glow_tex"
+    wrap_u: WRAP_MODE_CLAMP_TO_EDGE
+    wrap_v: WRAP_MODE_CLAMP_TO_EDGE
+    filter_min: FILTER_MODE_MIN_LINEAR
+    filter_mag: FILTER_MODE_MAG_LINEAR
+}

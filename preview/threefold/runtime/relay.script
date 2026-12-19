@@ -1,0 +1,10 @@
+-- threefold.runtime.relay
+-- Forwards the Defold messages its game object receives (physics contacts and
+-- the like) to the gameplay script of the object that owns the game object:
+-- its onDefoldMessage hook. Put it on any game object whose script needs them
+-- (the player's capsule has it).
+local interact = require("threefold.runtime.interact")
+
+function on_message(self, message_id, message)
+    interact.engine_message(go.get_id(), message_id, message)
+end

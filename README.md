@@ -1,0 +1,147 @@
+# ThreeFold
+
+**Three.js in, native Defold games out, built and verified by coding agents.**
+
+ThreeFold is a toolchain for making 3D games with a coding agent (Claude Code,
+Codex, Cursor and the like). You describe the world in ordinary
+**Three.js**: models, materials, lights, cameras, animation and sound.
+ThreeFold compiles it into native **Defold** resources: meshes, collision,
+lighting, skinning and morph targets. Gameplay is written as **TypeScript
+scripts** and compiled to Lua. Then the tools check the result from the command
+line: they render it in the real Defold engine, compare it with a Three.js
+preview, and drive a player through the game with scripted tours that walk,
+look, use and assert.
+
+Three.js, Node and TypeScript are development tools only. The shipped game is
+a plain Defold project: native binaries for desktop, mobile and (with Defold's
+console SDKs) consoles.
+
+Check [what TypeScript can be converted](docs/components.md#what-can-be-converted) before porting gameplay.
+For projects with their own Defold collection, see [TypeScript game and GUI components](docs/components.md).
+The [full Bellwether acceptance test](tools/test-bellwether.sh) runs separately from the SDK tests and requires the sibling game checkout.
+
+## For coding agents
+
+ThreeFold gives coding agents three ways to learn and use the toolchain — whether working inside this repository or in a separate game project:
+
+1. **Inside a standalone game project (`threefold init`):**
+   ```bash
+   npm link                                  # once, in the ThreeFold repo, to put `threefold` on PATH
+   threefold init ../my-game                 # starts with Bellwether by default
+   cd ../my-game && npm install
+   ```
+   Point any coding agent at `my-game/` — it immediately has `AGENTS.md`, `CLAUDE.md`, and `.agents/skills/threefold/SKILL.md`.
+2. **Portable Agent Skill (works across any folder):**
+   ```bash
+   threefold skill install                   # installs to ~/.agents/skills/threefold/SKILL.md
+   threefold skill install --claude          # installs to ~/.claude/skills/threefold/SKILL.md
+   ```
+   The skill source lives at [`skills/threefold/SKILL.md`](skills/threefold/SKILL.md).
+3. **Inside this repository:**
+   **Read [`AGENTS.md`](AGENTS.md).** It is the complete manual: setup, every command, the authoring API, metadata, gameplay scripts, tours and what is not implemented yet. Claude Code loads `AGENTS.md` automatically through `CLAUDE.md`.
+
+A good first prompt in a fresh clone:
+
+> Read AGENTS.md, do the setup until `bin/threefold doctor` passes, then
+> render and tour `scenes/quickstart_bellwether.js` and show me the screenshots.
+
+## Documentation & Website
+
+- **[Getting Started](docs/getting-started.md)** — Setup, first render/tour, and starting your own standalone game project (`threefold init`).
+- **[Agent Guide](docs/agent-guide.md)** — How coding agents work with ThreeFold (skills, `AGENTS.md`, JSON output, exit codes, and the verification loop).
+- **[Authoring Guide](docs/authoring.md)** — Three.js scenes, `builder()`, PBR materials & UVs, lights & probes, glTF, rigs, skinning, morphs, viewmodels, sound, and functional contracts.
+- **[Scripting Guide](docs/scripting.md)** — TypeScript-to-Lua gameplay scripts, `defineScript`, hooks, runtime API, and `stdlib/`.
+- **[Verification Guide](docs/verification.md)** — Renders, browser vs Defold diffs, scripted tours, paired runs, record/replay, `verify-build`, `evidence`, and `checkpoint`.
+- **[CLI Reference](docs/cli.md)** — Every command, flag, and exit code.
+- **[Diagnostics](docs/diagnostics/README.md)** — Symptom-by-symptom troubleshooting recipes.
+- **[Design Decisions](docs/decisions.md)** — Architecture notes and engineering findings.
+- **[Roadmap](docs/roadmap.md)** — Proposed milestones toward larger open-world, custom-shader, and third-person games.
+- **Website:** Open [`site/index.html`](site/index.html) (or serve `site/` statically from the checkout); includes [`site/llms.txt`](site/llms.txt) for agents reading docs over the web. The guide links use relative symlinks to the SDK sources. For a standalone deployment, copy with links resolved using `mkdir -p artifacts/site && cp -RL site/. artifacts/site/` and serve `artifacts/site/`.
+
+## Quick start (humans)
+
+Requirements: Node.js 23.6+ and Java 25+ (or the Defold editor, whose bundled
+JDK is used automatically). Developed and verified on macOS (Apple Silicon);
+the HTML5 path should work on Linux but is untested.
+
+```bash
+npm install
+npx playwright-core install chromium
+tools/fetch-bob.sh                 # Defold's builder, pinned and checksummed
+bin/threefold doctor
+bin/threefold test
+
+bin/threefold render scenes/quickstart_bellwether.js --views desk,bench
+bin/threefold tour scenes/quickstart_bellwether.js --tour all
+bin/threefold play scenes/quickstart_bellwether.js  # open the printed URL
+```
+
+The default quickstart is **Bellwether**. Press E at the terminal to switch it off and on. Run `bin/threefold list quickstarts` or try `bin/threefold init ../my-game --quickstart skate`. [See all quickstarts and controls](docs/getting-started.md#3-choose-a-quickstart).
+
+## What a source looks like
+
+```js
+import * as THREE from 'three';
+import { builder } from 'threefold/authoring';
+
+export const id = 'crate';
+export default function crate() {
+  const b = builder();
+  const pine = new THREE.MeshStandardMaterial({ color: 0xc29a6b, roughness: 0.75 });
+  b.box(pine, [0, 0.2, 0], 0.6, 0.4, 0.4, { bevel: 0.01, solid: true });
+  b.moving('lid', [0, 0.4, -0.2],
+    { interaction: { type: 'hinge', axis: [1, 0, 0], angle: -100, pivot: [0, 0, 0] } },
+    () => b.box(pine, [0, 0.015, 0.2], 0.62, 0.03, 0.42, { bevel: 0.006 }));
+  return b.root;
+}
+```
+
+Plain Three.js works too: `MeshStandardMaterial`, textures, glTF via
+`GLTFLoader`, `AnimationClip`s, skinned meshes, point and spot lights, light
+probes. `scenes/` has a reference scene for each feature, and each comes with
+tours that verify it.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `bin/threefold` | The CLI (`bin/threefold help`). |
+| `packages/` | The tooling, all JavaScript: `authoring` (builder, rigs, sound, probes), `scene` (Three.js → IR), `compiler` (IR → Defold resources), `scripts` (TypeScript → Lua), `playtest` (tours, record and replay), `preview` (browser preview), `cli`. |
+| `preview/` | The Defold project that compiled scenes are built into, with the runtime core (`preview/threefold/runtime/`) and renderer. |
+| `main/` | Shaders and Defold render materials shared by the Defold project. |
+| `stdlib/` | Standard gameplay scripts (player, hinge, slider, collectible…) written in TypeScript; read them as examples. |
+| `assets/`, `scenes/` | Asset constructors and reference scenes. |
+| `skills/` | Portable Agent Skill (`skills/threefold/SKILL.md`) for Claude Code, Codex, Cursor, Antigravity, etc. |
+| `tests/` | The test suite (`bin/threefold test`). |
+| `docs/` | Guides, CLI reference, design decisions, and diagnostics. |
+| `site/` | Static documentation website, real Defold render showcase, and `llms.txt`. |
+
+## Status
+
+ThreeFold is young and moving quickly. `AGENTS.md` documents only what is
+implemented and lists what is not yet. Native verification is exercised on
+macOS (Apple Silicon). Other desktop platforms build but are not yet verified.
+
+## License and third-party components
+
+ThreeFold is MIT licensed (see [`LICENSE`](LICENSE)).
+See [Third-party notices](THIRD_PARTY_NOTICES.md) for bundled fonts, Three.js,
+and the Mulberry32 implementation.
+
+- **Defold**: games are built with Defold's `bob.jar`, which is downloaded by
+  `tools/fetch-bob.sh` and not redistributed here. Defold is distributed under
+  the [Defold License](https://defold.com/license/).
+- npm dependencies (Three.js, Playwright, TypeScriptToLua, @ts-defold/types)
+  are under their own licenses.
+
+## Acknowledgements
+
+ThreeFold's design learned from
+[Swingverse](https://github.com/earthtojake/swingverse),
+[Kowloon](https://github.com/Nailai-AI-DLL/kowloon),
+[Frostline](https://github.com/Toltecs101/frostline),
+[Slop Hill](https://github.com/SchroederNathan/slop-hill),
+[Defold BRDF Deferred Rendering V2](https://github.com/martianovdev/Defold-BRDF-Deferred-Rendering-V2),
+and PJ Accetturo's
+[GAME.md](https://gist.github.com/theatlas-hub/3b0c9acff4ae13ce65025151faa184ae)
+(playable-first grayboxing, interchangeable art and paired input tests).

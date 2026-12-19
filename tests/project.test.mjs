@@ -1,0 +1,117 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { ROOT } from '../packages/scripts/build.mjs';
+import { writeProjectAssets } from '../packages/compiler/project-assets.mjs';
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'threefold-project-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  function write(file, data) {
+    const dest = path.join(root, file);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, data);
+    return dest;
+  }
+  return { root, write, read: (file) => fs.readFileSync(path.join(root, file), 'utf8') };
+}
+
+test('HUD, fonts, images, sound, bindings and project settings share a generated collection', (t) => {
+  const { root, write, read } = fixture(t);
+  write('game.project', '[project]\ntitle = old\n[mesh]\nmax_count = 64\n');
+  write('threefold.texture_profiles', 'path_settings { path: "**" profile: "ThreeFold" }\n');
+  writeProjectAssets(root, {
+    title: 'Station',
+    main: 'main.ts',
+    bundleId: 'games.station',
+    limits: { meshes: 1024 },
+    hud: {
+      script: 'hud.ts',
+      fonts: { meter: { file: write('sample.ttf', 'font data'), size: 18 } },
+      atlases: { map: { marker: Buffer.from('png data') } },
+    },
+    effects: { bloom: 0.2 },
+    bindings: { keys: { F: 'light' } },
+    data: { items: ['key'] },
+    sounds: { rain: { file: write('rain.ogg', 'sample'), loop: true } },
+  });
+  assert.equal(read('game.project').match(/\[mesh\]/g).length, 1);
+  assert.match(read('game.project'), /max_count = 1024/);
+  assert.match(read('game.project'), /main_collection = \/boot.collectionc/);
+  assert.match(read('boot.collection'), /hud.go[\s\S]*preview.collection[\s\S]*screen.go/);
+  assert.match(read('hud.go'), /gui[\s\S]*rain.sound/);
+  assert.match(read('hud.gui'), /meter.font[\s\S]*map.atlas/);
+  assert.match(read('type/meter.font'), /size: 18/);
+  assert.match(read('threefold.texture_profiles'), /^path_settings .*map.atlas/);
+  assert.equal(read('images/map/marker.png'), 'png data');
+  assert.match(read('audio/rain.sound'), /looping: 1/);
+  assert.match(read('items.lua'), /"key"/);
+  assert.match(read('input/game.input_binding'), /KEY_F/);
+  assert.throws(
+    () => writeProjectAssets(root, { title: 'Test', data: { '../escape': 1 } }),
+    /Invalid resource id/,
+  );
+});
+
+// Run the real CLI, compiler and resource writer. Substitute only the last
+// Java process so these tests can exercise a failed Bob invocation portably.
+test(
+  'project CLI isolates builds, refreshes the scene cache and preserves a good bundle on failure',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const { root, write, read } = fixture(t);
+    fs.mkdirSync(path.join(root, 'node_modules'));
+    fs.symlinkSync(path.join(ROOT, 'node_modules/three'), path.join(root, 'node_modules/three'), 'dir');
+    write('package.json', '{"type":"module"}');
+    write(
+      'threefold.config.ts',
+      `export default {
+    title: 'Demo', scene:'scene.ts', main:'start.ts', sceneInputs:['scene.ts'],
+    debug:{main:'test.ts',fixtures:{driver:'driver.lua'}}
+  }`,
+    );
+    write(
+      'scene.ts',
+      `import * as THREE from 'three'
+    export const stage = false
+    export default () => new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial())`,
+    );
+    write('game/start.ts', 'export function init() { print("release") }');
+    write('game/test.ts', 'export function init() { require("driver") }');
+    write('driver.lua', 'return {}');
+    const java = write(
+      'bob-stub',
+      `#!/bin/sh
+while [ "$1" != "--bundle-output" ]; do shift; done
+echo "$BUILD_TEST" > "$2/bundle"
+test "$BUILD_TEST" != fail
+`,
+    );
+    fs.chmodSync(java, 0o755);
+    function build(label, ...args) {
+      const result = spawnSync(
+        path.join(ROOT, 'bin/threefold'),
+        ['build', '--target', 'html5', '--json', ...args],
+        { cwd: root, env: { ...process.env, JAVA: java, BUILD_TEST: label }, encoding: 'utf8' },
+      );
+      const report = JSON.parse(result.stdout);
+      assert.equal(report.ok, label !== 'fail', result.stdout + result.stderr);
+      return report;
+    }
+    assert.equal(build('debug', '--variant', 'debug').cached, false);
+    assert.match(read('.build/project/main/preview.script'), /require\("test"\)/);
+    assert.equal(read('.build/project/driver.lua'), 'return {}');
+    assert.equal(build('release').cached, true);
+    assert.match(read('.build/project/main/preview.script'), /require\("start"\)/);
+    assert.ok(!fs.existsSync(path.join(root, '.build/project/driver.lua')));
+    write('.build/project/main/generated/scene.lua', 'truncated');
+    assert.equal(build('repair').cached, false);
+    assert.match(build('fail').error, /Defold build failed/);
+    assert.equal(read('dist/html5/bundle'), 'repair\n');
+    assert.match(build('fail', '--output', 'game').error, /unmanaged/);
+    assert.match(read('game/start.ts'), /release/);
+  },
+);

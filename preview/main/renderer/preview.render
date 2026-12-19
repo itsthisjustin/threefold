@@ -1,0 +1,13 @@
+script: "/main/renderer/preview.render_script"
+materials {
+  name: "threefold_shadow"
+  material: "/main/materials/threefold_shadow.material"
+}
+materials {
+  name: "threefold_skinned_shadow"
+  material: "/main/materials/threefold_skinned_shadow.material"
+}
+materials {
+  name: "threefold_morph_shadow"
+  material: "/main/materials/threefold_morph_shadow.material"
+}

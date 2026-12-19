@@ -1,0 +1,18 @@
+path_settings {
+  path: "**"
+  profile: "ThreeFold"
+}
+profiles {
+  name: "ThreeFold"
+  platforms {
+    os: OS_ID_GENERIC
+    formats {
+      format: TEXTURE_FORMAT_RGBA
+      compression_level: NORMAL
+      compression_type: COMPRESSION_TYPE_DEFAULT
+    }
+    mipmaps: true
+    max_texture_size: 0
+    premultiply_alpha: false
+  }
+}

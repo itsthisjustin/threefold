@@ -1,0 +1,640 @@
+{
+ "format": "threefold.recording",
+ "version": 1,
+ "created": "2026-12-17T17:40:25.267Z",
+ "scene": "door_test",
+ "source": "scenes/door.js",
+ "params": {
+  "width": 1.2,
+  "height": 2.1,
+  "thickness": 0.04,
+  "angle": 90,
+  "duration": 0.8
+ },
+ "visual": "final",
+ "fingerprint": "e93f610cfde1d12b",
+ "toolchain": {
+  "node": "v26.15.0",
+  "three": "0.187.0",
+  "playwright-core": "1.66.0",
+  "defold": "1.14.2",
+  "defold_sha1": "6e41e89fcfe6b560631b4387edbe3740c398f73c",
+  "bob_sha256": "360254ced485cd1ed35c56143acefc3954ee3753745e110699643c9fc9cdf7c9",
+  "platform": "darwin-arm64",
+  "revision": "50db98d6a6d55c9101a733caea9a4c3159ad55f0",
+  "dirty": true
+ },
+ "fixed_rate": 60,
+ "bindings": "preview/input/game.input_binding",
+ "trace_every": 30,
+ "driven_by": "tour input_only",
+ "frames": 429,
+ "final_state": {
+  "inventory": {},
+  "stats": {
+   "lights": 2,
+   "meshes": 33,
+   "zones": 3,
+   "vertices": 3816,
+   "draw_calls": 9,
+   "collision_shapes": 19,
+   "batches": 9,
+   "unlit_batches": 0,
+   "materials": 5,
+   "scripts": 2,
+   "collision_bodies": 3,
+   "nodes": 54,
+   "motion_groups": 2,
+   "triangles": 1272
+  },
+  "audio": {
+   "right": 0,
+   "left": 0,
+   "level": 0
+  },
+  "animations": {},
+  "ok": true,
+  "flashlight": false,
+  "sounds": {},
+  "objects": {
+   "player": {
+    "inventory": {},
+    "position": [
+     0.14681848883629,
+     2.2351741790771e-8,
+     -5.3653149604797
+    ]
+   },
+   "door": {
+    "t": 1,
+    "open": true,
+    "position": [
+     -0.60000002384186,
+     0,
+     0
+    ]
+   }
+  },
+  "player": {
+   "pitch": 0,
+   "yaw": -7.9513867036588e-16,
+   "position": [
+    0.14681848883629,
+    -0.0083333114162087,
+    -5.3653149604797
+   ]
+  },
+  "events": [
+   {
+    "seq": 1,
+    "type": "opening",
+    "object": "door",
+    "t": 0.98333333333333
+   },
+   {
+    "seq": 2,
+    "type": "opened",
+    "object": "door",
+    "t": 1.7833333333333
+   }
+  ],
+  "morphs": {},
+  "clock": 7.15,
+  "snapshot_version": 1,
+  "frame": 429,
+  "fixed_dt": 0.016666666666667
+ },
+ "trace": [
+  {
+   "objects": {
+    "door": {
+     "open": false,
+     "t": 0
+    },
+    "player": {
+     "inventory": {}
+    }
+   },
+   "player": [
+    8.4551196266602e-8,
+    -0.0083332825452089,
+    2.0133337974548
+   ],
+   "f": 30
+  },
+  {
+   "objects": {
+    "door": {
+     "open": true,
+     "t": 0.021
+    },
+    "player": {
+     "inventory": {}
+    }
+   },
+   "player": [
+    1.2024615614337e-7,
+    -0.0083332918584347,
+    1.2933344841003
+   ],
+   "f": 60
+  },
+  {
+   "objects": {
+    "door": {
+     "open": true,
+     "t": 0.646
+    },
+    "player": {
+     "inventory": {}
+    }
+   },
+   "player": [
+    1.2095955526092e-7,
+    -0.008333315141499,
+    1.2933344841003
+   ],
+   "f": 90
+  },
+  {
+   "objects": {
+    "door": {
+     "open": true,
+     "t": 1
+    },
+    "player": {
+     "inventory": {}
+    }
+   },
+   "player": [
+    1.1696181445586e-7,
+    -0.0083332918584347,
+    0.68000173568726
+   ],
+   "f": 120
+  },
+  {
+   "objects": {
+    "door": {
+     "open": true,
+     "t": 1
+    },
+    "player": {
+     "inventory": {}
+    }
+   },
+   "player": [
+    1.1942586297664e-7,
+    -0.0083332993090153,
+    -0.12134034186602
+   ],
+   "f": 150
+  },
+  {
+   "objects": {
+    "door": {
+     "open": true,
+     "t": 1
+    },
+    "player": {
+     "inventory": {}
+    }
+   },
+   "player": [
+    1.3490024741714e-7,
+    -0.0083332806825638,
+    -0.9213399887085
+   ],
+   "f": 180
+  },
+  {
+   "objects": {
+    "door": {
+     "open": true,
+     "t": 1
+    },
+    "player": {
+     "inventory": {}
+    }
+   },
+   "player": [
+    1.7205336177994e-7,
+    -0.008333315141499,
+    -1.721339225769
+   ],
+   "f": 210
+  },
+  {
+   "objects": {
+    "door": {
+     "open": true,
+     "t": 1
+    },
+    "player": {
+     "inventory": {}
+    }
+   },
+   "player": [
+    1.3102265938869e-7,
+    -0.0083333095535636,
+    -1.9346723556519
+   ],
+   "f": 240
+  },
+  {
+   "objects": {
+    "door": {
+     "open": true,
+     "t": 1
+    },
+    "player": {
+     "inventory": {}
+    }
+   },
+   "player": [
+    0.10045469552279,
+    -0.0083332797512412,
+    -2.6206903457642
+   ],
+   "f": 270
+  },
+  {
+   "objects": {
+    "door": {
+     "open": true,
+     "t": 1
+    },
+    "player": {
+     "inventory": {}
+    }
+   },
+   "player": [
+    0.14681833982468,
+    -0.0083332350477576,
+    -2.9373140335083
+   ],
+   "f": 300
+  },
+  {
+   "objects": {
+    "door": {
+     "open": true,
+     "t": 1
+    },
+    "player": {
+     "inventory": {}
+    }
+   },
+   "player": [
+    0.14681835472584,
+    -0.008333315141499,
+    -3.1786503791809
+   ],
+   "f": 330
+  },
+  {
+   "objects": {
+    "door": {
+     "open": true,
+     "t": 1
+    },
+    "player": {
+     "inventory": {}
+    }
+   },
+   "player": [
+    0.14681847393513,
+    -0.0083333114162087,
+    -3.9786496162415
+   ],
+   "f": 360
+  },
+  {
+   "objects": {
+    "door": {
+     "open": true,
+     "t": 1
+    },
+    "player": {
+     "inventory": {}
+    }
+   },
+   "player": [
+    0.14681848883629,
+    -0.0083332639187574,
+    -4.778648853302
+   ],
+   "f": 390
+  },
+  {
+   "objects": {
+    "door": {
+     "open": true,
+     "t": 1
+    },
+    "player": {
+     "inventory": {}
+    }
+   },
+   "player": [
+    0.14681848883629,
+    -0.0083333179354668,
+    -5.3653149604797
+   ],
+   "f": 420
+  }
+ ],
+ "events": [
+  {
+   "f": 8,
+   "type": "keydown",
+   "code": "KeyW",
+   "key": "w",
+   "keyCode": 87
+  },
+  {
+   "f": 56,
+   "type": "keyup",
+   "code": "KeyW",
+   "key": "w",
+   "keyCode": 87
+  },
+  {
+   "f": 59,
+   "type": "keydown",
+   "code": "KeyE",
+   "key": "e",
+   "keyCode": 69
+  },
+  {
+   "f": 61,
+   "type": "keyup",
+   "code": "KeyE",
+   "key": "e",
+   "keyCode": 69
+  },
+  {
+   "f": 97,
+   "type": "keydown",
+   "code": "KeyW",
+   "key": "w",
+   "keyCode": 87
+  },
+  {
+   "f": 217,
+   "type": "keyup",
+   "code": "KeyW",
+   "key": "w",
+   "keyCode": 87
+  },
+  {
+   "f": 220,
+   "type": "mousemove",
+   "x": 640,
+   "y": 360
+  },
+  {
+   "f": 222,
+   "type": "mousemove",
+   "x": 630,
+   "y": 360
+  },
+  {
+   "f": 223,
+   "type": "mousemove",
+   "x": 620,
+   "y": 360
+  },
+  {
+   "f": 224,
+   "type": "mousemove",
+   "x": 610,
+   "y": 360
+  },
+  {
+   "f": 225,
+   "type": "mousemove",
+   "x": 600,
+   "y": 360
+  },
+  {
+   "f": 226,
+   "type": "mousemove",
+   "x": 590,
+   "y": 360
+  },
+  {
+   "f": 227,
+   "type": "mousemove",
+   "x": 580,
+   "y": 360
+  },
+  {
+   "f": 228,
+   "type": "mousemove",
+   "x": 570,
+   "y": 360
+  },
+  {
+   "f": 229,
+   "type": "mousemove",
+   "x": 560,
+   "y": 360
+  },
+  {
+   "f": 230,
+   "type": "mousemove",
+   "x": 550,
+   "y": 360
+  },
+  {
+   "f": 231,
+   "type": "mousemove",
+   "x": 540,
+   "y": 360
+  },
+  {
+   "f": 232,
+   "type": "mousemove",
+   "x": 530,
+   "y": 360
+  },
+  {
+   "f": 233,
+   "type": "mousemove",
+   "x": 520,
+   "y": 360
+  },
+  {
+   "f": 234,
+   "type": "mousemove",
+   "x": 510,
+   "y": 360
+  },
+  {
+   "f": 235,
+   "type": "mousemove",
+   "x": 500,
+   "y": 360
+  },
+  {
+   "f": 236,
+   "type": "mousemove",
+   "x": 490,
+   "y": 360
+  },
+  {
+   "f": 237,
+   "type": "mousemove",
+   "x": 480,
+   "y": 360
+  },
+  {
+   "f": 244,
+   "type": "keydown",
+   "code": "KeyW",
+   "key": "w",
+   "keyCode": 87
+  },
+  {
+   "f": 244,
+   "type": "keydown",
+   "code": "KeyD",
+   "key": "d",
+   "keyCode": 68
+  },
+  {
+   "f": 281,
+   "type": "keyup",
+   "code": "KeyW",
+   "key": "w",
+   "keyCode": 87
+  },
+  {
+   "f": 281,
+   "type": "keyup",
+   "code": "KeyD",
+   "key": "d",
+   "keyCode": 68
+  },
+  {
+   "f": 286,
+   "type": "mousemove",
+   "x": 490,
+   "y": 360
+  },
+  {
+   "f": 287,
+   "type": "mousemove",
+   "x": 500,
+   "y": 360
+  },
+  {
+   "f": 288,
+   "type": "mousemove",
+   "x": 510,
+   "y": 360
+  },
+  {
+   "f": 290,
+   "type": "mousemove",
+   "x": 520,
+   "y": 360
+  },
+  {
+   "f": 292,
+   "type": "mousemove",
+   "x": 530,
+   "y": 360
+  },
+  {
+   "f": 294,
+   "type": "mousemove",
+   "x": 540,
+   "y": 360
+  },
+  {
+   "f": 296,
+   "type": "mousemove",
+   "x": 550,
+   "y": 360
+  },
+  {
+   "f": 298,
+   "type": "mousemove",
+   "x": 560,
+   "y": 360
+  },
+  {
+   "f": 299,
+   "type": "mousemove",
+   "x": 570,
+   "y": 360
+  },
+  {
+   "f": 301,
+   "type": "mousemove",
+   "x": 580,
+   "y": 360
+  },
+  {
+   "f": 303,
+   "type": "mousemove",
+   "x": 590,
+   "y": 360
+  },
+  {
+   "f": 305,
+   "type": "mousemove",
+   "x": 600,
+   "y": 360
+  },
+  {
+   "f": 307,
+   "type": "mousemove",
+   "x": 610,
+   "y": 360
+  },
+  {
+   "f": 309,
+   "type": "mousemove",
+   "x": 620,
+   "y": 360
+  },
+  {
+   "f": 311,
+   "type": "mousemove",
+   "x": 630,
+   "y": 360
+  },
+  {
+   "f": 313,
+   "type": "mousemove",
+   "x": 640,
+   "y": 360
+  },
+  {
+   "f": 321,
+   "type": "keydown",
+   "code": "KeyW",
+   "key": "w",
+   "keyCode": 87
+  },
+  {
+   "f": 411,
+   "type": "keyup",
+   "code": "KeyW",
+   "key": "w",
+   "keyCode": 87
+  }
+ ],
+ "canvas": [
+  1280,
+  720
+ ],
+ "viewport": [
+  1280,
+  720
+ ],
+ "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36"
+}

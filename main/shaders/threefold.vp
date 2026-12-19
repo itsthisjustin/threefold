@@ -1,0 +1,48 @@
+#version 140
+// Keep the mesh buffer resident. Both the main and depth passes transform
+// the original positions with the object's world matrix.
+
+in highp vec4 position;
+in mediump vec3 normal;
+in highp vec2 texcoord0;
+in highp vec2 texcoord1;        // second UV set (a light map on uv1; 0 when absent)
+in mediump vec4 color;
+in mediump float ao;            // baked local ambient occlusion (1 = open)
+
+out highp vec4 var_position;
+out mediump vec3 var_normal;
+out highp vec2 var_texcoord0;
+out highp vec2 var_texcoord1;
+out mediump vec4 var_color;
+out mediump float var_ao;
+out highp vec4 var_light_pos;   // position in the sun's shadow-map clip space
+
+#include "/main/shaders/threefold_wind.glsl"
+uniform vs_uniforms
+{
+    highp mat4 mtx_view;
+    highp mat4 mtx_proj;
+    highp vec4 wind;
+    highp mat4 mtx_world;
+    highp mat4 mtx_light;    // sun view-projection (set by the render script)
+    highp vec4 shadow_vs;    // x = normal offset in meters (about 1.5 shadow texels)
+};
+
+void main()
+{
+    vec4 world = mtx_world * vec4(position.xyz, 1.0);
+    world.xyz += wind_offset(world.xyz, wind);
+    var_position = world;
+    // Inverse transpose up to positive scale, including mirrored axes.
+    mat3 m = mat3(mtx_world);
+    mat3 cof = mat3(cross(m[1],m[2]), cross(m[2],m[0]), cross(m[0],m[1]));
+    var_normal = normalize(cof * normal) * sign(dot(m[0],cof[0]));
+    var_texcoord0 = texcoord0;
+    var_texcoord1 = texcoord1;
+    var_color = color;
+    var_ao = ao;
+    // normal offset: sample the shadow map slightly off the surface, which
+    // removes acne on surfaces at grazing angles to the sun
+    var_light_pos = mtx_light * vec4(world.xyz + var_normal * shadow_vs.x, 1.0);
+    gl_Position = mtx_proj * mtx_view * world;
+}

@@ -1,0 +1,85 @@
+// Compile project-wide Defold lifecycle and GUI components alongside scene scripts.
+// Each source module has a single identity in Defold, shared across entry points.
+import { runtimeDiagnostics } from './compatibility.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import ts from 'typescript';
+import tstl from 'typescript-to-lua';
+import { ROOT, flatConstants } from './build.mjs';
+
+const callbacks = ['init', 'final', 'update', 'fixed_update', 'late_update', 'on_input', 'on_message', 'on_reload'];
+
+export function buildComponents({ source, project, entries, external = [], declarations, onWarning = console.warn }) {
+  const rootDir = path.resolve(source);
+  const outDir = path.resolve(project);
+  const files = fs.readdirSync(rootDir, { recursive: true }).filter(f => f.endsWith('.ts')).sort();
+  const outputs = new Map();
+  // Mount the shared harness under the game root for TSTL. A normal TS
+  // editor resolves the same source through the threefold package link.
+  const harness = path.join(rootDir, 'threefold/stdlib/bodycam.ts');
+  if (fs.existsSync(harness)) throw Error('Reserved ThreeFold module: ' + harness);
+  const options = {
+    paths: { 'threefold/stdlib/bodycam': [harness] },
+    target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.CommonJS,
+    lib: ['lib.esnext.d.ts'], strict: true, noEmitOnError: true, skipLibCheck: true,
+    types: ['@ts-defold/types'], typeRoots: [path.join(ROOT, 'node_modules')],
+    rootDir, outDir, noResolvePaths: external, luaTarget: '5.1', noImplicitSelf: true, luaLibImport: 'inline',
+  };
+  const host = ts.createCompilerHost(options);
+  const read = host.readFile;
+  const exists = host.fileExists;
+  host.fileExists = file => file === harness || exists(file);
+  const flat = path.join(ROOT, '.cache/defold-flat.d.ts');
+  const constants = flatConstants();
+  host.readFile = file => file === flat ? constants :
+    file === harness ? read(path.join(ROOT, 'stdlib/bodycam.ts')) : read(file);
+  const program = ts.createProgram([...files.map(f => path.join(rootDir, f)), flat], options, host);
+  const checker = program.getTypeChecker();
+  const result = new tstl.Transpiler().emit({
+    program,
+    writeFile: (file, content) => outputs.set(path.relative(outDir, file).split(path.sep).join('/'), content),
+  });
+  result.diagnostics = ts.sortAndDeduplicateDiagnostics([...ts.getPreEmitDiagnostics(program), ...runtimeDiagnostics(ts, program), ...result.diagnostics]);
+  if (result.emitSkipped || result.diagnostics.some(d => d.category === ts.DiagnosticCategory.Error)) {
+    throw Error(ts.formatDiagnostics(result.diagnostics, {
+      getCanonicalFileName: s => s, getCurrentDirectory: process.cwd, getNewLine: () => '\n',
+    }));
+  }
+  for (const d of result.diagnostics) {
+    if (d.category === ts.DiagnosticCategory.Warning && d.source === 'threefold')
+      onWarning(ts.formatDiagnostics([d], {
+        getCanonicalFileName: s => s, getCurrentDirectory: process.cwd, getNewLine: () => '\n',
+      }).trim());
+  }
+  for (const [dest, entry] of Object.entries(entries)) {
+    if (!/^[\w/-]+\.(?:gui_script|script|render_script)$/.test(dest) || path.isAbsolute(dest))
+      throw Error('Invalid component path ' + dest);
+    const file = entry.replace(/\.ts$/, '.lua');
+    if (!/^[\w/-]+\.ts$/.test(entry) || !outputs.has(file)) throw Error('Missing component source ' + entry);
+    const src = program.getSourceFile(path.join(rootDir, entry));
+    const symbol = checker.getSymbolAtLocation(src);
+    const hooks = symbol ? checker.getExportsOfModule(symbol)
+      .filter(s => callbacks.includes(s.name) && checker.getTypeOfSymbolAtLocation(s, src).getCallSignatures().length)
+      .map(s => s.name) : [];
+    if (!hooks.length) throw Error('No exported Defold callbacks in ' + entry);
+    const module = entry.slice(0, -3).split('/').join('.');
+    outputs.set(dest, 'local component = require("' + module + '")\n' +
+      hooks.map(h => h + ' = component.' + h).join('\n') + '\n');
+  }
+  for (const file of outputs.keys()) {
+    if (file.startsWith('..') || path.isAbsolute(file)) throw Error('Unexpected compiler output ' + file);
+  }
+  if (declarations) {
+    if (!declarations.endsWith('.d.ts')) throw Error('Expected a .d.ts declaration path');
+    fs.mkdirSync(path.dirname(declarations), { recursive: true });
+    fs.writeFileSync(declarations, constants);
+  }
+  for (const [file, code] of outputs) {
+    const dest = path.join(outDir, file);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, '-- Generated from TypeScript by ThreeFold.\n' + code);
+  }
+  return [...outputs.keys()];
+}
+export { installPerspective } from './perspective.mjs';
+export { dataModule, inputBindings } from './resources.mjs';

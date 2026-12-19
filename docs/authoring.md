@@ -1,0 +1,130 @@
+# Authoring Guide
+
+ThreeFold scenes and assets are standard JavaScript or TypeScript modules that build a `THREE.Object3D` tree. Three.js runs only at build time in Node (and in the optional browser preview); ThreeFold compiles the resulting scene graph into native Defold `.buffer`, `.mesh`, `.collection`, and Lua resources.
+
+## Conventions
+
+- **Units are meters.** Right-handed coordinate system, **+Y up**, front faces **+Z**.
+- **Asset origin:** on the floor (`y = 0`) at the center of the footprint.
+- **Rotations:** `builder()` helpers take **degrees** (`b.at(pos, 90, fn)` turns around Y); plain Three.js objects use radians as usual.
+- **Colors:** authored in sRGB (`0xc29a6b`, `new THREE.Color(...)`). Shaders light in linear space with ACES tone mapping.
+- **Determinism:** always use `rng(seed)` from `threefold/authoring` so the same source, parameters, and seed produce byte-identical IR.
+- **Stable IDs:** give every gameplay-relevant object a stable `id` (`[A-Za-z0-9_]+`).
+- **Share materials:** instantiate each `MeshStandardMaterial` once and reuse it. Static geometry batches per `(material, zone, motion group)`.
+
+## Source module exports
+
+A source file default-exports `(params) => THREE.Object3D` (or an `Object3D` directly), and may also export:
+
+- `id`: stable scene/asset identifier.
+- `description`: human/agent description (shown by `list assets`).
+- `params`: typed parameter schema (`--set key=value`).
+- `views`: named cameras `{ name: { eye, target, fov } }`.
+- `player`: first-person player config `{ spawn: { position, yaw }, fov, flashlight, script, props }`.
+- `lighting`: optional lighting overrides.
+- `tours`: scripted playtest tours `{ name: [ ...steps ] }`.
+- `animations` / `autoplay`: `THREE.AnimationClip[]` and clips to start on launch.
+- `stage`: set `false` to disable automatic studio ground/sky staging on unlit assets.
+- `passes`: declared render passes (shadow maps, render targets, post-processing); see [Custom shaders and render passes](#custom-shaders-and-render-passes).
+
+The default function may also return `{ root, ...exports }` to supply any of these from the code that builds the scene.
+
+## Builder helpers (`threefold/authoring`)
+
+`builder()` wraps Three.js with ergonomic, nestable local frames:
+
+| Helper | Creates |
+|---|---|
+| `at(pos, rotY \| [x,y,z], fn)` | Nested local transform frame (degrees). |
+| `group(name, meta?, fn)` | Named `THREE.Group` with optional `userData.threefold`. |
+| `zone(id, meta?, fn)` | Spatial zone (splits batching; carries acoustics metadata). |
+| `moving(id, pos, meta?, fn)` | Independent Defold game object; local origin is the pivot. |
+| `box(mat, pos, w, h, d, opts)` | Box; `{ bevel, bevelSegments (1–8), solid, rotation, name, shadow }`. |
+| `panel(mat, pos, w, h)` | Plane facing `+Z`. |
+| `rod(mat, a, b, r, opts)` | Cylinder between two 3D points (`{ r2, segments }`). |
+| `wire(mat, points, r)` | Smooth tube along a curve. |
+| `loop`, `oval`, `extrude` | Torus, ellipsoid, extruded 2D outline. |
+| `wall(mat, [x,z], [x,z], h, t, opts)` | Wall with door/window `openings` and collision. |
+| `floor(mat, [x0,z0,x1,z1], y, t)` | Floor slab with collision. |
+| `solid(size, pos)` | Invisible collision box. |
+| `light(pos, color, intensity, range, opts)` | Point light in candela (`{ id, group, dynamic }`). |
+| `add(obj)` | Adds any raw `THREE.Object3D` into the current frame. |
+
+Also exported from `threefold/authoring`: `meta(obj, data)`, `rng(seed)`, `texture(path, opts)`, `canvas(w, h)`, `loadGLTF(url)`, `rig(name)`, `sound(url, opts)`, `probeGrid(opts)`, `bakeProbes(grid, root, opts)`, `functional`, and `convertThin(root)`.
+
+## Materials, UVs, and textures
+
+ThreeFold faithfully translates `MeshStandardMaterial` and `MeshPhysicalMaterial` (subset; clearcoat, transmission, and sheen warn) and approximates Basic, Lambert, Phong, and Toon materials.
+
+- **Supported maps:** `map`, `normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `emissiveMap`, `alphaMap`, `displacementMap` (baked into vertices), `bumpMap` (per-pixel in shader), `lightMap`, and `envMap` / `scene.environment` (prefiltered GGX split-sum IBL).
+- **Textures:** load PNG/JPEG files with `texture('path.png', { repeat, offset, rotation })`, create procedural textures with `THREE.DataTexture`, or draw with `canvas(w, h)` (available in Node and browsers, with possible differences in font rendering).
+- **UV projection (`userData.threefold.uv`):**
+  - `'keep'` (default): keep the geometry's own UVs.
+  - `'box'`: meter-scale planar UVs with U along each piece's longest side (ideal for wood grain).
+  - `'world'`: world-space UVs with V up so brick, tile, and plaster courses stay continuous across walls.
+- **Shadows, double-sided & weather:** set `userData.threefold.shadow = false` to skip sun shadow casting. Opaque `THREE.DoubleSide` materials render without face culling (including shadow-casting variants) without duplicating vertex buffers. Foliage materials support world-space wind displacement, per-material thin-sheet sunlight translucency (`userData.threefold.thinTransmission` in `0..1`), and per-material runtime rain wetness (`userData.threefold.rainExposure` in `0..1`).
+- **Transparency:** `transparent: true` with `opacity < 1` or alpha maps draws in a separate transparent pass; `alphaTest` performs cutout rendering including shadows.
+
+## Custom shaders and render passes
+
+`ShaderMaterial` and `RawShaderMaterial` are translated as written: the GLSL (ES 1.00 or 3.00) runs in Defold, and the browser preview runs it unchanged, so `compare` checks it.
+
+- **Built-ins:** `modelMatrix`, `viewMatrix`, `projectionMatrix`, `modelViewMatrix`, `normalMatrix`, `cameraPosition`, the standard attributes and any custom attribute; `defines` and the macros Three.js adds (`USE_INSTANCING`, `USE_SKINNING`, `DOUBLE_SIDED`, …).
+- **Uniforms and samplers:** numbers, vectors, colours, matrices and arrays; 2D textures, `sampler2DArray` (`DataArrayTexture`), `sampler2DShadow` (a render target's depth), and the textures of declared passes. Change them from scripts with `setUniform`; tours assert them.
+- **Meshes:** instanced meshes, skinned meshes (Three.js's skinning chunks), `customDepthMaterial` for shadows. A mesh with a translated material keeps its own object space.
+- **Not translated:** Three.js lighting chunks (`lights: true`), struct uniforms, `onBeforeRender`.
+
+**Declared passes** replace what Three.js code does each frame with `setRenderTarget()` and `render()`:
+
+```js
+export const passes = [
+  { name: 'sun', scene: casters, camera: sunCamera, target: shadowMap, once: true },  // a shadow map, drawn once
+  { name: 'world', scene: 'main', target: hdr, clear: { color: [0, 0, 0, 1] } },     // the scene from the view's camera
+  { name: 'finish', material: finishMaterial, target: null },                          // a full-screen pass to the screen
+];
+```
+
+- A `target` is a `WebGLRenderTarget` (`null` is the screen; the last pass must draw there). Its `texture`, `textures[k]` and `depthTexture` are sampled by any ShaderMaterial uniform. Size it relative to the window with `rt.userData = { threefold: { size: { share: 0.5, round: 'floor' } } }`. `HalfFloatType` and `FloatType` targets stay HDR.
+- `scene` is `'main'` or an Object3D drawn only by that pass, with its own `camera`. `material` draws a full-screen quad. `once: true` draws on the first frame only. `MeshDepthMaterial` is translated for depth passes.
+- Not translated: multisampling (warned), and uniform values that follow the camera (they keep their compile-time values).
+
+References: `scenes/shaders.js`, `scenes/passes.js` (a shadow map, an HDR target and a finish pass), and `scenes/swingverse_city.js` (a production city drawn through 13 passes). Full details are in [AGENTS.md](../AGENTS.md).
+
+## Lighting and light probes
+
+- **Sun:** the first `DirectionalLight` becomes the sun with a 2048² PCF shadow map.
+- **Ambient:** `AmbientLight` and `HemisphereLight` become a sky/ground hemisphere fill.
+- **Point & Spot lights:** packed into a float texture with a 3D world-space light grid (up to 128 lights per cell). Always set `distance` so cells stay compact. The built-in flashlight can use a separate shadow map. Ordinary point and spot lights do not cast shadows. Lights inside moving objects update their position and grid cells every frame.
+- **Light probes:** `THREE.LightProbe` and `probeGrid()` + `bakeProbes(grid, root, { samples, bounces, exclude })` compute CPU-raytraced L2 spherical-harmonic indirect diffuse lighting (matching Three.js's `LightProbeGrid`).
+
+## glTF, animation, rigs, skinning, and morphs
+
+- **glTF/GLB:** load with `await loadGLTF(new URL('./model.glb', import.meta.url))` (PNG/JPEG textures; no WebP/KTX2/Draco/meshopt). Validate and normalize third-party models with `threefold normalize model.glb --width 1.0 --pivot bottom-center`.
+- **Animation clips:** attach `THREE.AnimationClip[]` to `root.animations` or export `animations`. Clips are sampled at 30 Hz via Three.js's `AnimationMixer` at build time and played natively with linear/slerp interpolation.
+- **Rigs:** `rig('drone')` creates named joints with stable IDs and `rig.bake(name, duration, update, { rate, loop, events })` bakes procedural motion into clips with runtime `animation_event` callbacks.
+- **Skinned meshes:** `THREE.SkinnedMesh` skins on the GPU (up to 64 bones, 4 weights/vertex; opaque only).
+- **Morph targets:** GPU delta-texture blending for up to 64 targets per mesh (works before skinning too; opaque only).
+- **Points, Lines, Sprites:** drawn unlit as in Three.js, or converted to static lit geometry with `convertThin(root)`.
+
+## First-person viewmodels and sound
+
+- **Viewmodels:** mark a top-level camera-space group (`-Z` forward, `+Y` up) with `userData.threefold.viewmodel = { fov, near }`. Rendered after the world with depth cleared so it never clips into walls; lights inside it illuminate the world.
+- **Sound:** place `.wav` (16-bit PCM) or `.ogg` (Vorbis) emitters with `sound(url, { id, loop, autoplay, volume, refDistance, distanceModel, positional })`. Positional sounds attenuate and pan from the camera each frame.
+
+## Functional contracts (graybox-first)
+
+Use `functional.door`, `functional.drawer`, `functional.cabinet`, and `functional.item` when you want behaviour (collision, pivot, travel, interaction box, persistence) owned by a contract with swappable art:
+
+```js
+import * as THREE from 'three';
+import { functional } from 'threefold/authoring';
+
+const door = functional.door({ id: 'door', width: 0.86, height: 2.03, thickness: 0.04, hinge: 'left', swingDegrees: 95 });
+const panel = new THREE.Mesh(new THREE.BoxGeometry(0.86, 2.03, 0.04),
+  new THREE.MeshStandardMaterial({ color: 0x956542 }));
+panel.geometry.translate(0, 2.03 / 2, 0);
+door.setVisual(panel);
+export default door.root;
+```
+
+Run `threefold tour <scene> --visual graybox` on a playable scene with tours to test pure gameplay geometry, and `threefold compare <scene> --behavior` to prove graybox and final art behave identically.

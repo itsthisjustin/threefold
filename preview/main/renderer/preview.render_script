@@ -1,0 +1,495 @@
+-- ThreeFold preview render script (the "fallback" renderer).
+-- Forward-renders everything tagged "model" with a camera supplied by
+-- main/preview.script via the "threefold_camera" message.
+-- Sun shadows: before the main pass, the scene is drawn from the sun into a
+-- depth texture (orthographic, fitted to the asset; "threefold_shadow" message)
+-- using the threefold_shadow override material. The main pass samples it with a
+-- filtered (PCF) lookup in threefold.fp. No post-processing.
+
+-- declared passes (main/generated/passes.lua; empty unless the scene declares some)
+-- (always written by the compiler; a literal require, so bob bundles it)
+local PASSES = require "main.generated.passes"
+local run_passes, main_camera, draw_world, draw_gui   -- defined below
+
+local SHADOW_SIZE = sys.get_config_int("threefold.shadow_size", 2048)
+if SHADOW_SIZE ~= 4096 and SHADOW_SIZE ~= 1024 then SHADOW_SIZE = 2048 end
+local BEAM_SIZE = 1024
+
+local function look_at(eye, target)
+    local dir = vmath.normalize(target - eye)
+    local up = vmath.vector3(0, 1, 0)
+    if math.abs(vmath.dot(dir, up)) > 0.999 then
+        up = vmath.vector3(0, 0, -1) -- looking straight down/up
+    end
+    return vmath.matrix4_look_at(eye, target, up)
+end
+
+local function depth_target(name, size)
+    return render.render_target(name, {
+        [graphics.BUFFER_TYPE_DEPTH_BIT] = {
+            format = graphics.TEXTURE_FORMAT_DEPTH,
+            width = size, height = size,
+            min_filter = graphics.TEXTURE_FILTER_NEAREST, mag_filter = graphics.TEXTURE_FILTER_NEAREST,
+            u_wrap = graphics.TEXTURE_WRAP_CLAMP_TO_EDGE, v_wrap = graphics.TEXTURE_WRAP_CLAMP_TO_EDGE,
+            flags = render.TEXTURE_BIT, -- sampled by the main pass
+        },
+    })
+end
+
+function init(self)
+    self.gui_pred = render.predicate({ "gui" })
+    self.text_pred = render.predicate({ "text" })
+    self.model_pred = render.predicate({ "model" })
+    self.double_pred = render.predicate({ "model_double" })
+    self.double_noshadow_pred = render.predicate({ "model_double_noshadow" })
+    self.noshadow_pred = render.predicate({ "model_noshadow" })   -- shadow: false (no shadow pass)
+    -- first-person viewmodels: after the world, depth cleared, their own projection
+    self.viewmodel_pred = render.predicate({ "viewmodel" })
+    self.viewmodel = nil   -- { fov, near } while one is shown
+    self.transparent_pred = render.predicate({ "model_transparent" })
+    -- skinned meshes (local-space vertices, skinned in the shader); drawn without
+    -- frustum culling: their bounds are the bind pose's, not the animated pose's
+    self.skinned_pred = render.predicate({ "model_skinned" })
+    -- meshes with morph targets (local-space vertices, deltas in the shader): no
+    -- frustum culling, their bounds are the base shape's
+    self.morph_pred = render.predicate({ "model_morph" })
+    -- Points, Lines, Sprites (threefold_unlit): expanded in the vertex shader,
+    -- so their mesh bounds don't hold them; drawn without frustum culling
+    self.unlit_pred = render.predicate({ "unlit" })
+    self.unlit_transparent_pred = render.predicate({ "unlit_transparent" })
+    self.unlit_constants = render.constant_buffer()
+    -- translated ShaderMaterials (roadmap R1): one predicate per render state
+    -- (material tags tf_<opaque|blend|add>_<front|back|double>), and tf_cast for the shadow pass
+    self.tf_preds = {}
+    -- (tf_depth_*: a customDepthMaterial, drawn in shadow passes only)
+    for _, b in ipairs({ "opaque", "blend", "add", "depth" }) do
+        for _, side in ipairs({ "front", "back", "double" }) do
+            self.tf_preds[b .. "_" .. side] = render.predicate({ "tf_" .. b .. "_" .. side })
+        end
+    end
+    self.tf_cast_pred = render.predicate({ "tf_cast" })
+    -- declared passes: per pass, its materials' predicates (tags tfp<i>_<blend>_<side>)
+    self.pass_preds, self.pass_done = {}, {}
+    for i = 1, #PASSES.passes do
+        local preds = {}
+        for _, b in ipairs({ "opaque", "blend", "add" }) do
+            for _, side in ipairs({ "front", "back", "double" }) do
+                preds[b .. "_" .. side] = render.predicate({ "tfp" .. (i - 1) .. "_" .. b .. "_" .. side })
+            end
+        end
+        self.pass_preds[i] = preds
+    end
+    self.eye = vmath.vector3(2, 1.5, 2)
+    self.target = vmath.vector3(0, 0.5, 0)
+    self.fov = math.rad(40)
+    self.near, self.far = 0.02, 100
+    self.ortho = nil
+    self.clear_color = vmath.vector4(0.16, 0.17, 0.19, 1)
+    self.shadow = nil -- { center, radius, dir } once the scene asks for shadows
+    self.shadow_target = depth_target("threefold_shadow", SHADOW_SIZE)
+    -- Defold converts built-in projections, but our custom light matrix
+    -- still produces [-w,w] clip depth. Metal expects [0,w]. Remap only
+    -- the depth write, leaving culling and the receiver's UVs unchanged.
+    if graphics.get_adapter_info().family == "metal" then
+        self.shadow_clip = vmath.matrix4_translation(vmath.vector3(0,0,0.5)) * vmath.matrix4_scale(1,1,0.5)
+    end
+    self.shadow_constants = render.constant_buffer()
+    self.main_constants = render.constant_buffer()
+    self.main_constants.shadow_params = vmath.vector4(0, 0, 0, 0)
+    self.main_constants.probe_layout = vmath.vector4(0, 0, 0, 0)
+    self.main_constants.mtx_light = vmath.matrix4()
+    self.main_constants.shadow_vs = vmath.vector4(0, 0, 0, 0)
+end
+
+-- Sun view-projection fitted to a sphere around the asset, plus the bias
+-- values that depend on its size.
+local function sun_frustum(sh)
+    local dir = vmath.normalize(sh.dir)
+    local r = sh.radius
+    local eye = sh.center + dir * (r * 3)
+    local view = look_at(eye, sh.center)
+    local near, far = r * 0.5, r * 5.5
+    local proj = vmath.matrix4_orthographic(-r, r, -r, r, near, far)
+    local texel = 2 * r / SHADOW_SIZE                   -- meters per shadow texel
+    return proj * view, texel, far - near
+end
+
+-- Translated ShaderMaterials of one blend kind, each side with its culling
+-- (Three.js FrontSide culls back faces, BackSide front faces, DoubleSide none).
+-- Leaves back-face culling on.
+local function draw_tf(self, blend, opts)
+    for _, side in ipairs({ "front", "back", "double" }) do
+        if side == "double" then
+            render.disable_state(graphics.STATE_CULL_FACE)
+        else
+            render.enable_state(graphics.STATE_CULL_FACE)
+            render.set_cull_face(side == "front" and graphics.FACE_TYPE_BACK or graphics.FACE_TYPE_FRONT)
+        end
+        render.draw(self.tf_preds[blend .. "_" .. side], opts)
+    end
+    render.enable_state(graphics.STATE_CULL_FACE)
+    render.set_cull_face(graphics.FACE_TYPE_BACK)
+end
+
+local function draw_depth(self, target, size, mtx_light)
+    render.set_render_target(target)
+    render.set_viewport(0, 0, size, size)
+    render.set_depth_mask(true)
+    render.clear({ [graphics.BUFFER_TYPE_DEPTH_BIT] = 1 })
+    render.enable_state(graphics.STATE_DEPTH_TEST)
+    render.enable_state(graphics.STATE_CULL_FACE)
+    render.set_cull_face(graphics.FACE_TYPE_BACK)
+    render.disable_state(graphics.STATE_BLEND)
+    render.enable_material("threefold_shadow")
+    self.shadow_constants.mtx_light = self.shadow_clip and self.shadow_clip * mtx_light or mtx_light
+    render.draw(self.model_pred, { frustum = mtx_light, constants = self.shadow_constants })
+    render.disable_state(graphics.STATE_CULL_FACE)
+    render.draw(self.double_pred, { frustum = mtx_light, constants = self.shadow_constants })
+    render.enable_state(graphics.STATE_CULL_FACE)
+    render.draw(self.tf_cast_pred, { frustum = mtx_light, constants = self.shadow_constants })
+    render.disable_material()
+    -- translated customDepthMaterials run their own programs: with an identity view and the
+    -- light's matrix as the projection, projectionMatrix * viewMatrix * modelMatrix is light clip space
+    render.set_view(vmath.matrix4())
+    render.set_projection(self.shadow_constants.mtx_light)
+    draw_tf(self, "depth", { frustum = mtx_light, constants = self.shadow_constants })
+    render.enable_material("threefold_skinned_shadow")
+    render.draw(self.skinned_pred, { constants = self.shadow_constants })
+    render.disable_material()
+    render.enable_material("threefold_morph_shadow")
+    render.draw(self.morph_pred, { constants = self.shadow_constants })
+    render.disable_material()
+    render.set_render_target(render.RENDER_TARGET_DEFAULT)
+
+end
+
+local function draw_shadow_map(self)
+    local mtx_light, texel, depth_range = sun_frustum(self.shadow)
+    draw_depth(self, self.shadow_target, SHADOW_SIZE, mtx_light)
+    local c = self.main_constants
+    c.mtx_light = mtx_light
+    c.shadow_vs = vmath.vector4(texel * 1.5, 0, 0, 0)
+    -- x on, y texel size in UV, z base depth bias (about one texel), w PCF radius in texels
+    c.shadow_params = vmath.vector4(1, 1 / SHADOW_SIZE, texel / depth_range, 2.0)
+end
+
+-- Declared passes (a scene's `export const passes`, main/generated/passes.lua): render targets
+-- sized from the window, then each pass in order: the world, another scene with its own camera,
+-- or a full-screen quad, into its target (nil: the window), reading earlier targets by sampler
+-- name. A pass marked once (a baked shadow map) is drawn on the first frame only.
+local ATTACHMENT = {
+    color0 = graphics.BUFFER_TYPE_COLOR0_BIT, color1 = graphics.BUFFER_TYPE_COLOR1_BIT,
+    color2 = graphics.BUFFER_TYPE_COLOR2_BIT, color3 = graphics.BUFFER_TYPE_COLOR3_BIT,
+    depth = graphics.BUFFER_TYPE_DEPTH_BIT,
+}
+local COLOR_BITS = { graphics.BUFFER_TYPE_COLOR0_BIT, graphics.BUFFER_TYPE_COLOR1_BIT, graphics.BUFFER_TYPE_COLOR2_BIT, graphics.BUFFER_TYPE_COLOR3_BIT }
+local PIXEL = {
+    rgba8 = graphics.TEXTURE_FORMAT_RGBA,
+    rgba16f = graphics.TEXTURE_FORMAT_RGBA16F or graphics.TEXTURE_FORMAT_RGBA,
+    rgba32f = graphics.TEXTURE_FORMAT_RGBA32F or graphics.TEXTURE_FORMAT_RGBA16F or graphics.TEXTURE_FORMAT_RGBA,
+}
+
+local function mat4(e)
+    local m = vmath.matrix4()
+    m.c0 = vmath.vector4(e[1], e[2], e[3], e[4])
+    m.c1 = vmath.vector4(e[5], e[6], e[7], e[8])
+    m.c2 = vmath.vector4(e[9], e[10], e[11], e[12])
+    m.c3 = vmath.vector4(e[13], e[14], e[15], e[16])
+    return m
+end
+
+local function target_size(t, w, h)
+    if t.fixed then return t.fixed[1], t.fixed[2] end
+    local tw = math[t.round[1]](w * t.share[1])
+    local th = math[t.round[2]](h * t.share[2])
+    return math.max(1, tw), math.max(1, th)
+end
+
+local function make_target(t, k, tw, th)
+    local params = {}
+    for i, c in ipairs(t.color) do
+        local filter = c.filter == "nearest" and graphics.TEXTURE_FILTER_NEAREST or graphics.TEXTURE_FILTER_LINEAR
+        params[COLOR_BITS[i]] = {
+            format = PIXEL[c.pixel] or graphics.TEXTURE_FORMAT_RGBA, width = tw, height = th,
+            min_filter = filter, mag_filter = filter,
+            u_wrap = graphics.TEXTURE_WRAP_CLAMP_TO_EDGE, v_wrap = graphics.TEXTURE_WRAP_CLAMP_TO_EDGE,
+        }
+    end
+    if t.depth then
+        params[graphics.BUFFER_TYPE_DEPTH_BIT] = {
+            format = graphics.TEXTURE_FORMAT_DEPTH, width = tw, height = th,
+            min_filter = graphics.TEXTURE_FILTER_NEAREST, mag_filter = graphics.TEXTURE_FILTER_NEAREST,
+            u_wrap = graphics.TEXTURE_WRAP_CLAMP_TO_EDGE, v_wrap = graphics.TEXTURE_WRAP_CLAMP_TO_EDGE,
+            flags = t.depth.sampled and render.TEXTURE_BIT or nil,
+        }
+    end
+    return render.render_target("threefold_pass_" .. k, params)
+end
+
+local function ensure_targets(self, w, h)
+    self.pass_targets = self.pass_targets or {}
+    for k, t in ipairs(PASSES.targets) do
+        local tw, th = target_size(t, w, h)
+        local cur = self.pass_targets[k]
+        if not cur or cur.w ~= tw or cur.h ~= th then
+            if cur then render.delete_render_target(cur.rt) end
+            self.pass_targets[k] = { rt = make_target(t, k, tw, th), w = tw, h = th }
+            -- a once pass drawing into a target made again draws again
+            for i, p in ipairs(PASSES.passes) do if p.target == k then self.pass_done[i] = nil end end
+        end
+    end
+end
+
+local function draw_pass_meshes(self, i, kind, opts)
+    local preds = self.pass_preds[i]
+    for _, b in ipairs({ "opaque", "blend", "add" }) do
+        if b == "opaque" then render.disable_state(graphics.STATE_BLEND)
+        else
+            render.enable_state(graphics.STATE_BLEND)
+            if b == "add" then render.set_blend_func(graphics.BLEND_FACTOR_SRC_ALPHA, graphics.BLEND_FACTOR_ONE)
+            else render.set_blend_func(graphics.BLEND_FACTOR_SRC_ALPHA, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA) end
+            if kind ~= "quad" then render.set_depth_mask(false) end
+        end
+        for _, side in ipairs({ "front", "back", "double" }) do
+            if side == "double" or kind == "quad" then
+                render.disable_state(graphics.STATE_CULL_FACE)
+            else
+                render.enable_state(graphics.STATE_CULL_FACE)
+                render.set_cull_face(side == "front" and graphics.FACE_TYPE_BACK or graphics.FACE_TYPE_FRONT)
+            end
+            render.draw(preds[b .. "_" .. side], opts)
+        end
+    end
+    render.disable_state(graphics.STATE_BLEND)
+end
+
+-- The main camera's view and projection for a w x h picture.
+function main_camera(self, w, h)
+    local view = look_at(self.eye, self.target)
+    local proj
+    if self.ortho then
+        local hh = self.ortho * 0.5
+        local hw = hh * w / h
+        proj = vmath.matrix4_orthographic(-hw, hw, -hh, hh, self.near, self.far)
+    else
+        proj = vmath.matrix4_perspective(self.fov, w / h, self.near, self.far)
+    end
+    return view, proj
+end
+
+function run_passes(self, w, h)
+    ensure_targets(self, w, h)
+    for i, p in ipairs(PASSES.passes) do
+        if not (p.once and self.pass_done[i]) then
+            local t = p.target and self.pass_targets[p.target]
+            local tw, th = w, h
+            if t then render.set_render_target(t.rt); tw, th = t.w, t.h
+            else render.set_render_target(render.RENDER_TARGET_DEFAULT) end
+            render.set_viewport(0, 0, tw, th)
+            render.set_depth_mask(true)
+            local clear = {}
+            if p.clear_color then clear[graphics.BUFFER_TYPE_COLOR0_BIT] = vmath.vector4(p.clear_color[1], p.clear_color[2], p.clear_color[3], p.clear_color[4]) end
+            if p.clear_depth then clear[graphics.BUFFER_TYPE_DEPTH_BIT] = 1 end
+            if not t then clear[graphics.BUFFER_TYPE_STENCIL_BIT] = 0 end
+            if next(clear) then render.clear(clear) end
+            -- what this pass's materials read from earlier passes
+            for _, input in ipairs(p.inputs) do
+                render.enable_texture(input.sampler, self.pass_targets[input.target].rt, ATTACHMENT[input.attachment])
+            end
+            if p.kind == "main" then
+                -- the main camera's aspect is the window's, as Three.js's camera
+                draw_world(self, w, h)
+            else
+                local view, proj
+                if p.camera == "main" then view, proj = main_camera(self, w, h)
+                elseif type(p.camera) == "table" then view, proj = mat4(p.camera.view), mat4(p.camera.projection)
+                else view, proj = vmath.matrix4(), vmath.matrix4() end
+                render.set_view(view)
+                render.set_projection(proj)
+                self.main_constants.tf_camera = vmath.vector4(self.eye.x, self.eye.y, self.eye.z, self.ortho and 1 or 0)
+                if p.kind == "quad" then
+                    render.disable_state(graphics.STATE_DEPTH_TEST)
+                    render.set_depth_mask(false)
+                else
+                    render.enable_state(graphics.STATE_DEPTH_TEST)
+                    render.set_depth_func(graphics.COMPARE_FUNC_LEQUAL)
+                end
+                if p.polygon_offset then
+                    render.enable_state(graphics.STATE_POLYGON_OFFSET_FILL)
+                    render.set_polygon_offset(p.polygon_offset.factor, p.polygon_offset.units)
+                end
+                draw_pass_meshes(self, i, p.kind, { constants = self.main_constants })
+                if p.polygon_offset then render.disable_state(graphics.STATE_POLYGON_OFFSET_FILL) end
+                render.disable_state(graphics.STATE_DEPTH_TEST)
+                render.disable_state(graphics.STATE_CULL_FACE)
+            end
+            for _, input in ipairs(p.inputs) do render.disable_texture(input.sampler) end
+            self.pass_done[i] = true
+        end
+    end
+    render.set_render_target(render.RENDER_TARGET_DEFAULT)
+    render.set_viewport(0, 0, w, h)
+end
+
+function update(self)
+    if self.shadow then draw_shadow_map(self) end
+    -- One additional shadow caster from the clustered spot light list (one-based).
+    local lamp = self.local_light
+    self.main_constants.local_shadow = vmath.vector4(lamp and lamp.index or 0, 0, 0, 0)
+    if lamp then
+        self.local_target = self.local_target or depth_target("threefold_local", 512)
+        local clip = vmath.matrix4_perspective(lamp.fov, 1, 0.045, lamp.range) * look_at(lamp.eye, lamp.eye + lamp.dir)
+        draw_depth(self, self.local_target, 512, clip)
+        self.main_constants.local_matrix = clip
+    end
+    local beam = self.beam
+    if beam then
+        self.beam_target = self.beam_target or depth_target("threefold_beam", BEAM_SIZE)
+        local view = look_at(beam.eye, beam.eye + beam.dir)
+        local projection = vmath.matrix4_perspective(beam.fov, 1, 0.045, beam.range)
+        local clip = projection * view
+        draw_depth(self, self.beam_target, BEAM_SIZE, clip)
+        self.main_constants.beam_matrix = clip
+        render.enable_texture("beam_map", self.beam_target, graphics.BUFFER_TYPE_DEPTH_BIT)
+    end
+    if lamp then render.enable_texture("local_map", self.local_target, graphics.BUFFER_TYPE_DEPTH_BIT) end
+    local w, h = render.get_window_width(), render.get_window_height()
+    if #PASSES.passes > 0 then
+        run_passes(self, w, h)
+    else
+        render.set_depth_mask(true)
+        render.set_stencil_mask(0xff)
+        render.clear({
+            [graphics.BUFFER_TYPE_COLOR0_BIT] = self.clear_color,
+            [graphics.BUFFER_TYPE_DEPTH_BIT] = 1,
+            [graphics.BUFFER_TYPE_STENCIL_BIT] = 0,
+        })
+        render.set_viewport(0, 0, w, h)
+        draw_world(self, w, h)
+    end
+    draw_gui(self, w, h)
+end
+
+-- The world, as the camera sees it, into the current target (already cleared).
+function draw_world(self, w, h)
+    local lamp = self.local_light
+    local view, proj = main_camera(self, w, h)
+    render.set_view(view)
+    render.set_projection(proj)
+
+    render.enable_state(graphics.STATE_DEPTH_TEST)
+    -- as Three.js (every material's depthFunc defaults to LessEqualDepth): geometry drawn at
+    -- the far plane (a sky with gl_Position = p.xyww) passes against the cleared depth
+    render.set_depth_func(graphics.COMPARE_FUNC_LEQUAL)
+    render.enable_state(graphics.STATE_CULL_FACE)
+    render.set_cull_face(graphics.FACE_TYPE_BACK)
+    local frustum = proj * view
+    if self.shadow then
+        render.enable_texture("shadow_map", self.shadow_target, graphics.BUFFER_TYPE_DEPTH_BIT)
+    end
+    -- Three.js's cameraPosition and isOrthographic, for translated ShaderMaterials
+    self.main_constants.tf_camera = vmath.vector4(self.eye.x, self.eye.y, self.eye.z, self.ortho and 1 or 0)
+    local opts = { frustum = frustum, constants = self.main_constants }
+    if self.light_tex then render.enable_texture("light_data", self.light_tex) end
+    if self.probe_tex then render.enable_texture("probe_data", self.probe_tex) end
+    -- opaque pass
+    render.disable_state(graphics.STATE_BLEND)
+    render.draw(self.model_pred, opts)
+    render.draw(self.noshadow_pred, opts)
+    render.disable_state(graphics.STATE_CULL_FACE)
+    render.draw(self.double_pred, opts)
+    render.draw(self.double_noshadow_pred, opts)
+    render.enable_state(graphics.STATE_CULL_FACE)
+    draw_tf(self, "opaque", opts)
+    render.draw(self.skinned_pred, { constants = self.main_constants })
+    render.draw(self.morph_pred, { constants = self.main_constants })
+    self.unlit_constants.viewport = vmath.vector4(w, h, 0, 0)
+    render.disable_state(graphics.STATE_CULL_FACE)        -- sprites and points face the camera either way
+    render.draw(self.unlit_pred, { constants = self.unlit_constants })
+    render.enable_state(graphics.STATE_CULL_FACE)
+    -- transparent pass: blended, depth-tested against opaque geometry but not
+    -- writing depth, so surfaces behind glass stay visible
+    render.enable_state(graphics.STATE_BLEND)
+    render.set_blend_func(graphics.BLEND_FACTOR_SRC_ALPHA, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+    render.set_depth_mask(false)
+    render.draw(self.transparent_pred, opts)
+    draw_tf(self, "blend", opts)
+    render.set_blend_func(graphics.BLEND_FACTOR_SRC_ALPHA, graphics.BLEND_FACTOR_ONE)   -- Three.js AdditiveBlending
+    draw_tf(self, "add", opts)
+    render.set_blend_func(graphics.BLEND_FACTOR_SRC_ALPHA, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+    render.disable_state(graphics.STATE_CULL_FACE)
+    render.draw(self.unlit_transparent_pred, { constants = self.unlit_constants })
+    -- viewmodel pass: same view and lighting (it lives in world space, at the
+    -- camera), but a fresh depth buffer and its own field of view and near
+    -- plane, so a held object is never cut by a wall it is pushed into
+    if self.viewmodel and not self.ortho then
+        render.disable_state(graphics.STATE_BLEND)
+        render.enable_state(graphics.STATE_CULL_FACE)
+        render.set_depth_mask(true)
+        render.clear({ [graphics.BUFFER_TYPE_DEPTH_BIT] = 1 })
+        local vproj = vmath.matrix4_perspective(self.viewmodel.fov or self.fov, w / h, self.viewmodel.near or 0.01, 10)
+        render.set_projection(vproj)
+        render.draw(self.viewmodel_pred, { frustum = vproj * view, constants = self.main_constants })
+        render.set_projection(proj)
+    end
+    if lamp then render.disable_texture("local_map") end
+    if self.beam then render.disable_texture("beam_map") end
+    if self.shadow then render.disable_texture("shadow_map") end
+    if self.light_tex then render.disable_texture("light_data") end
+    if self.probe_tex then render.disable_texture("probe_data") end
+    render.disable_state(graphics.STATE_BLEND)
+    render.disable_state(graphics.STATE_CULL_FACE)
+    render.disable_state(graphics.STATE_DEPTH_TEST)
+    render.set_depth_mask(false)
+end
+
+function draw_gui(self, w, h)
+    -- Native games may layer Defold GUI nodes over the scene.
+    render.set_view(vmath.matrix4())
+    render.set_projection(vmath.matrix4_orthographic(0, w, 0, h, -1, 1))
+    render.enable_state(graphics.STATE_BLEND)
+    render.set_blend_func(graphics.BLEND_FACTOR_ONE, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+    render.draw(self.gui_pred)
+    render.draw(self.text_pred)
+    render.disable_state(graphics.STATE_BLEND)
+end
+
+function on_message(self, message_id, message)
+    if message_id == hash("threefold_camera") then
+        self.eye = message.eye
+        self.target = message.target
+        self.fov = message.fov or self.fov
+        self.near = message.near or self.near
+        self.far = message.far or self.far
+        self.ortho = message.ortho
+        self.viewmodel = message.viewmodel   -- { fov, near } or nil
+        if message.clear_color then self.clear_color = message.clear_color end
+    elseif message_id == hash("threefold_lights") then
+        -- the light texture (threefold.runtime.lights) and its grid
+        local c = self.main_constants
+        if message.off then
+            self.light_tex = nil
+            c.light_layout = vmath.vector4(0, 0, 0, 0)
+        else
+            self.light_tex = message.handle
+            c.light_grid_min = message.grid_min
+            c.light_grid_dims = message.grid_dims
+            c.light_layout = message.layout
+        end
+    elseif message_id == hash("threefold_probes") then
+        -- the light probe texture (threefold.runtime.probes)
+        if message.off then
+            self.probe_tex = nil
+            self.main_constants.probe_layout = vmath.vector4(0, 0, 0, 0)
+        else
+            self.probe_tex = message.handle
+            self.main_constants.probe_layout = message.layout
+        end
+    elseif message_id == hash("threefold_local_shadow") then
+        if message.off then self.local_light = nil else self.local_light = message end
+    elseif message_id == hash("threefold_beam") then
+        if message.off then self.beam = nil else self.beam = message end
+    elseif message_id == hash("threefold_shadow") then
+        self.shadow = { center = message.center, radius = message.radius, dir = message.dir }
+    end
+end

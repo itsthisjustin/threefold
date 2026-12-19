@@ -1,0 +1,43 @@
+[project]
+title = ThreeFold Preview
+version = 0.1.0
+
+[bootstrap]
+main_collection = /main/preview.collectionc
+render = /main/renderer/preview.renderc
+
+[display]
+width = 1280
+height = 720
+high_dpi = 0
+samples = 4
+vsync = 1
+
+[graphics]
+max_draw_calls = 4096
+default_texture = /builtins/textures/default.tex
+texture_profiles = /threefold.texture_profiles
+
+[physics]
+type = 3D
+
+[input]
+game_binding = /input/game.input_bindingc
+
+[script]
+shared_state = 1
+
+[html5]
+scale_mode = fit
+show_fullscreen_button = 0
+show_made_with_defold = 0
+show_console_banner = 0
+
+[engine]
+run_while_iconified = 1
+
+[threefold]
+view =
+
+[mesh]
+max_count = 512

@@ -1,0 +1,12 @@
+key_trigger { input: KEY_W action: "forward" }
+key_trigger { input: KEY_S action: "back" }
+key_trigger { input: KEY_A action: "left" }
+key_trigger { input: KEY_D action: "right" }
+key_trigger { input: KEY_UP action: "forward" }
+key_trigger { input: KEY_DOWN action: "back" }
+key_trigger { input: KEY_LEFT action: "left" }
+key_trigger { input: KEY_RIGHT action: "right" }
+key_trigger { input: KEY_E action: "use" }
+key_trigger { input: KEY_F action: "flashlight" }
+key_trigger { input: KEY_LSHIFT action: "run" }
+mouse_trigger { input: MOUSE_BUTTON_LEFT action: "use" }

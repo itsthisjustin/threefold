@@ -1,0 +1,268 @@
+-- threefold.runtime.interact
+-- The script host. Every interactive object runs a gameplay script compiled
+-- from TypeScript (packages/scripts, stdlib/ or the game's own): the host
+-- creates one record per object (`self` in the script), calls its hooks
+-- (init, onLoad, update, onUse, onMessage), and provides what verification
+-- needs and no game should have to write: picking what the player aims at,
+-- published state (snapshot), persistence of the fields a script lists in
+-- `persist`, and reset. It knows nothing about doors, drawers or items:
+-- those are standard-library scripts (stdlib/*.ts) like any other.
+local state = require("threefold.runtime.state")
+local api = require("threefold.runtime.api")
+
+local M = {}
+
+-- call a script hook; a script error becomes a "script_error" event (tours
+-- fail on it) and a log line, instead of stopping the game
+local function call(rec, hook, ...)
+    local s = rec.script
+    local fn = s and s[hook]
+    if not fn then return nil end
+    -- a closure: Lua 5.1's xpcall (the HTML5 build) passes no arguments
+    local args, n = { ... }, select("#", ...)
+    local ok, r = xpcall(function() return fn(rec, unpack(args, 1, n)) end, debug.traceback)
+    if not ok then
+        print("THREEFOLD_SCRIPT_ERROR " .. rec.id .. " " .. hook .. ": " .. tostring(r))
+        state.event({ type = "script_error", object = rec.id, hook = hook, message = tostring(r) })
+        return nil
+    end
+    return r
+end
+M.call = call
+
+function M.init(objects, save_key, scripts, scene)
+    M.save_key = save_key
+    api.scene = scene
+    api.host = M
+    M.by_go = {}
+    api.registry = {}
+    api.save_hook = M.save
+    scripts = scripts or {}
+    for id, o in pairs(objects) do
+        local gid = go.get_id(o.go)
+        local rec = {
+            id = id, meta = o, go = gid, props = o.props or {}, state = {},
+            base_pos = go.get_position(gid), base_rot = go.get_rotation(gid),
+            moving = false, blocked = false, disabled = false,
+        }
+        if o.script then
+            rec.script = scripts[o.script]
+            if not rec.script then
+                print("THREEFOLD_SCRIPT_ERROR " .. id .. " missing script " .. tostring(o.script))
+                state.event({ type = "script_error", object = id, message = "missing script " .. tostring(o.script) })
+            end
+        end
+        state.objects[id] = rec
+        api.registry[id] = rec
+        -- physics reports absolute ids ("/drawer_1"); scene.lua has relative ones
+        M.by_go[gid] = rec
+    end
+    for _, rec in pairs(state.objects) do call(rec, "init") end
+    M.load()
+end
+
+function M.update(dt)
+    for _, rec in pairs(state.objects) do
+        if rec.script and rec.script.update and not rec.disabled then call(rec, "update", dt) end
+    end
+end
+
+--- Defold input, forwarded by the host script (which holds input focus) to
+-- every script with an onInput hook.
+function M.input(action_id, action)
+    for _, rec in pairs(state.objects) do
+        if rec.script and rec.script.onInput and not rec.disabled then call(rec, "onInput", action_id, action) end
+    end
+end
+
+--- A Defold message to an object's game object (relay.script): its onDefoldMessage.
+function M.engine_message(go_id, message_id, message)
+    local rec = M.by_go[go_id]
+    if rec and rec.script and rec.script.onDefoldMessage then call(rec, "onDefoldMessage", message_id, message) end
+end
+
+--- Send a message to an object's onMessage and return its answer (the bridge's
+-- player commands: pose, walk, use).
+function M.message(id, message, data)
+    local rec = state.objects[id]
+    if not rec then return nil, "no object '" .. tostring(id) .. "'" end
+    if not (rec.script and rec.script.onMessage) then return nil, id .. " has no onMessage" end
+    return call(rec, "onMessage", message, data, nil)
+end
+
+-- true while something is still on its way; a part held by the player
+-- (blocked) is not moving: it waits for the player, who may never move
+function M.moving()
+    for _, rec in pairs(state.objects) do
+        if rec.moving and not rec.blocked then return true end
+    end
+    return false
+end
+
+function M.blocked_ids()
+    local out = {}
+    for id, rec in pairs(state.objects) do
+        if rec.blocked and rec.moving then table.insert(out, id) end
+    end
+    table.sort(out)
+    return out
+end
+
+--- Use an object by id (what pressing "use" on it does): its script's onUse.
+function M.activate(id)
+    local rec = state.objects[id]
+    if not rec then return { ok = false, error = "no interactive object '" .. tostring(id) .. "'" } end
+    if rec.disabled then
+        return { ok = false, error = id .. (rec.state.collected and " was already collected" or " is disabled") }
+    end
+    if not (rec.script and rec.script.onUse) then return { ok = false, error = id .. " has no interaction" } end
+    local r = call(rec, "onUse")
+    if r == nil then return { ok = true, object = id, result = "used" } end
+    if type(r) ~= "table" then r = { result = tostring(r) } end
+    local out = { ok = true, object = id }
+    for k, v in pairs(r) do out[k] = v end
+    return out
+end
+
+local WORLD = hash("world")
+local INTERACT = hash("interact")
+
+-- is rec carried by (inside) container? (compiled parent chain)
+local function inside(rec, container)
+    local p = rec.meta.parent
+    while p do
+        if p == container.id then return true end
+        local r = state.objects[p]
+        p = r and r.meta.parent
+    end
+    return false
+end
+
+--- What the player is looking at: the nearest interact target along the ray.
+-- Static world geometry (walls, a cabinet's carcass) blocks the ray; the
+-- colliders of moving parts don't (their interaction boxes stand for them).
+-- An object whose script is `reachInside` (a collectible) behind the first
+-- target wins only if it is inside that target (the watch in an open
+-- drawer), never through a closed one.
+function M.pick(from, to)
+    local hits = physics.raycast(from, to, { INTERACT, WORLD }, { all = true })
+    if not hits then return nil end
+    if hits.id then hits = { hits } end
+    table.sort(hits, function(a, b) return a.fraction < b.fraction end)
+    local first
+    for _, h in ipairs(hits) do
+        local rec = M.by_go[h.id]
+        if h.group == WORLD then
+            if not rec then break end                      -- static geometry occludes
+        elseif rec and not rec.disabled then
+            if not first then
+                if rec.script and rec.script.reachInside then return rec, h end
+                first = { rec, h }
+            elseif rec.script and rec.script.reachInside and inside(rec, first[1]) then
+                return rec, h
+            end
+        end
+    end
+    if first then return first[1], first[2] end
+    return nil
+end
+
+--- The point a player aims at to use an object: the centre of the face of its
+-- interaction box turned most towards `eye` (falls back to the object origin).
+function M.aim_point(rec, eye)
+    local pos, rot = go.get_world_position(rec.go), go.get_world_rotation(rec.go)
+    local t = rec.meta.target
+    if not t then return pos end
+    local srot = rot * vmath.quat(t.rotation[1], t.rotation[2], t.rotation[3], t.rotation[4])
+    local center = pos + vmath.rotate(rot, vmath.vector3(t.center[1], t.center[2], t.center[3]))
+    -- faces turned towards the eye, most squarely first; take the first one
+    -- the player can actually see (another object may cover it: the top of a
+    -- drawer is under the drawer above)
+    local faces = {}
+    local axes = { vmath.vector3(1, 0, 0), vmath.vector3(0, 1, 0), vmath.vector3(0, 0, 1) }
+    for i, axis in ipairs(axes) do
+        for _, sign in ipairs({ 1, -1 }) do
+            local n = vmath.rotate(srot, axis * sign)
+            local face = center + n * (t.size[i] / 2)
+            local d = vmath.dot(n, vmath.normalize(eye - face))
+            if d > 0 then faces[#faces + 1] = { p = face, d = d } end
+        end
+    end
+    table.sort(faces, function(a, b) return a.d > b.d end)
+    for _, f in ipairs(faces) do
+        local beyond = eye + (f.p - eye) * 1.02
+        if M.pick(eye, beyond) == rec then return f.p end
+    end
+    return faces[1] and faces[1].p or center
+end
+
+function M.snapshot()
+    local out = {}
+    for id, rec in pairs(state.objects) do
+        local p = go.get_world_position(rec.go)
+        local s = {}
+        for k, v in pairs(rec.state) do s[k] = v end
+        s.position = { p.x, p.y, p.z }
+        out[id] = s
+    end
+    return out
+end
+
+-- the save file; automation gives each native test run its own folder
+-- (THREEFOLD_SAVE_APP) so runs never see each other's or a player's saves
+local function save_file()
+    local app = (not html5 and os and os.getenv and os.getenv("THREEFOLD_SAVE_APP")) or "threefold"
+    return sys.get_save_file(app, M.save_key)
+end
+
+function M.save()
+    if not M.save_key then return end
+    local data = { objects = {} }
+    for id, rec in pairs(state.objects) do
+        if rec.meta.persistent and rec.script and rec.script.persist then
+            local s = {}
+            for _, k in ipairs(rec.script.persist) do s[k] = rec.state[k] end
+            data.objects[id] = s
+        end
+    end
+    sys.save(save_file(), data)
+end
+
+function M.load()
+    if not M.save_key then return end
+    local data = sys.load(save_file())
+    if not data or not data.objects then return end
+    for id, s in pairs(data.objects) do
+        local rec = state.objects[id]
+        if rec and rec.meta.persistent and rec.script and rec.script.persist then
+            for _, k in ipairs(rec.script.persist) do
+                if s[k] ~= nil then rec.state[k] = s[k] end
+            end
+            call(rec, "onLoad")
+        end
+    end
+end
+
+function M.reset()
+    if M.save_key then sys.save(save_file(), {}) end
+end
+
+--- Restore every object to its initial state (transform, enabled, its
+-- script's init: the player's inventory empties with its state), empty the
+-- event log, and forget saved state (the "reset" command).
+function M.reset_all()
+    -- clear the log first, so anything the restore emitted would show up
+    for i = #state.events, 1, -1 do state.events[i] = nil end
+    for _, rec in pairs(state.objects) do
+        go.cancel_animations(rec.go)
+        if rec.disabled then msg.post(rec.go, "enable") end
+        rec.disabled, rec.moving, rec.blocked = false, false, false
+        go.set_position(rec.base_pos, rec.go)
+        go.set_rotation(rec.base_rot, rec.go)
+        rec.state = {}
+        call(rec, "init")
+    end
+    M.reset()
+end
+
+return M

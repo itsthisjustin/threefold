@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ThreeFold preview</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #16181c; overflow: hidden; font: 12px/1.4 system-ui, sans-serif; color: #ddd; }
+  canvas { display: block; }
+  #hud { position: fixed; top: 8px; left: 8px; background: #000a; padding: 6px 10px; border-radius: 6px; pointer-events: none; white-space: pre; }
+  #hud.hidden { display: none; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "/node_modules/three/build/three.module.js",
+  "three/addons/": "/node_modules/three/examples/jsm/",
+  "threefold/authoring": "/packages/authoring/index.mjs",
+  "threefold/scene": "/packages/scene/index.mjs"
+} }
+</script>
+</head>
+<body>
+<div id="hud"></div>
+<script type="module" src="/packages/preview/browser/app.mjs"></script>
+</body>
+</html>

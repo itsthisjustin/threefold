@@ -128,3 +128,18 @@ test('preview display settings accept only supported scale and DPI controls', ()
                          {maxPixelRatio:Infinity},{maxPixelRatio:0},[],null])
     assert.throws(() => displayOverrides(options), /display/);
 });
+
+test('all lit mesh variants disable water and normal flow by default', () => {
+  const materials = path.join(ROOT, 'main/materials');
+  const variants = fs.readdirSync(materials).filter((name) => name.endsWith('.material'))
+    .map((name) => [name, fs.readFileSync(path.join(materials, name), 'utf8')])
+    .filter(([, source]) => source.includes('fragment_program: "/main/shaders/threefold.fp"'));
+  assert.ok(variants.some(([name]) => name === 'threefold_noshadow.material'));
+  for (const [name, source] of variants) {
+    for (const uniform of ['normal_flow', 'water_field']) {
+      const block = source.split('fragment_constants {').find(part => part.trimStart().startsWith(`name: "${uniform}"`));
+      assert.ok(block, `${name} missing ${uniform}`);
+      assert.match(block, /^\s*name: "\w+"\s*type: CONSTANT_TYPE_USER\s*value\s*\{\s*x: 0.0 y: 0.0 z: 0.0 w: 0.0\s*\}/);
+    }
+  }
+});

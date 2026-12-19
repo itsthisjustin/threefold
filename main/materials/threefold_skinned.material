@@ -71,6 +71,16 @@ vertex_constants {
   }
 }
 fragment_constants {
+  name: "water_field"
+  type: CONSTANT_TYPE_USER
+  value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+}
+fragment_constants {
+  name: "normal_flow"
+  type: CONSTANT_TYPE_USER
+  value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+}
+fragment_constants {
   name: "tex_params3"
   type: CONSTANT_TYPE_USER
   value {

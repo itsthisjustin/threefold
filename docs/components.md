@@ -128,6 +128,28 @@ export function pick(eye: vmath.vector3, target: vmath.vector3, aspect: number,
 - After building the sibling Bellwether checkout, run `luajit tools/benchmark-bellwether.lua` from the SDK. Set `BELLWETHER` to override its location. It checks all parking stops and compares hit identities, distances and movement collisions at three opening fractions. It reports median CPU time per ray against the previous search, then counts box tests in a separate pass. Use the same machine and interpreter for comparisons. The check fails on changed results or a loss of the reduction in box tests. This measures spatial queries only. Run `tools/test-bellwether.sh` for the native campaign.
 - Run `node tools/test-cozy-picking.mjs` with the built sibling Cozy Railways checkout and LuaJIT. Override the checkout with `COZY_RAILWAYS` and the interpreter with `LUA`. The fixture compiles the game's TypeScript modules as lifecycle components and also bundles the loader and picker through the scene script compiler. It runs thirteen upstream tests covering loaders, tunnels, fittings, shafts, terrain updates and district buffers, and checks the grid across the cab and overhead lens range. It checks full cells during excavation and refill, including occlusion from the adjacent bank. Rounded terrain edges, railway placement and rendering remain outside this test.
 
+## Moving normal maps
+
+On a standard lit mesh with a repeating normal map, set `normal_flow` from a TypeScript component. The first two values offset only the normal map in texture repeats. The third sets the frequency multiplier for a second sample moving diagonally across the first. The fourth controls its strength. Leave the fourth value at zero for one moving sample. All four values default to zero, which keeps the authored map static.
+
+```ts
+// Cache the mesh component URL at initialization. Advance the phase in update.
+self.phase = ((self.phase || 0) + dt * 0.01) % 1
+go.set(self.url, 'normal_flow', vmath.vector4(self.phase, (3 * self.phase) % 1, 2.4, 0.5))
+```
+
+The second sample uses offset `(x - y, y + x)`, so wrapping either input at one repeat keeps both layers continuous. Keep the combined slopes small enough for the shader to reconstruct a positive normal Z. Height maps used for bump mapping are unaffected.
+
+### Reflecting nearby objects in shallow water
+
+For a horizontal surface with its bed at world Y = 0, set `water_field` on the mesh to `vmath.vector4(centerX, centerZ, span, maxHeight)` in metres. A zero span disables the effect. When enabled, the shader uses the albedo map as a square distance field and the material color as the water tint. Supply a linear-filtered RGBA8 DataTexture tagged sRGB to preserve the packed bytes during export. With `flipY = false`, columns advance along +X and rows along +Z.
+
+- Red stores horizontal distance to the nearest obstacle divided by four metres, clamped to one.
+- Green stores its top Y divided by `maxHeight`.
+- Blue blends from cool stone to warm wood. Set alpha to one.
+
+The shader traces against these static footprints for up to 22 metres. A missed ray uses the environment map. The surface can rise and fall without rebuilding the map. This approximation assumes upright obstacles and cannot reflect moving objects or resolve gaps below overhangs.
+
 ## Editing mesh and texture resources at runtime
 
 Use `heightfieldVertices(heights, columns, write?)` from `threefold/stdlib/heightfield` with row-major, nonnegative integer heights. Call it without a writer to get the vertex count for the top and exposed sides. It leaves the bottom open. The writer receives `(x, y, z, nx, ny, nz, columnIndex, layer)` per vertex, in triangle order. Positions are in cells, with +Y up. Multiply by the cell size to get metres. A zero count means there is nothing to draw. Hide the mesh until the next edit.

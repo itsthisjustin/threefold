@@ -50,6 +50,8 @@ uniform fs_uniforms
                                  // (Three.js alphaTest; 0 = off), z = thin diffuse transmission, w = wetness
     mediump vec4 tex_params3;    // x = light map intensity (0 = none), y = its UV set (0/1),
                                  // z = environment intensity (0 = none), w = environment rotation about Y
+    highp vec4 water_field;      // XZ centre, width in metres (zero disables), height range
+    highp vec4 normal_flow;      // xy = normal UV offset, z = detail frequency, w = detail strength
     highp vec4 probe_layout;     // light probes (probe_data): x = grid count, y = global
                                  // LightProbe coefficients present (0/1), z = texture width
     highp mat4 beam_matrix;
@@ -346,6 +348,35 @@ vec3 shade_point(vec3 n, vec3 v, vec3 p, vec3 albedo, float roughness, float met
     return (diffuse + specular) * light_col * ndl * attenuation;
 }
 
+// The optional water map encodes horizontal clearance, obstacle top and
+// tint. Trace only local obstructions, leaving open rays to the sky probe.
+vec3 water_sample(vec2 point)
+{
+    vec2 st = (point - water_field.xy) / water_field.z + 0.5;
+    if (any(greaterThan(abs(st - 0.5), vec2(0.5)))) return vec3(4.0, 0.0, 0.0);
+    vec3 field = textureLod(tex0, st, 0.0).rgb;
+    return field * vec3(4.0, water_field.w, 1.0);
+}
+
+vec3 water_reflection(vec3 sky, vec3 ray, float clearance)
+{
+    float travel = max(0.035, clearance * 0.9);
+    for (int i = 0; i < 14; ++i)
+    {
+        vec3 p = var_position.xyz + ray * travel;
+        if (travel > 22.0 || p.y > water_field.w) break;
+        vec3 obstacle = water_sample(p.xz);
+        if (obstacle.x < 0.045)
+        {
+            float cover = smoothstep(-0.07, 0.07, obstacle.y - p.y);
+            vec3 tint = mix(vec3(0.057, 0.076, 0.086), vec3(0.19, 0.096, 0.043), obstacle.z);
+            return mix(sky, tint, cover * (1.0 - smoothstep(14.0, 22.0, travel)));
+        }
+        travel += obstacle.x * 0.95;
+    }
+    return sky;
+}
+
 void main()
 {
     // Albedo: base_color * vertex color * albedo texture (when tex_params.x > 0.5).
@@ -356,7 +387,16 @@ void main()
     vec2 uv = var_texcoord0 * max(tex_params.y, 1e-4);
     vec3 albedo = to_linear(base_color.rgb) * to_linear(var_color.rgb);
     float alpha = base_color.a * var_color.a;
-    if (tex_params.x > 0.5)
+    bool water = water_field.z > 0.0 && tex_params.x > 0.5;
+    float clearance = 4.0;
+    if (water)
+    {
+        clearance = water_sample(var_position.xz).x;
+        // Occlusion at the waterline and absorption along the viewing path.
+        float path = max(var_position.y, 0.0) / max(0.35, normalize(camera_pos.xyz - var_position.xyz).y);
+        albedo *= mix(vec3(0.29, 0.48, 0.57), vec3(1.0), exp(-path * vec3(1.7, 0.92, 0.7)));
+    }
+    else if (tex_params.x > 0.5)
     {
         // the map's alpha carries Three.js's map alpha x alphaMap (packed at export)
         vec4 a = texture(tex0, uv);
@@ -385,6 +425,7 @@ void main()
     }
     // baked local AO darkens ambient and environment light only (as the ORM AO does)
     occlusion *= var_ao;
+    if (water) occlusion *= mix(0.28, 1.0, smoothstep(0.0, 0.38, clearance));
     roughness = clamp(roughness, 0.045, 1.0);
     metallic = clamp(metallic, 0.0, 1.0);
 
@@ -408,7 +449,33 @@ void main()
     else if (tex_params.z > 0.0)
     {
         // X and Y only; Z is reconstructed (Godot-style exports leave B empty)
-        vec2 nxy = (texture(tex1, uv).xy * 2.0 - 1.0) * tex_params.z;
+        vec2 nxy = texture(tex1, uv + normal_flow.xy).xy * 2.0 - 1.0;
+        if (normal_flow.w > 0.0)
+        {
+            // Cross the first current with finer ripples. Integer combinations
+            // of offsets keep both samples continuous when the caller wraps at 1.
+            vec2 drift = vec2(normal_flow.x - normal_flow.y, normal_flow.y + normal_flow.x);
+            vec2 detail = texture(tex1, uv * normal_flow.z + drift).xy * 2.0 - 1.0;
+            nxy += detail * normal_flow.w;
+        }
+        if (water)
+        {
+            vec2 fine = texture(tex1, uv * 6.7 - normal_flow.yx).xy * 2.0 - 1.0;
+            nxy += fine * 0.29;
+            float edge = 1.0 - smoothstep(0.0, 0.6, clearance);
+            vec2 gradient = vec2(dFdx(clearance), dFdy(clearance));
+            vec2 dx = dFdx(var_position.xz), dy = dFdy(var_position.xz);
+            float det = dx.x * dy.y - dx.y * dy.x;
+            if (abs(det) > 1e-10)
+            {
+                vec2 slope = (gradient.x * dy.yx - gradient.y * dx.yx) / det;
+                nxy += clamp(slope, -1.0, 1.0) * edge * 0.044 *
+                       sin(39.0 * clearance - normal_flow.x * 201.06193);
+            }
+            float variance = dot(dFdx(nxy), dFdx(nxy)) + dot(dFdy(nxy), dFdy(nxy));
+            roughness = sqrt(roughness * roughness + min(0.045, variance * 0.75));
+        }
+        nxy *= tex_params.z;
         vec3 tn = vec3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.0001)));
         n = normalize(cotangent_frame(n, var_position.xyz, uv) * tn);
     }
@@ -525,7 +592,9 @@ void main()
         vec3 multi = fms * ems;
         vec3 irr = env_level(n, ENV_LEVELS);   // irradiance / pi
         vec3 total = fss_ess + multi;
-        color += (env_radiance(r, roughness) * fss_ess + multi * irr) * tex_params3.z * occlusion;
+        vec3 radiance = env_radiance(r, roughness);
+        if (water) radiance = water_reflection(radiance, normalize(vec3(r.x, abs(r.y), r.z)), clearance);
+        color += (radiance * fss_ess + multi * irr) * tex_params3.z * occlusion;
         color += irr * albedo * (1.0 - metallic) * (1.0 - max(max(total.r, total.g), total.b)) * tex_params3.z * occlusion;
     }
     else

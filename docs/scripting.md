@@ -93,7 +93,9 @@ Vector math uses Defold's `vmath` methods (`a.add(b)`, `a.sub(b)`, `v.mul(2)`, `
 - `lock` — Lock/key checks with `locked` events.
 - `moving` — Smooth motion, reversal, and capsule clearance sweep.
 - `clearance` — Oriented-box overlap and sampled path clearance checks.
-- `grid-ray` — Centered XZ grid-ray traversal.
+- `grid-ray` — `gridRay` steps across a centred XZ grid by face count, skipping the starting cell and breaking ties X first.
+- `grid` — `walkGrid` visits 3D cell intervals up to a distance or time limit, including the starting cell and crossing tied axes together.
+- `picking` — `pickingFrame`, `screenRay` and `projectPoint` for perspective and orthographic cameras. See [camera picking and grid traversal](components.md#camera-picking-and-grid-traversal).
 - `arc-length` — Constant-speed arc-length parameterization along 3D paths.
 - `stick` — Radial dead-zone and diagonal clamping for stick/keyboard input.
 

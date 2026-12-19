@@ -364,7 +364,13 @@ export default function battlements({ playable = false } = {}) {
       );
       g.clearRect(x, y, w, h);
       b.moving(id, [(x + w / 2 - 320) * unit, (180 - y - h / 2) * unit, 0], props || {}, () => {
-        b.panel(map, [0, 0, 0], w * unit, h * unit, { shadow: false });
+        const sprite = b.panel(map, [0, 0, 0], w * unit, h * unit, { shadow: false });
+        // The ranger and blade turn around their Y axis. Give the back the same UVs
+        // so the artwork mirrors when facing left, even with backface culling.
+        if (id === 'ranger' || id === 'slash') {
+          const indices = Array.from(sprite.geometry.index.array);
+          sprite.geometry.setIndex(indices.concat(indices.slice().reverse()));
+        }
       });
     }
     bat(211, 161, 2);
@@ -445,11 +451,10 @@ export default function battlements({ playable = false } = {}) {
     ),
   );
   if (playable)
-    gameHud(
-      b,
-      views.hero,
-      8,
-      'A / D move     W jump     E strike     F restart     •     Clear all seven enemies',
-    );
+    gameHud(b, views.hero, 8, {
+      title: 'FOES VANQUISHED', count: 7, clear: 'VALE CLEARED',
+      accent: '#5affdf', ink: '#130e29',
+      controls: [['A D', 'MOVE'], ['W', 'JUMP'], ['E', 'STRIKE'], ['F', 'RESTART']],
+    });
   return b.root;
 }

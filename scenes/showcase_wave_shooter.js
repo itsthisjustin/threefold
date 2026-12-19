@@ -418,12 +418,11 @@ export default function lastStop({ playable = false } = {}) {
   );
   if (playable) {
     survivor.userData.threefold.props.count = enemies;
-    gameHud(
-      b,
-      views.hero,
-      20,
-      'WASD move     E fire at nearest zombie     F restart     •     Survive the wave',
-    );
+    gameHud(b, views.hero, 20, {
+      title: 'ZOMBIES DOWN', count: enemies, clear: 'WAVE CLEARED',
+      accent: '#ffad53', ink: '#171b20',
+      controls: [['WASD', 'MOVE'], ['E', 'FIRE'], ['F', 'RESTART']],
+    });
   }
   return b.root;
 }

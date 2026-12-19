@@ -680,10 +680,13 @@ export default defineScript<{ light: string; intensity: number }, { on: boolean 
   `player`, `hinge`, `slider`, `collectible`, `switch`, `button`,
   `inspectable`, plus modules to import from a game's scripts as
   `threefold/stdlib/<name>`: `inventory` (`inventory.add|remove|count`),
-  `lock`, `moving`, `clearance`, `grid-ray`, `arc-length`, `stick`, and the
+  `lock`, `moving`, `clearance`, `grid-ray`, `grid`, `picking`, `arc-length`, `stick`, and the
   optional perspective post-processing pipeline in `stdlib/postfx/` (see
   `stdlib/postfx/README.md`). They are ordinary scripts: read them as
   examples, copy and change them.
+- For custom cameras and digging, see [camera picking and grid traversal](docs/components.md#camera-picking-and-grid-traversal).
+  Use `picking` for screen rays, `grid` for 3D cell intervals, and `grid-ray` for
+  edge-connected XZ steps. Each works in scene scripts and lifecycle components.
 - Scripts run only in the Defold game (HTML5 and native). The browser
   preview shows the scene, not behaviour; prove behaviour with tours.
 - The reference: `scenes/circuit.js` (pressure plate, fuse box and lamp,

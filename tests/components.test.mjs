@@ -41,6 +41,8 @@ test('TypeScript game and GUI share one module and expose only actual callbacks'
   const declarations = path.join(project, 'defold.d.ts');
   buildComponents({ source, project, entries, declarations });
   assert.equal(fs.existsSync(path.join(project,'threefold/stdlib/bodycam.lua')), false);
+  assert.equal(fs.existsSync(path.join(project,'threefold/stdlib/grid.lua')), false);
+  assert.equal(fs.existsSync(path.join(project,'threefold/stdlib/picking.lua')), false);
   assert.match(read('defold.d.ts'), /WINDOW_EVENT_FOCUS_LOST/);
   for (const name of ['game', 'hud']) assert.match(read(name + '.lua'), /require\("state"\)/);
   assert.match(read('main/game.script'), /on_input = component.on_input/);
@@ -192,4 +194,39 @@ test('custom game components can drive the camera and a spotlight without the fi
   assert.match(code, /require\("threefold.runtime.view"\)/);
   assert.match(code, /setSpotlight\(\{/);
   assert.doesNotMatch(code, /bodycam|inventory|flashlight/);
+});
+
+test('optional picking and grid libraries compile on demand for lifecycle scripts', t => {
+  const {source,project,write,read}=fixture(t);
+  write('game.ts', `
+    import { pickingFrame, screenRay, projectPoint } from 'threefold/stdlib/picking'
+    import { walkGrid } from 'threefold/stdlib/grid'
+    export function init() {
+      const lens = pickingFrame({eye:vmath.vector3(0,5,0),target:vmath.vector3(0,0,0)}, 16/9)
+      const {origin:p,direction:d}=screenRay(lens,.5,.5)
+      walkGrid(p.x,p.y,p.z,d.x,d.y,d.z,10,(x,y,z)=>y===1)
+      return projectPoint(lens, p)
+    }
+  `);
+  buildComponents({source,project,entries:{'game.script':'game.ts'}});
+  assert.match(read('threefold/stdlib/grid.lua'), /function ____exports.walkGrid/);
+  assert.match(read('threefold/stdlib/picking.lua'), /function ____exports.screenRay/);
+  assert.equal(fs.existsSync(path.join(project,'threefold/stdlib/bodycam.lua')), false);
+});
+
+test('nested components resolve the same optional math modules as script bundles', t => {
+  const {source,project,write,read}=fixture(t);
+  fs.mkdirSync(path.join(source,'gameplay'));
+  write('gameplay/cab.ts', `
+    import { gridRay } from 'threefold/stdlib/grid-ray'
+    import { radialGain } from 'threefold/stdlib/stick'
+    import { arcLength } from 'threefold/stdlib/arc-length'
+    import { pathClearance } from 'threefold/stdlib/clearance'
+    export function init() { return {gridRay, radialGain, arcLength, pathClearance} }
+  `);
+  buildComponents({source,project,entries:{'cab.script':'gameplay/cab.ts'}});
+  for (const name of ['grid-ray','stick','arc-length','clearance']) {
+    assert.ok(read('gameplay/cab.lua').includes('require("threefold.stdlib.'+name+'")'));
+    assert.ok(read('threefold/stdlib/'+name+'.lua').length>0);
+  }
 });

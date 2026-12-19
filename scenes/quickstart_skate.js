@@ -258,18 +258,27 @@ export default function afterHours() {
   b.add(new THREE.HemisphereLight(0xffe2c2, 0x8891cf, 1.12));
   b.light([0.04, 0.41, 0.72], 0xffb57c, 0.56, 1.36);
   // Four stamps form a line. Lit stamps persist between attempts.
-  function caption(id, text, x, y, size, color) {
-    const w = Math.ceil(size * text.length * 0.77 + 30),
-      h = size + 24;
+  function caption(id, text, x, y, size, color, width, icon) {
+    const lit = id?.startsWith('stamp') || id === 'catch_now' || id === 'complete';
+    const w = width ?? Math.ceil(size * text.length * 0.65 + 52);
+    const h = 50;
     const mat = artwork(w, h, (g) => {
-      g.fillStyle = '#161820';
-      g.fillRect(0, 0, w, h);
-      g.fillStyle = color;
+      g.fillStyle = lit ? '#ff914f' : '#191923';
+      g.beginPath();
+      g.roundRect(0, 0, w, h, 12);
+      g.fill();
+      g.textBaseline = 'middle';
       g.textAlign = 'center';
+      if (icon) {
+        g.fillStyle = lit ? '#191923' : '#ff914f';
+        g.font = 'bold 24px sans-serif';
+        g.fillText(lit ? '✓' : icon, 24, h / 2);
+      }
+      g.fillStyle = lit ? '#191923' : color;
       g.font = 'bold ' + size + 'px monospace';
-      g.fillText(text, w / 2, size + 8);
-    });
-    const depth = 0.52,
+      g.fillText(text, w / 2 + (icon ? 15 : 0), h / 2, w - (icon ? 54 : 24));
+    }, { cutout: true });
+    const depth = id?.startsWith('stamp') ? 0.51 : 0.52,
       unit = (2 * depth * Math.tan(Math.PI / 12)) / 720;
     const cam = new THREE.PerspectiveCamera();
     cam.position.fromArray(views.hero.eye);
@@ -280,15 +289,16 @@ export default function afterHours() {
     if (id) b.moving(id, [0, 0, 0], {}, draw);
     else draw();
   }
-  caption(null, 'AFTER HOURS', 157, 58, 24, '#ff8742');
+  caption(null, 'AFTER HOURS', 142, 54, 24, '#ff914f', 220, '⁄⁄');
   const names = ['OLLIE', 'KICKFLIP', 'HEELFLIP', 'SHOVE-IT'];
   names.forEach((name, i) => {
-    const x = 687 + i * 156;
-    caption(null, name, x, 58, 18, '#aaa9a7');
-    caption('stamp' + i, name, x, 58, 18, '#ff8742');
+    const x = 646 + i * 151;
+    const icon = ['↑', '←', '→', '↓'][i];
+    caption(null, name, x, 54, 18, '#fff0db', 143, icon);
+    caption('stamp' + i, name, x, 54, 18, '#191923', 143, icon);
   });
   for (const [id, msg] of Object.entries({
-    ready: 'FLICK  ↑ OLLIE   ← KICKFLIP   → HEELFLIP   ↓ SHOVE-IT',
+    ready: 'FLICK IN ANY DIRECTION TO POP',
     air: 'WAIT FOR THE GRIP TAPE',
     catch_now: 'TAP TO CATCH',
     caught: 'CAUGHT',
@@ -296,6 +306,6 @@ export default function afterHours() {
     land: 'LANDED   /   FLICK AGAIN',
     complete: 'ALL FOUR LANDED   /   TAP TO REPLAY',
   }))
-    caption(id, msg, 640, 657, 24, '#ffebc5');
+    caption(id, msg, 640, 663, 21, '#ffebc5');
   return b.root;
 }

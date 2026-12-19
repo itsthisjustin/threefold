@@ -66,36 +66,72 @@ export function pixelArt(draw, { cutout = false, transparent = false } = {}) {
   );
 }
 
-// The playable starters share a camera-facing controls strip and end cards.
-export function gameHud(b, view, depth, controls) {
-  for (const [id, text, y] of [
-    ['controls', controls, 335],
-    ['won', 'CLEARED    /    F to restart', 164],
-    ['lost', 'TRY AGAIN    /    F to restart', 164],
-  ]) {
-    b.moving(id, [0, 0, 0], {}, () =>
-      layer(
-        b,
-        view,
-        depth,
-        artwork(
-          1280,
-          720,
-          (g) => {
-            g.scale(2, 2);
-            g.font = 'bold 12px sans-serif';
-            const width = g.measureText(text).width + 36;
-            g.fillStyle = '#151325';
-            g.beginPath();
-            g.roundRect(320 - width / 2, y, width, 23, 10);
-            g.fill();
-            g.textAlign = 'center';
-            g.fillStyle = '#fff5d5';
-            g.fillText(text, 320, y + 16);
-          },
-          { cutout: true },
-        ),
-      ),
-    );
+// Keep the HUD on the camera plane. Only the small progress marks change during play.
+export function gameHud(b, view, depth, { title, count, controls, accent, ink, clear }) {
+  const camera = new THREE.PerspectiveCamera(view.fov);
+  camera.position.fromArray(view.eye);
+  camera.lookAt(...view.target);
+  const unit = (2 * depth * Math.tan(THREE.MathUtils.degToRad(view.fov / 2))) / 720;
+  function card(id, x, y, w, h, paint, lift = 0) {
+    const mat = artwork(w, h, paint, { cutout: true });
+    const center = camera.localToWorld(new THREE.Vector3((x - 640) * unit, (360 - y) * unit, -depth + lift));
+    const draw = () => b.panel(mat, center.toArray(), w * unit, h * unit, { shadow: false })
+      .quaternion.copy(camera.quaternion);
+    if (id) b.moving(id, [0, 0, 0], {}, draw);
+    else draw();
+  }
+  function frame(g, w, h) {
+    g.fillStyle = ink;
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(w, 0);
+    g.lineTo(w, h - 12);
+    g.lineTo(w - 12, h);
+    g.lineTo(0, h);
+    g.fill();
+    g.fillStyle = accent;
+    g.fillRect(0, 0, 5, h);
+  }
+  const spacing = 224 / count;
+  card(null, 158, 63, 268, 78, g => {
+    frame(g, 268, 78);
+    g.font = 'bold 21px monospace';
+    g.fillStyle = '#fff2d0';
+    g.fillText(title, 22, 35);
+    g.fillStyle = '#514856';
+    for (let i = 0; i < count; i++) g.fillRect(22 + i * spacing, 50, spacing - 4, 10);
+  });
+  for (let i = 0; i < count; i++) {
+    card('mark' + i, 44 + (i + 0.5) * spacing, 79, spacing - 4, 10, g => {
+      g.fillStyle = accent;
+      g.fillRect(0, 0, spacing - 4, 10);
+    }, 0.005);
+  }
+  const width = controls.length * 178 + 18;
+  card('controls', 640, 666, width, 54, g => {
+    frame(g, width, 54);
+    controls.forEach(([key, label], i) => {
+      const x = 22 + i * 178;
+      g.font = 'bold 17px monospace';
+      const w = Math.ceil(g.measureText(key).width) + 18;
+      g.fillStyle = accent;
+      g.fillRect(x, 12, w, 30);
+      g.fillStyle = ink;
+      g.fillText(key, x + 9, 33);
+      g.fillStyle = '#fff2d0';
+      g.fillText(label, x + w + 12, 33);
+    });
+  });
+  for (const id of ['won', 'lost']) {
+    card(id, 640, 360, 408, 112, g => {
+      frame(g, 408, 112);
+      g.textAlign = 'center';
+      g.fillStyle = accent;
+      g.font = 'bold 32px monospace';
+      g.fillText(id === 'won' ? clear : 'TRY AGAIN', 204, 49);
+      g.fillStyle = '#fff2d0';
+      g.font = 'bold 17px monospace';
+      g.fillText('[ F ]  PLAY AGAIN', 204, 85);
+    });
   }
 }

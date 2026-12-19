@@ -14,12 +14,23 @@ export function buildComponents({ source, project, entries, external = [], decla
   const outDir = path.resolve(project);
   const files = fs.readdirSync(rootDir, { recursive: true }).filter(f => f.endsWith('.ts')).sort();
   const outputs = new Map();
-  // Mount the shared harness under the game root for TSTL. A normal TS
-  // editor resolves the same source through the threefold package link.
-  const harness = path.join(rootDir, 'threefold/stdlib/bodycam.ts');
-  if (fs.existsSync(harness)) throw Error('Reserved ThreeFold module: ' + harness);
+  // TSTL needs sources under rootDir. Mount the optional package exports
+  // there virtually, so unused libraries never enter the program or bundle.
+  const modules = new Map();
+  const paths = {};
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  for (const [name, source] of Object.entries(manifest.exports)) {
+    if (!name.startsWith('./stdlib/')) continue;
+    const id = 'threefold' + name.slice(1);
+    const file = path.join(rootDir, id + '.ts');
+    if (fs.existsSync(file)) throw Error('Reserved ThreeFold module: ' + file);
+    modules.set(file, path.resolve(ROOT, source));
+    paths[id] = [file];
+  }
   const options = {
-    paths: { 'threefold/stdlib/bodycam': [harness] },
+    // TSTL resolves non-relative dependencies from the importing folder
+    // without baseUrl, even when TypeScript already matched a paths entry.
+    baseUrl: rootDir, ignoreDeprecations: '6.0', paths,
     target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.CommonJS,
     lib: ['lib.esnext.d.ts'], strict: true, noEmitOnError: true, skipLibCheck: true,
     types: ['@ts-defold/types'], typeRoots: [path.join(ROOT, 'node_modules')],
@@ -28,12 +39,12 @@ export function buildComponents({ source, project, entries, external = [], decla
   const host = ts.createCompilerHost(options);
   const read = host.readFile;
   const exists = host.fileExists;
-  host.fileExists = file => file === harness || exists(file);
+  host.fileExists = file => modules.has(file) || exists(file);
   const flat = path.join(ROOT, '.cache/defold-flat.d.ts');
   const constants = read(path.join(ROOT, 'packages/scripts/types/presentation.d.ts')) +
     "\ndeclare module 'threefold/runtime' { export function present(self: object): void }\n" + flatConstants();
   host.readFile = file => file === flat ? constants :
-    file === harness ? read(path.join(ROOT, 'stdlib/bodycam.ts')) : read(file);
+    read(modules.get(file) ?? file);
   const program = ts.createProgram([...files.map(f => path.join(rootDir, f)), flat], options, host);
   const checker = program.getTypeChecker();
   const result = new tstl.Transpiler().emit({

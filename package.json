@@ -25,6 +25,12 @@
     "./runtime": {
       "types": "./packages/scripts/types/runtime.d.ts"
     },
+    "./stdlib/arc-length": "./stdlib/arc-length.ts",
+    "./stdlib/clearance": "./stdlib/clearance.ts",
+    "./stdlib/grid-ray": "./stdlib/grid-ray.ts",
+    "./stdlib/stick": "./stdlib/stick.ts",
+    "./stdlib/grid": "./stdlib/grid.ts",
+    "./stdlib/picking": "./stdlib/picking.ts",
     "./stdlib/bodycam": "./stdlib/bodycam.ts",
     "./components": "./packages/scripts/project.mjs"
   },

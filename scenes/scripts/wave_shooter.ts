@@ -1,10 +1,11 @@
 import { defineScript, object, Obj, setEnabled, setLight } from 'threefold/runtime';
-import { outcome } from './round';
+import { outcome, progress } from './round';
 
 type Survivor = Obj<{ count: number }, { active: boolean; done: boolean; kills: number }>;
 const zombie = (i: number) => object('zombie' + i)!;
 let right = 0,
   forward = 0,
+  elapsed = 0,
   flash = 0;
 function muzzle(on: boolean) {
   setEnabled(object('flash')!, on);
@@ -14,6 +15,8 @@ function reset(self: Survivor) {
   right = 0;
   forward = 0;
   flash = 0;
+  elapsed = 0;
+  progress(0, self.props.count);
   self.state.active = false;
   self.state.done = false;
   self.state.kills = 0;
@@ -57,6 +60,7 @@ export default defineScript<Survivor['props'], Survivor['state']>({
     go.set_rotation(vmath.quat_rotation_y(math.atan2(dir.x, dir.z)), self.go);
     setEnabled(foe, false);
     s.kills++;
+    progress(s.kills, self.props.count);
     muzzle(true);
     flash = 0.15;
     if (s.kills === self.props.count) {
@@ -72,6 +76,7 @@ export default defineScript<Survivor['props'], Survivor['state']>({
     const s = self.state;
     if (!s.active || s.done) return;
     const pos = go.get_position(self.go);
+    elapsed += dt;
     const speed = right !== 0 && forward !== 0 ? 1.5 : 2.12;
     pos.x = math.max(-2.15, math.min(3.25, pos.x + (right - forward) * dt * speed));
     pos.z = math.max(-1.22, math.min(1.55, pos.z - (right + forward) * dt * speed));
@@ -87,9 +92,10 @@ export default defineScript<Survivor['props'], Survivor['state']>({
         return;
       }
       const next = from.add(vmath.normalize(dir).mul(dt * (0.53 + 0.07 * (i % 4))));
-      next.y = math.abs(next.z) > 4.13 ? 0.18 : 0;
+      const gait = math.sin(elapsed * (5 + i % 3) + i);
+      next.y = (math.abs(next.z) > 4.13 ? 0.18 : 0) + 0.046 * math.abs(gait);
       go.set_position(next, foe.go);
-      go.set_rotation(vmath.quat_rotation_y(math.atan2(dir.x, dir.z)), foe.go);
+      go.set_rotation(vmath.quat_rotation_y(math.atan2(dir.x, dir.z)).mul(vmath.quat_rotation_z(0.058 * gait)), foe.go);
     }
   },
 });

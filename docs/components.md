@@ -64,6 +64,39 @@ The renderer supports one dynamic spotlight in addition to the authored light gr
 
 Run `node tools/test-minimal.mjs` in the SDK to build two HTML5 games, check their bundled dependencies and verify the rendered frames with and without grading.
 
+## Camera picking and grid traversal
+
+Both utilities compile only when imported. Use the same eye, target and explicit vertical field of view or orthographic span you pass to `setCamera`. Build one frame per pose or viewport change, including intermediate poses during a camera transition. Coordinates start at the lower left of the active viewport. Remove any letterbox offsets before normalizing.
+
+```ts
+import { pickingFrame, screenRay } from 'threefold/stdlib/picking'
+import { walkGrid } from 'threefold/stdlib/grid'
+
+export function pick(eye: vmath.vector3, target: vmath.vector3, aspect: number,
+    u: number, v: number, solid: (this: void, i: number, j: number, k: number) => boolean) {
+  const frame = pickingFrame({eye, target, fov: 69 * Math.PI / 180}, aspect)
+  const {origin: p, direction: d} = screenRay(frame, u, v)
+  // Two-metre squares centred at even X/Z coordinates. One-metre layers.
+  let hit: {i: number, j: number, k: number, metres: number} | undefined
+  walkGrid((p.x+1)/2, p.y, (p.z+1)/2, d.x/2, d.y, d.z/2, 110, (i,j,k,enter) => {
+    if (solid(i,j,k)) {
+      hit = {i,j,k,metres: enter}
+      return true
+    }
+  })
+  return hit
+}
+```
+
+`screenRay` returns a unit direction. Orthographic rays have distinct origins on the eye plane. `projectPoint(frame, point)` returns unclamped `{u,v,depth}` or undefined for points on or behind that plane. Depth is measured along camera forward. Check clipping planes and screen bounds separately. Both functions use the undistorted viewport. For a warped image apply the game's inverse lens mapping first.
+
+`walkGrid` calls the visitor with cell indices and the entry and exit times of each positive-length interval. Scale both position and velocity to cell units to retain distance in metres. A stationary axis uses the cell containing its starting coordinate, rounded down. Edge and corner crossings advance all tied axes together. Return true to stop. The function returns false on exhaustion, nonfinite inputs or a nonpositive limit. For slopes, arches or partially filled cells, test the actual surface within the interval. The game owns occupancy, edits and persistence.
+
+### Integration checks
+
+- After building the sibling Bellwether checkout, run `luajit tools/benchmark-bellwether.lua` from the SDK. Set `BELLWETHER` to override its location. It checks all parking stops and compares hit identities, distances and movement collisions at three opening fractions. It reports median CPU time per ray against the previous search, then counts box tests in a separate pass. Use the same machine and interpreter for comparisons. The check fails on changed results or a loss of the reduction in box tests. This measures spatial queries only. Run `tools/test-bellwether.sh` for the native campaign.
+- Run `node tools/test-cozy-picking.mjs` with the built sibling Cozy Railways checkout and LuaJIT. Override the checkout with `COZY_RAILWAYS` and the interpreter with `LUA`. The fixture compiles the game's TypeScript modules as lifecycle components and also bundles the loader and picker through the scene script compiler. It runs ten upstream tests for loaders, tunnels, fittings and shafts, and checks the grid across the cab and overhead lens range. It checks full cells during excavation and refill, including occlusion from the adjacent bank. Rounded terrain edges, railway placement and rendering remain outside this test.
+
 ## What can be converted?
 
 ThreeFold runs the scene builder in Node. That code may import Three.js, read files and generate resources. Only the gameplay modules go through TypeScriptToLua. Both gameplay paths target Lua 5.1 and use Defold APIs.

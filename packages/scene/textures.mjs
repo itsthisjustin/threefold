@@ -14,8 +14,15 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
+import jpeg from 'jpeg-js';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
+
+/** Both standalone files and glTF use the same top-to-bottom RGBA8 layout. */
+export function decodeJPEG(bytes) {
+  const { width, height, data } = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxMemoryUsageInMB: 1024 });
+  return { width, height, data };
+}
 
 // --- PNG ------------------------------------------------------------------
 
@@ -138,8 +145,9 @@ export function readTexture(t) {
     if (t.isCanvasTexture) return { error: 'CanvasTexture without a canvas: the compiler runs in Node, which has no DOM. Make the canvas with canvas(width, height) from threefold/authoring (a real canvas in Node and in the browser)' };
     if (!file) return { error: 'texture has no pixels and no file reference (use texture(url) from threefold/authoring, a DataTexture, or set texture.userData.threefold = { file })' };
     if (!fs.existsSync(file)) return { error: `texture file ${file} not found` };
-    if (!/\.png$/i.test(file)) return { error: `texture file ${file}: only PNG is supported for export (convert JPEG/WebP/KTX2 to PNG)` };
-    try { ({ width: w, height: h, data } = decodePNG(fs.readFileSync(file))); } catch (e) { return { error: `texture file ${file}: ${e.message}` }; }
+    const decode = /\.png$/i.test(file) ? decodePNG : /\.jpe?g$/i.test(file) ? decodeJPEG : null;
+    if (!decode) return { error: `texture file ${file}: only PNG and JPEG are supported for export (convert WebP/KTX2 to PNG)` };
+    try { ({ width: w, height: h, data } = decode(fs.readFileSync(file))); } catch (e) { return { error: `texture file ${file}: ${e.message}` }; }
     kind = 'file';
     if (t.flipY === false) data = flipRows(data, w, h);
   }

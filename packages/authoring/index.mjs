@@ -31,7 +31,7 @@ export function meta(obj, data) {
 }
 
 /**
- * An image texture from a PNG file, usable in both the compiler (Node) and the
+ * An image texture from a PNG or JPEG file, usable in both the compiler (Node) and the
  * browser preview. Pass a URL relative to your module, or a path relative to
  * the project root:
  *   texture(new URL('./sign.png', import.meta.url))

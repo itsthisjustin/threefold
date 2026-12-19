@@ -862,3 +862,59 @@ test('scene data preserves Lua keywords, punctuation and control characters', as
   assert.ok(script.includes('["a\\"b"] = "\\0007"'));
   assert.ok(script.includes('normal = "C:\\\\user"'));
 });
+
+test('texture transforms follow the material group after metre or authored UV projection', () => {
+  const materials = [0, 1, 2].map((i) => {
+    const map = new THREE.DataTexture(new Uint8Array([184, 132, 100, 255]), 1, 1);
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    if (i) {
+      map.repeat.set(i * 0.45, 2 / i);
+      map.offset.set(0.31 * i, 0.25);
+      map.center.set(0.5, 0.5);
+      map.rotation = i * 0.62;
+    }
+    return new THREE.MeshStandardMaterial({ map });
+  });
+  for (const mode of ['keep', 'world', 'box']) {
+    // Two groups share vertices and the third one uses an identity transform.
+    const g = new THREE.PlaneGeometry(3, 1, 2);
+    g.addGroup(0, 3, 1);
+    g.addGroup(3, 3, 2);
+    g.addGroup(6, 6, 0);
+    const mesh = meta(new THREE.Mesh(g, materials), { uv: mode });
+    mesh.position.set(-2, 1, 3);
+    mesh.scale.set(1.25, 2, 1);
+    const ir = normalize(mesh);
+    assert.ok(!ir.diagnostics.some(d => d.code === 'uv-transform'));
+    const { batches } = compile(ir);
+    const ref = mode === 'keep' ? g : mode === 'world' ? applyWorldUVs(g, mesh.matrixWorld) : applyBoxUVs(g, mesh.scale);
+    const ids = ir.nodes.find(n => n.mesh).mesh.materials;
+    for (const group of g.groups) {
+      const batch = batches.find(b => b.material === ids[group.materialIndex]);
+      const map = materials[group.materialIndex].map;
+      map.updateMatrix();
+      assert.equal(batch.uvs.length, group.count * 2);
+      for (let i = 0; i < group.count; i++) {
+        const j = group.start + i;
+        const want = new THREE.Vector2().fromBufferAttribute(ref.attributes.uv, ref.index?.getX(j) ?? j).applyMatrix3(map.matrix);
+        const got = new THREE.Vector2().fromArray(batch.uvs, i * 2);
+        assert.ok(got.distanceTo(want) < 1e-5, mode + ' material ' + group.materialIndex);
+      }
+    }
+    assert.equal(checkBatchEquivalence(compile(ir)).ok, true);
+  }
+});
+
+test('changing a texture matrix does not mutate shared geometry or double-transform v1 UVs', () => {
+  const map = new THREE.DataTexture(new Uint8Array([184, 132, 100, 255]), 1, 1);
+  map.repeat.set(3, 7);
+  const g = new THREE.PlaneGeometry(), original = g.attributes.uv.array.slice();
+  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({map}));
+  const ir = normalize(mesh);
+  const result = compile(ir).batches[0];
+  assert.deepEqual(Array.from(result.uvs.slice(0, 2)), [0, 7]);
+  assert.deepEqual(g.attributes.uv.array, original);
+  ir.version = 1;
+  const legacy = compile(ir).batches[0];
+  assert.deepEqual(Array.from(legacy.uvs.slice(0, 2)), [0, 1]);
+});

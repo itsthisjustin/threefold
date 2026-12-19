@@ -31,7 +31,7 @@ test('HUD, fonts, images, sound, bindings and project settings share a generated
     limits: { meshes: 1024 },
     hud: {
       script: 'hud.ts',
-      fonts: { meter: { file: write('sample.ttf', 'font data'), size: 18 } },
+      fonts: { meter: { file: write('sample.ttf', 'font data'), size: 18, extraCharacters: 'ñ°' } },
       atlases: { map: { marker: Buffer.from('png data') } },
     },
     effects: { bloom: 0.2 },
@@ -49,6 +49,7 @@ test('HUD, fonts, images, sound, bindings and project settings share a generated
   assert.match(read('hud.go'), /gui[\s\S]*rain.sound/);
   assert.match(read('hud.gui'), /meter.font[\s\S]*map.atlas/);
   assert.match(read('type/meter.font'), /size: 18/);
+  assert.match(read('type/meter.font'), /extra_characters: "ñ°"/);
   assert.match(read('threefold.texture_profiles'), /^path_settings .*map.atlas/);
   assert.equal(read('images/map/marker.png'), 'png data');
   assert.match(read('audio/rain.sound'), /looping: 1/);

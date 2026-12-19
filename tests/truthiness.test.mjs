@@ -107,3 +107,36 @@ test('a TypeScriptToLua warning cannot produce an empty scene or component', asy
   assert.match(warnings[0],/TS100037/);
   for (const file of [build.scene,build.component]) assert.match(fs.readFileSync(file,'utf8'),/real module/);
 });
+
+test('numeric indices from untyped state stay zero-based on typed arrays only', async t => {
+  const build = workspace(t, `
+    export default function probe() {
+      const route: readonly number[][] = [[41, 2], [79, 3]];
+      const state: any = { current: 0 };
+      const numbers: number[] = [1, 2, 3];
+      const keyed: Record<number, number> = { 0: 6, 1: 7 };
+      const pair: [number, number] = [5, 8];
+      let calls = 0;
+      function step(): any { calls++; return state.current++; }
+      const start = route[state.current][0];
+      const x = route[step()][1];
+      numbers[state.current] = 9;
+      const mark = pair[state.current];
+      const end = route[step()][0];
+      const named: any = "note";
+      numbers[named] = 4;
+      return [start, x, calls, mark, end, numbers[0], numbers[1], keyed[state.current-1],
+        keyed[0 as any], numbers[named], route[0][1]].join("|");
+    }`);
+  const result = await build.bundle();
+  assert.ok(result.ok, JSON.stringify(result.diagnostics));
+  build.components(message => assert.fail(message));
+  const runtime = ['luajit','lua5.1','lua'].find(cmd => spawnSync(cmd,['-v']).status === 0);
+  if (!runtime) return t.diagnostic('Compiled both paths. Install LuaJIT to run the generated scripts.');
+  for (const [module,key] of [[build.scene,'probe'],[build.component,'default']]) {
+    const input = "print(dofile(os.getenv('PROBE'))."+key+"())";
+    const run = spawnSync(runtime,['-'],{encoding:'utf8',env:{...process.env,PROBE:module},input,timeout:4000});
+    assert.equal(run.status,0,run.stderr);
+    assert.equal(run.stdout.trim(),'41|2|2|8|79|1|9|7|6|4|2');
+  }
+});

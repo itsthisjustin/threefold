@@ -85,7 +85,31 @@ export default function study() {
 }
 ```
 
-Add the returned group to an existing scene at its room centre. It includes furniture collision and decorative props. The caller supplies walls, lights and gameplay. For a whole building, import the default function from the same module and return its result from your source. Call `buildingPlan(options)` for layout data alone. Each level has a physical elevation `y`. Each room has a building-relative `x,z` centre. Furniture and clear rectangles use room-local `x,z` and axis-aligned `w,d` in metres. Furniture yaw is in degrees. Surface items use furniture-local offsets.
+Add the returned group to an existing scene at its room centre. It includes furniture collision, decorative props and desk lights. The caller supplies the shell and gameplay. For a whole building, import the default function from the same module and return its result from your source. Call `buildingPlan(options)` for layout data alone. Each level has a physical elevation `y`. Each room has a building-relative `x,z` centre. Furniture and clear rectangles use room-local `x,z` and axis-aligned `w,d` in metres. Furniture yaw is in degrees. Surface items use furniture-local offsets.
+
+For a part-furnished room, set `pieces` on `roomPlan` to an ordered list. It replaces the default kit and density limit. Repeat a name for multiple copies. Available pieces are `bed`, `nightstand`, `wardrobe`, `chest`, `sofa`, `coffee`, `chair`, `desk`, `stool`, `bookcase`, `sink`, `stove`, `fridge`, `dining` and `fern`.
+
+Use `supportWalls: ['back', 'right']` when a kitchen opens into another room. Beds, wardrobes, desks, bookcases, chests and appliances can only back onto the listed sides. The other pieces can stand freely. A reservation with `maxHeight` allows low furniture beneath a window, for example `{ x: 0, z: -2, w: 2, d: 1, maxHeight: 0.84 }`. The height check uses the piece's planned height, excluding loose belongings. Without a height limit the rectangle stays clear. Reserve through routes and the full swing of doors in the same coordinates. These rules check placement. Verify paths with the game's own controller.
+
+```js
+import * as THREE from 'three';
+import { roomPlan, furnishings, personalEffect } from 'threefold/generators/interior';
+
+const oak = new THREE.MeshStandardMaterial({ color: 0x905d40, roughness: 0.85 });
+const room = roomPlan({ pieces: ['desk', 'chair', 'chair'], resident: 'writer' });
+const options = {
+  material: (color, role) => role === 'wood' ? oak : undefined,
+  lights: false,
+  collision: false,
+};
+const furniture = furnishings(room, 'coastal', options);
+const camera = personalEffect('camera', 'coastal', options);
+camera.position.set(0, 0.84, 0); // On an existing 84 cm high counter in its own local frame
+```
+
+Use `lights: false` when the game owns the lighting circuits. With `collision: false` a custom controller can use each planned footprint and height (`h`) directly. A material callback receives an sRGB colour and a role from `wood`, `darkWood`, `primary`, `accent`, `trim`, `ink`, `ivory`, `brass`, `leaf`, `clay` or `detail`. Return a shared material or leave it undefined for the default. Printed artwork retains its own texture.
+
+`personalEffect` returns a single decorative object at surface height. Choose `journal`, `books`, `portrait`, `camera`, `film`, `tools`, `clock`, `tea` or `plant`.
 
 ## Use the parts in a Three.js source
 

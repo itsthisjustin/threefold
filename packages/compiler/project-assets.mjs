@@ -117,6 +117,8 @@ export function writeProjectAssets(project, config) {
     let gui = 'script: "/hud.gui_script"\nmaterial: "/builtins/materials/gui.material"\n';
     for (const [name, font] of entries(hud.fonts)) {
       const size = count(font.size, 'font size');
+      if (font.extraCharacters !== undefined && typeof font.extraCharacters !== 'string')
+        throw Error('Expected a string for hud.fonts.' + name + '.extraCharacters');
       write('type/' + name + '.ttf', fs.readFileSync(font.file));
       write(
         'type/' + name + '.font',
@@ -128,7 +130,7 @@ alpha: 1.0
 shadow_alpha: 0.0
 shadow_blur: 0
 output_format: TYPE_DISTANCE_FIELD
-`,
+${font.extraCharacters ? 'extra_characters: ' + JSON.stringify(font.extraCharacters) + '\n' : ''}`,
       );
       gui += `fonts { name: "${name}" font: "/type/${name}.font" }\n`;
     }

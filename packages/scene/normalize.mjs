@@ -23,7 +23,9 @@ import { displaceGeometry, environmentRadiance, prefilterEnvironment } from './m
 export const MAX_BONES = 64;
 export const MAX_MORPHS = 64;   // morph targets per mesh (threefold.vp morph_weights[16])
 export const IR_FORMAT = 'threefold.scene';
-export const IR_VERSION = 1;
+// Version 2 stores mesh UVs before the texture transform. Each material
+// group applies its own transform during batching.
+export const IR_VERSION = 2;
 
 const BEHAVIOUR_KEYS = ['script', 'interaction', 'collectible', 'container', 'inspectable'];
 
@@ -606,22 +608,15 @@ export function normalize(root, opts = {}) {
     return id;
   }
 
-  function geometryId(geom, where, uvMode, worldScale, matrixWorld, uvTransform) {
-    // box UVs depend on the node's scale, world UVs on its whole placement;
-    // a texture transform (repeat/offset/rotation) is baked into kept UVs
+  function geometryId(geom, where, uvMode, worldScale, matrixWorld) {
+    // Box UVs depend on scale, world UVs on the whole placement.
     const key = (uvMode === 'box' ? `${geom.uuid}|box|${worldScale.toArray().map((v) => v.toFixed(5)).join(',')}`
-      : uvMode === 'world' ? `${geom.uuid}|world|${matrixWorld.elements.map((v) => v.toFixed(5)).join(',')}` : geom.uuid)
-      + (uvTransform && uvMode === 'keep' ? `|uvt:${uvTransform.map((v) => v.toFixed(6)).join(',')}` : '');
+      : uvMode === 'world' ? `${geom.uuid}|world|${matrixWorld.elements.map((v) => v.toFixed(5)).join(',')}` : geom.uuid);
     if (geoIds.has(key)) return geoIds.get(key);
     const diag = (level, code, message) => diagnostics.push({ level, code, node: where, message });
     let g = geom;
     if (uvMode === 'box') g = applyBoxUVs(geom, worldScale);
     if (uvMode === 'world') g = applyWorldUVs(geom, matrixWorld);
-    if (uvTransform && uvMode === 'keep' && g.attributes.uv) {
-      g = g.clone();
-      const m = new THREE.Matrix3().fromArray(uvTransform), v = new THREE.Vector2(), uv = g.attributes.uv;
-      for (let i = 0; i < uv.count; i++) { v.set(uv.getX(i), uv.getY(i)).applyMatrix3(m); uv.setXY(i, v.x, v.y); }
-    }
     const gir = geometryIR(g, diag);
     if (!gir) return null;
     const id = `g${geoIds.size}`;
@@ -710,8 +705,6 @@ export function normalize(root, opts = {}) {
           ir.nodes.push(inst);
         }
       } else {
-        const uvts = [...new Set(ids.map((m) => ir.materials[m].uv_transform).filter(Boolean).map((t) => JSON.stringify(t)))];
-        if (uvts.length > 1) diagnostics.push({ level: 'warning', code: 'uv-transform', node: where, message: 'materials on this mesh use different texture transforms; using the first' });
         // displacementMap: the vertices move along their normals (once per geometry and material)
         let geom = shaderInstanced ? expandInstances(obj, (message) => diagnostics.push({ level: 'warning', code: 'instancing', node: where, message })) : obj.geometry;
         const dmat = mats.find((m) => displaced.has(m));
@@ -726,7 +719,7 @@ export function normalize(root, opts = {}) {
           geom = displaced.get(key);
           if (mats.filter((m) => displaced.has(m)).length > 1) diagnostics.push({ level: 'warning', code: 'texture', node: where, message: 'several materials of this mesh have displacement maps; the first displaces the whole mesh' });
         }
-        const gid = geometryId(geom, where, uvMode, ws, obj.matrixWorld, uvts[0] && JSON.parse(uvts[0]));
+        const gid = geometryId(geom, where, uvMode, ws, obj.matrixWorld);
         if (gid) node.mesh = { geometry: gid, materials: ids };
         if (obj.isSkinnedMesh && gid) skinned.push([node, obj]);
         // Three.js draws shadows with customDepthMaterial when there is one (else its default

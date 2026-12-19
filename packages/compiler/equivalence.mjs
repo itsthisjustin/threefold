@@ -17,10 +17,12 @@ const TOL = { position: 1e-4, normal: 1e-3, uv: 1e-4, color: 1e-3 };
 const M4 = (a) => new THREE.Matrix4().fromArray(a);
 
 // one corner: [px, py, pz, nx, ny, nz, u, v, r, g, b, a]
-function corner(P, N, UV, C, i, m, nm, useColor) {
+function corner(P, N, UV, C, i, m, nm, useColor, transform) {
   const p = new THREE.Vector3(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]).applyMatrix4(m);
   const n = N ? new THREE.Vector3(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]).applyMatrix3(nm).normalize() : new THREE.Vector3(0, 1, 0);
-  return [p.x, p.y, p.z, n.x, n.y, n.z, UV ? UV[i * 2] : 0, UV ? UV[i * 2 + 1] : 0,
+  const uv = new THREE.Vector2(UV ? UV[i * 2] : 0, UV ? UV[i * 2 + 1] : 0);
+  if (transform) uv.applyMatrix3(transform);
+  return [p.x, p.y, p.z, n.x, n.y, n.z, uv.x, uv.y,
     ...(useColor && C ? [C[i * 4], C[i * 4 + 1], C[i * 4 + 2], C[i * 4 + 3]] : [1, 1, 1, 1])];
 }
 
@@ -48,10 +50,12 @@ export function trianglesFromIR(ir) {
     for (const grp of g.groups) {
       const mat = n.mesh.materials[grp.materialIndex] ?? n.mesh.materials[0];
       const useColor = ir.materials[mat]?.vertex_colors;
+      const matrix = ir.version >= 2 && ir.materials[mat]?.uv_transform;
+      const transform = matrix && new THREE.Matrix3().fromArray(matrix);
       for (let t = grp.start; t + 2 < grp.start + grp.count; t += 3) {
         // a mirrored transform reverses the winding; the drawn triangle is the re-wound one
         const ids = mirrored ? [g.index[t], g.index[t + 2], g.index[t + 1]] : [g.index[t], g.index[t + 1], g.index[t + 2]];
-        out.push({ mat, corners: canonical(ids.map((i) => corner(P, N, UV, C, i, m, nm, useColor))) });
+        out.push({ mat, corners: canonical(ids.map((i) => corner(P, N, UV, C, i, m, nm, useColor, transform))) });
       }
     }
   }

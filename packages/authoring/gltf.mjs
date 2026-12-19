@@ -61,13 +61,12 @@ class NodeImages {
 }
 
 async function nodeDecoder() {
-  const { decodePNG } = await import('../scene/textures.mjs');
-  const jpeg = (await import('jpeg-js')).default;
+  const { decodePNG, decodeJPEG } = await import('../scene/textures.mjs');
   return (bytes, mime, what) => {
     const png = bytes[0] === 0x89 && bytes[1] === 0x50;
     const jpg = bytes[0] === 0xff && bytes[1] === 0xd8;
     if (png || mime === 'image/png') { const { width, height, data } = decodePNG(Buffer.from(bytes)); return { width, height, data: new Uint8Array(data) }; }
-    if (jpg || mime === 'image/jpeg') { const { width, height, data } = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxMemoryUsageInMB: 1024 }); return { width, height, data }; }
+    if (jpg || mime === 'image/jpeg') return decodeJPEG(bytes);
     throw new Error(`glTF image ${what}: ${mime || 'unknown format'} cannot be decoded in Node (PNG and JPEG only; convert WebP/KTX2)`);
   };
 }

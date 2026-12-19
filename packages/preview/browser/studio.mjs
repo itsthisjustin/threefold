@@ -73,6 +73,15 @@ function select(next, { push = true, preserveFields = false } = {}) {
   $('redo').disabled = !forward.length;
   $('description').textContent = item().id.startsWith('gen.') ? item().title + '  /  ' + item().id :
     item().id === 'project' ? item().sourceId : 'Playable starter  /  art preview';
+  if (item().credit) {
+    const { name, author, url } = item().credit;
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = name + ' by ' + author;
+    $('description').append(document.createElement('br'), link, ' · MIT');
+  }
   $('command').textContent = command();
   $('summary').textContent = item().name + (next.params.seed === undefined ? '' : '  /  Seed ' + next.params.seed);
   $('roll').hidden = !item().schema.seed;
@@ -183,7 +192,7 @@ function preview(view) {
   $('viewport').setAttribute('aria-busy', 'true');
   $('loading').textContent = 'Building scene…';
   $('stats').textContent = '';
-  for (const btn of ['model', 'pin', 'png', 'view', 'sheet', 'plan']) $(btn).disabled = true;
+  for (const btn of ['model', 'pin', 'png', 'view', 'sheet', 'plan', 'replay']) $(btn).disabled = true;
   const q = new URLSearchParams(location.hash.slice(1));
   if (view) q.set('view', view);
   if (orbit) q.set('orbit', '1');
@@ -212,6 +221,8 @@ function preview(view) {
     frame.style.visibility = 'visible';
     roomFields();
     $('plan').hidden = !service().plan;
+    $('replay').hidden = !service().previewClip;
+    if (service().previewClip) $('replay').textContent = 'Play ' + service().previewClip;
     $('sheet').hidden = !service().spriteSheet;
     service().orbit(orbit);
     service().wire(wire);
@@ -221,7 +232,7 @@ function preview(view) {
     $('view').value = win.threefold_ready;
     $('orbit').setAttribute('aria-pressed', String(orbit));
     $('viewport').setAttribute('aria-busy', 'false');
-    for (const btn of ['model', 'pin', 'png', 'view', 'sheet', 'plan']) $(btn).disabled = false;
+    for (const btn of ['model', 'pin', 'png', 'view', 'sheet', 'plan', 'replay']) $(btn).disabled = false;
   };
   $('screen').append(next);
   requestAnimationFrame(check);
@@ -281,6 +292,7 @@ $('pin').onclick = pin;
 $('link').onclick = () => copy(location.href);
 $('copy').onclick = () => copy(command());
 $('view').onchange = () => service().view($('view').value);
+$('replay').onclick = () => service().replay();
 for (const id of ['orbit', 'wire']) $(id).onclick = () => {
   const on = $(id).getAttribute('aria-pressed') !== 'true';
   $(id).setAttribute('aria-pressed', String(on));

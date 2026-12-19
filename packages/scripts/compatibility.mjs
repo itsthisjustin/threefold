@@ -3,6 +3,7 @@
 export function runtimeCompatibility(ts, lua, program) {
   const conditions = new Map(), operators = new Map();
   const booleanRefs = new Set(), booleanCalls = new Set(), compactLiterals = new Set();
+  const dynamicIndices = new Set();
   const S = ts.SyntaxKind;
   const visitors = {};
   const checker = program.getTypeChecker();
@@ -84,7 +85,7 @@ export function runtimeCompatibility(ts, lua, program) {
       return [];
     }
     const operation = operators.get(node), checks = conditions.get(node);
-    if (!operation && !checks) return ctx.superTransformNode(node);
+    if (!operation && !checks && !dynamicIndices.has(node)) return ctx.superTransformNode(node);
     // TSTL checks the original condition immediately before visiting it.
     // Its Lua truthiness warning is obsolete only for the exact expression
     // we guard. Other diagnostics (including unhandled cases) stay intact.
@@ -123,12 +124,31 @@ export function runtimeCompatibility(ts, lua, program) {
       if (operation.assign) branch.push(lua.createAssignmentStatement(left, lua.cloneIdentifier(value), node.left));
       ctx.addPrecedingStatements(lua.createIfStatement(test, lua.createBlock(branch), undefined, node));
     } else value = ctx.superTransformExpression(node);
+    if (dynamicIndices.has(node)) {
+      // TSTL offsets only statically numeric subscripts. A numeric key
+      // from untyped script state is still zero-based on a TS array.
+      // Convert the key (including for writes), evaluating it only once.
+      const key = lua.isIdentifier(value) ? value : temporary(ctx, value, node);
+      const kind = lua.createCallExpression(lua.createIdentifier('type'), [lua.cloneIdentifier(key)]);
+      const numeric = lua.createBinaryExpression(kind, lua.createStringLiteral('number'), K.EqualityOperator);
+      const next = lua.createBinaryExpression(lua.cloneIdentifier(key), lua.createNumericLiteral(1), K.AdditionOperator);
+      value = lua.createBinaryExpression(lua.createBinaryExpression(numeric, next, K.AndOperator), key, K.OrOperator);
+    }
     if (!checks) return value;
     return truth(lua.isIdentifier(value) ? value : temporary(ctx, value, node), checks);
   }
 
   function visit(node) {
     if (ts.isTypeNode(node)) return;
+    if (ts.isElementAccessExpression(node) &&
+        checker.getTypeAtLocation(node.argumentExpression).flags & ts.TypeFlags.Any) {
+      const receiver = checker.getNonNullableType(checker.getTypeAtLocation(node.expression));
+      const types = receiver.isUnion() ? receiver.types : [receiver];
+      if (types.every(t => checker.isArrayType(t) || checker.isTupleType(t))) {
+        dynamicIndices.add(node.argumentExpression);
+        visitors[node.argumentExpression.kind] = transform;
+      }
+    }
     if (ts.isIdentifier(node) && (node.text === 'Date' || node.text === 'JSON' || node.text === 'Boolean')) {
       const symbol = ts.isShorthandPropertyAssignment(node.parent)
         ? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node);

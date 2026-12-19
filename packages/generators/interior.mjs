@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { builder } from 'threefold/authoring';
-import { buildingPlan, floorHeight } from './interior-plan.mjs';
+import { buildingPlan, floorHeight, effectTypes } from './interior-plan.mjs';
 import { interiorArt } from './interior-art.mjs';
 export { params, buildingPlan, roomPlan, floorHeight } from './interior-plan.mjs';
+export { interiorFinishes } from './interior-finishes.mjs';
 
 export const id = 'interior';
 export const stage = false;
@@ -15,29 +16,33 @@ function fill(b, art, room) {
 }
 
 /** Add furniture and its collision without replacing an existing room shell. */
-export function furnishings(room, finish = 'heritage') {
+export function furnishings(room, finish = 'heritage', options) {
   const b = builder();
-  fill(b, interiorArt(b, finish), room);
+  fill(b, interiorArt(b, finish, options), room);
+  return b.root;
+}
+
+/** Place a single belonging on an authored tabletop. Its origin rests on the surface. */
+export function personalEffect(type, finish = 'heritage', options) {
+  if (!effectTypes.has(type)) throw new RangeError('Unknown personal effect');
+  const b = builder();
+  interiorArt(b, finish, options).effect(type);
+  b.root.name = type;
   return b.root;
 }
 
 function shell(b, art, p, level) {
-  const { box, mat, frame, teal, wood, dark, ivory, gold, glow } = art;
+  const { box, mat, frame, teal, wood, dark, gold, glow } = art;
   const { width, depth, back, hallWidth, rows, cols } = p;
   const X = width / 2,
     Z = depth / 2,
     full = p.walls === 'full',
     high = floorHeight - 0.14;
   const low = full ? high : 0.54;
-  const glass = new THREE.MeshStandardMaterial({
-    color: 0x88bdda,
-    emissive: 0x5895bd,
-    emissiveIntensity: p.time === 'evening' ? 0.24 : 1.3,
-  });
   // Each wall is emitted once. The casing and skirting stop at the jambs.
-  function wall(x, z, yaw, len, height, door = false, window = false) {
+  function wall(x, z, yaw, len, height, door = false, opening) {
     b.at([x, 0, z], yaw, () => {
-      const finish = height === high ? 0xd6bfa0 : teal;
+      const finish = height === high ? mat(0xe4cfae, 'wallpaper') : mat(teal, 'enamel');
       const half = door ? 0.59 : 0;
       const piece = (u, w) => {
         box(finish, u, height / 2, 0, w, height, 0.12);
@@ -45,9 +50,10 @@ function shell(b, art, p, level) {
         for (const side of [-1, 1]) {
           box(dark, u, 0.074, side * 0.072, w, 0.148, 0.024);
           if (height === high) {
-            box(teal, u, 0.511, side * 0.066, w, 0.722, 0.012);
+            box(mat(teal, 'enamel'), u, 0.511, side * 0.066, w, 0.722, 0.012);
             box(wood, u, 0.894, side * 0.078, w, 0.06, 0.038);
-            for (let j = 0.16; j < w; j += 0.45) box(dark, u - w / 2 + j, 0.51, side * 0.079, 0.028, 0.714, 0.014);
+            for (let j = 0.16; j < w; j += 0.45)
+              box(dark, u - w / 2 + j, 0.51, side * 0.079, 0.028, 0.714, 0.014);
           }
         }
         box(dark, u, height - 0.028, 0, w, 0.056, 0.154);
@@ -64,27 +70,23 @@ function shell(b, art, p, level) {
           box(dark, 0, 2.2, 0, 1.33, 0.094, 0.18);
         }
       } else piece(0, len);
-      if (window && !door && height === high) {
-        box(glass, 0, 1.79, 0.068, 1.68, 1.4, 0.012);
-        for (const u of [-0.84, -0.28, 0.28, 0.84]) box(wood, u, 1.79, 0.09, 0.045, 1.48, 0.048);
-        for (const y of [1.08, 1.84, 2.51]) box(dark, 0, y, 0.096, 1.73, 0.05, 0.047);
-        box(ivory, 0, 1.043, 0.113, 1.88, 0.065, 0.106);
-        for (const sign of [-1, 1])
-          for (let i = 0; i < 4; i++)
-            box(i % 2 ? teal : dark, sign * (0.8 + i * 0.072), 1.77, 0.109, 0.073, 1.65, 0.055, 0.01);
-        if (len > 4) b.at([1.56, 1.37, 0.081], () => frame(0.63, 0.79));
+      if (opening && !door && height === high) {
+        const { u, span, picture } = opening;
+        const casing = b.at([u, 0, 0], () => art.window(span, p.time));
+        casing.name = 'Window and curtains';
+        if (picture !== undefined) b.at([picture, 1.37, 0.081], () => frame(0.63, 0.79));
       }
     });
   }
   for (const room of level.rooms) {
-    const { x, z, width: w, depth: d, row, col, kind } = room;
+    const { x, z, width: w, depth: d, row, col, kind, windows } = room;
     const left = x - w / 2,
       rear = z - d / 2;
     // Door positions remain identical between the cutaway and full versions.
-    wall(x, rear, 0, w - 0.12, row === 0 ? high : low, rows === 1 && kind === 'hallway', row === 0 || full);
-    if (row === rows - 1) wall(x, Z, 180, w - 0.12, low, rows === 1);
-    wall(left, z, 90, d, col === 0 ? high : low, col === 1, col === 0);
-    wall(x + w / 2, z, -90, d, low, rows > 1 && col === 0);
+    wall(x, rear, 0, w - 0.12, row === 0 ? high : low, rows === 1 && kind === 'hallway', windows.back);
+    if (row === rows - 1) wall(x, Z, 180, w - 0.12, low, rows === 1, windows.front);
+    wall(left, z, 90, d, col === 0 ? high : low, col === 1, windows.left);
+    wall(x + w / 2, z, -90, d, low, rows > 1 && col === 0, windows.right);
     const group = b.at([x, 0, z], () => {
       b.floor(mat(dark), [-w / 2, -d / 2, w / 2, d / 2], 0, 0.14);
       b.panel(art.flooring(room), [0, 0.002, 0], w - 0.07, d - 0.07, { rotation: [-90, 0, 0] });
@@ -136,7 +138,7 @@ function shell(b, art, p, level) {
   slab(-X, start, -half, back - 1.32);
   slab(half, start, X, back - 1.32);
   if (level.floor === 0) slab(-half, start, half, back - 1.32);
-  wall(0, start, 0, width - 0.12, high, false, true);
+  wall(0, start, 0, width - 0.12, high, false, { u: 0, span: 2.18 });
   for (const side of [-1, 1]) wall(side * X, z + 0.66, side < 0 ? 90 : -90, 2.64, low);
   box(dark, 0, 0.93, back - 1.32, run, 0.084, 0.09);
   b.solid([run, 0.95, 0.08], [0, 0.475, back - 1.32]);
@@ -166,7 +168,8 @@ export default function interior(options = {}) {
     b = builder(),
     art = interiorArt(b, p.finish);
   const all = ['stacked', 'exploded'].includes(p.display);
-  const selected = p.display === 'top' ? p.floors - 1 : p.display === 'second' ? Math.min(1, p.floors - 1) : 0;
+  const selected =
+    p.display === 'top' ? p.floors - 1 : p.display === 'second' ? Math.min(1, p.floors - 1) : 0;
   const levels = all ? p.levels : [p.levels[selected]];
   const gap = p.display === 'exploded' ? floorHeight + 3.6 : floorHeight;
   for (const [i, level] of levels.entries()) {
@@ -207,14 +210,26 @@ export default function interior(options = {}) {
   };
   const level = levels[0];
   if (p.rows > 1)
-    views.hallway = { eye: [level.hallX, 1.54, p.depth / 2 - 0.3], target: [level.hallX, 1.26, p.back], fov: 70 };
+    views.hallway = {
+      eye: [level.hallX, 1.54, p.depth / 2 - 0.3],
+      target: [level.hallX, 1.26, p.back],
+      fov: 70,
+    };
   if (p.floors > 1)
-    views.stairs = { eye: [-p.width / 2 + 0.38, 1.65, p.back - 0.34], target: [0.45, 1.56, p.back - 1.9], fov: 74 };
+    views.stairs = {
+      eye: [-p.width / 2 + 0.38, 1.65, p.back - 0.34],
+      target: [0.45, 1.56, p.back - 1.9],
+      fov: 74,
+    };
   for (const [i, floor] of levels.entries())
     for (const room of floor.rooms) {
       const side = room.door === 'right' ? 1 : room.door === 'left' ? -1 : 0;
       const view = {
-        eye: [room.x + side * (room.width / 2 - 0.17), i * gap + 1.56, room.z + (side ? 0 : room.depth / 2 - 0.17)],
+        eye: [
+          room.x + side * (room.width / 2 - 0.17),
+          i * gap + 1.56,
+          room.z + (side ? 0 : room.depth / 2 - 0.17),
+        ],
         target: [room.x, i * gap + 1, room.z],
         fov: 77,
       };

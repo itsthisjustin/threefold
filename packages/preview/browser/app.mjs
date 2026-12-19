@@ -31,6 +31,13 @@ async function studioConfig(query) {
 }
 // the visual representation of functional objects (graybox | final), as the CLI's --visual
 { const { setVisualMode } = await import('/packages/authoring/functional.mjs'); setVisualMode(cfg.visual || 'final'); }
+// A texture() starts its file request synchronously but may finish after the
+// first frames. Captures and GLB exports must wait for the actual pixels.
+let images, loaded;
+const failed = [];
+THREE.DefaultLoadingManager.onStart = () => { images = new Promise(resolve => { loaded = resolve; }); };
+THREE.DefaultLoadingManager.onLoad = () => loaded?.();
+THREE.DefaultLoadingManager.onError = url => failed.push(url);
 let mod;
 try {
   mod = await import(cfg.source + `?v=${Date.now()}`);
@@ -40,6 +47,8 @@ try {
 }
 const params = { ...Object.fromEntries(Object.entries(mod.params || {}).map(([k, s]) => [k, s.default])), ...cfg.params };
 let result = typeof mod.default === 'function' ? await mod.default(params) : mod.default;
+await images;
+if (failed.length) throw new Error('Could not load ' + failed.join(', '));
 const root = result.isObject3D ? result : (result.root || result.scene);
 const extra = result.isObject3D ? {} : result;
 // assets without lights get the same ground and sky as in the compiler
@@ -489,6 +498,8 @@ if (studio) {
   window.studio = {
     assignments: extra.assignments,
     plan: extra.plan,
+    previewClip: extra.previewClip,
+    replay() { playback.command({ clip: extra.previewClip }); },
     spriteSheet: mod.spriteSheet && (() => mod.spriteSheet(params)),
     views: Object.keys(views0).length ? Object.keys(views0) : Object.keys(views),
     view(name) { if (Object.hasOwn(views, name)) setView(views[name]); },
@@ -497,7 +508,13 @@ if (studio) {
     stats() { return { ...rendered }; },
     async glb() {
       const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
-      const data = await new GLTFExporter().parseAsync(root, { binary: true, animations: clips, onlyVisible: true });
+      // Use a shallow copy so the stage is excluded without interrupting the live preview.
+      let model = root;
+      if (stageFrame) {
+        model = root.clone(false);
+        model.children = root.children.filter(o => !o.isThreeFoldStage);
+      }
+      const data = await new GLTFExporter().parseAsync(model, { binary: true, animations: clips, onlyVisible: true });
       return new Blob([data], { type: 'model/gltf-binary' });
     },
   };

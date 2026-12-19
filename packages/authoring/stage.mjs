@@ -21,6 +21,29 @@ export function needsStage(root) {
   return !lit;
 }
 
+// A curved studio backdrop. Keep the entire sweep in the stage zone so it
+// doesn't enlarge the framing bounds, cast shadows, or enter model exports.
+function sweep(r) {
+  const profile = [new THREE.Vector2(5, 5)];
+  for (let i = 14; i >= 0; i--) {
+    const a = Math.PI * i / 28;
+    profile.push(new THREE.Vector2(3 + 2 * Math.sin(a), 2 - 2 * Math.cos(a)));
+  }
+  for (const x of [2, 1.2, 0.84, 0.56, 0.32, 0.08, 0]) profile.push(new THREE.Vector2(x, 0));
+  const g = new THREE.LatheGeometry(profile, 64);
+  const p = g.attributes.position, rgb = [], tint = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    const d = Math.hypot(p.getX(i), p.getZ(i));
+    const v = 0.33 + 0.67 * THREE.MathUtils.smoothstep(d, 0, 1.2);
+    tint.setHex(0x899496).multiplyScalar(v / (1 + d * d * 0.22 + p.getY(i) * 4));
+    tint.toArray(rgb, i * 3);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+  const mesh = new THREE.Mesh(g.scale(r, r, r), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+  mesh.userData.threefold = { shadow: false };
+  return mesh;
+}
+
 /**
  * Add ground + lights around `root` (in place). Returns the asset's bounds
  * (THREE.Box3), measured before the ground was added, for framing.
@@ -42,12 +65,12 @@ export function stage(root, opts = {}) {
   g.userData.threefold = { id: 'stage', zone: 'stage' };
   if (opts.ground !== false) {
     const side = Math.max(4, r * 12);
-    const ground = new THREE.Mesh(
+    const ground = opts.sweep ? sweep(r) : new THREE.Mesh(
       new THREE.BoxGeometry(side, 0.02, side),
       new THREE.MeshStandardMaterial({ color: 0x8c8b87, roughness: 0.92, metalness: 0 }),
     );
     ground.name = 'stage_ground';
-    ground.position.set(center.x, Math.min(0, frame.min.y) - 0.01, center.z);
+    ground.position.set(center.x, Math.min(0, frame.min.y) - (opts.sweep ? 0.001 : 0.01), center.z);
     ground.castShadow = false;
     g.add(ground);
   }
@@ -56,7 +79,8 @@ export function stage(root, opts = {}) {
   sun.position.set(-0.45, 0.78, 0.55).multiplyScalar(10).add(center);
   sun.castShadow = true;
   g.add(sun);
-  const sky = new THREE.HemisphereLight(0xc4d4ea, 0x6b625a, 1.4);
+  const sky = opts.sweep ? new THREE.HemisphereLight(0xf2f8ff, 0xb5a694, opts.fill ?? 2)
+    : new THREE.HemisphereLight(0xc4d4ea, 0x6b625a, 1.4);
   sky.name = 'stage_sky';
   g.add(sky);
   root.add(g);

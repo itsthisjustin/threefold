@@ -71,6 +71,8 @@ export function batch(ir, groups, diag) {
     for (const grp of g.groups) {
       const matId = n.mesh.materials[grp.materialIndex] ?? n.mesh.materials[0];
       const mat = ir.materials[matId];
+      // V1 baked texture transforms into kept UVs during normalization.
+      const transform = ir.version >= 2 && mat.uv_transform;
       // zone only splits static world geometry; a moving part is its own unit
       const zone = n.group === ir.nodes[0].id ? (n.zone || '_') : '_';
       const key = `${n.group}|${zone}|${n.skin ? `skin:${n.id}|` : ''}${morph ? `morph:${n.id}|` : ''}${matId}`;
@@ -115,7 +117,11 @@ export function batch(ir, groups, diag) {
           b.pos.push(v.x, v.y, v.z);
           if (N) nn.set(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]).applyMatrix3(normalM).normalize(); else nn.set(0, 1, 0);
           b.nor.push(nn.x, nn.y, nn.z);
-          b.uv.push(UV ? UV[i * 2] : 0, UV ? UV[i * 2 + 1] : 0);
+          const texU = UV ? UV[i * 2] : 0, texV = UV ? UV[i * 2 + 1] : 0;
+          if (transform) {
+            b.uv.push(transform[0] * texU + transform[3] * texV + transform[6],
+              transform[1] * texU + transform[4] * texV + transform[7]);
+          } else b.uv.push(texU, texV);
           if (shaderColor) b.col.push(srgbToLinear(C[i * 4]), srgbToLinear(C[i * 4 + 1]), srgbToLinear(C[i * 4 + 2]), C[i * 4 + 3]);
           else if (useColor) b.col.push(C[i * 4], C[i * 4 + 1], C[i * 4 + 2], C[i * 4 + 3]); else b.col.push(1, 1, 1, 1);
           if (custom) for (const { c, src, k, vid } of custom) for (let j = 0; j < c.size; j++) c.data.push(src && j < k ? src[i * k + j] : vid ? i : 0);

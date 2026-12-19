@@ -113,7 +113,7 @@ Use `--json` with commands such as `validate`, `inspect`, and `tour`. Help and p
 | `skill [show\|install [dir]]` | Prints or installs the portable ThreeFold Agent Skill (`--claude` for `~/.claude/skills/threefold`, `--project` for `.agents/skills/threefold`, default `~/.agents/skills/threefold`). |
 | `doctor` | Checks Java (Defold's JDK), `tools/bob.jar`, Node, three, playwright-core, headless Chromium and the preview project. |
 | `list quickstarts`, `list generators` | Installed games and parameterized authoring tools. Use `--json` for controls and IDs. |
-| `studio [name or source] [--port n]` | Local parameter editor, variations, JSON recipes, PNG and GLB export. See [Studio](docs/generators.md). |
+| `studio [name or source] [--port n]` | Local parameter editor, variations, JSON recipes, PNG and GLB export. See [Studio](docs/generators.md). Use `studio interior` for seeded buildings and `roomPlan` with `furnishings` from `threefold/generators/interior` for existing rooms. Reserve space for quest objects and paths. |
 | `list assets` | Registered asset constructors (`assets/**`, plus folders in `THREEFOLD_ASSETS`). |
 | `describe <asset-id>` | Parameter schema: type, default, min, max, allowed values, description. |
 | `schema metadata` | The `userData.threefold` metadata schema, as JSON. |

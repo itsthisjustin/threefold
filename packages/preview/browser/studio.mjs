@@ -41,7 +41,7 @@ function shell(value) {
 
 function command() {
   const entry = item(), starter = entries.get('starter.' + entry.starter);
-  const transferable = starter && Object.entries(current.params).every(([key, value]) =>
+  const transferable = !entry.standalone && starter && Object.entries(current.params).every(([key, value]) =>
     Object.hasOwn(starter.schema, key) || value === entry.schema[key].default);
   const base = transferable
     ? 'threefold init my-game --quickstart ' + entry.starter
@@ -62,6 +62,7 @@ function select(next, { push = true, preserveFields = false } = {}) {
   const changed = current?.id !== next.id;
   if (current && JSON.stringify(next) === JSON.stringify(current)) {
     fields();
+    if (frame) roomFields();
     if ($('viewport').hasAttribute('data-error')) preview(item().view);
     return;
   }
@@ -90,6 +91,12 @@ function fields() {
     const title = document.createElement('label');
     title.textContent = schema.description || label(key);
     title.htmlFor = 'param-' + key;
+    if (schema.editor === 'assignments') {
+      row.id = 'assignments';
+      row.textContent = title.textContent;
+      $('fields').append(row);
+      continue;
+    }
     const input = document.createElement(schema.values ? 'select' : 'input');
     input.id = title.htmlFor;
     const numeric = ['integer','number'].includes(schema.type);
@@ -133,13 +140,50 @@ function fields() {
   }
 }
 
+// Each selection pins a room in its slot. Store the pins in the same scalar
+// recipe as the sliders so links, undo, variation history and CLI agree.
+function roomFields() {
+  const panel = $('assignments');
+  if (!panel) return;
+  const slots = service().assignments || [];
+  panel.hidden = !slots.length;
+  for (const key of ['floors', 'display']) {
+    $('param-' + key).closest('.field').hidden = !slots.length;
+  }
+  panel.textContent = 'Room assignments · rear to front';
+  const pins = new Map(current.params.rooms === 'auto' ? [] :
+    current.params.rooms.split(',').map(pair => pair.split(':')));
+  for (const { slot, suggested } of slots) {
+    const row = document.createElement('label');
+    row.textContent = 'Floor ' + slot[0] + ' · ' + (slot[1] === 'L' ? 'Left ' : 'Right ') + slot[2];
+    const choice = document.createElement('select');
+    choice.add(new Option('Auto · ' + label(suggested), 'auto'));
+    for (const kind of ['kitchen','lounge','study','bedroom','hallway']) choice.add(new Option(label(kind),kind));
+    choice.value = pins.get(slot) || 'auto';
+    choice.onchange = () => {
+      if (choice.value === 'auto') pins.delete(slot);
+      else pins.set(slot,choice.value);
+      const rooms = [...pins].map(pair => pair.join(':')).join(',') || 'auto';
+      select(recipe(current.id, { ...current.params, rooms }), { preserveFields:true });
+    };
+    row.append(choice);
+    panel.append(row);
+  }
+  if (pins.size) {
+    const reset = document.createElement('button');
+    reset.textContent = 'Reset all rooms';
+    reset.onclick = () => select(recipe(current.id, { ...current.params, rooms:'auto' }));
+    panel.append(reset);
+  }
+}
+
 function preview(view) {
   const ticket = ++request;
   $('viewport').removeAttribute('data-error');
   $('viewport').setAttribute('aria-busy', 'true');
   $('loading').textContent = 'Building scene…';
   $('stats').textContent = '';
-  for (const btn of ['model', 'pin', 'png', 'view', 'sheet']) $(btn).disabled = true;
+  for (const btn of ['model', 'pin', 'png', 'view', 'sheet', 'plan']) $(btn).disabled = true;
   const q = new URLSearchParams(location.hash.slice(1));
   if (view) q.set('view', view);
   if (orbit) q.set('orbit', '1');
@@ -166,6 +210,8 @@ function preview(view) {
     frame?.remove();
     frame = next;
     frame.style.visibility = 'visible';
+    roomFields();
+    $('plan').hidden = !service().plan;
     $('sheet').hidden = !service().spriteSheet;
     service().orbit(orbit);
     service().wire(wire);
@@ -175,7 +221,7 @@ function preview(view) {
     $('view').value = win.threefold_ready;
     $('orbit').setAttribute('aria-pressed', String(orbit));
     $('viewport').setAttribute('aria-busy', 'false');
-    for (const btn of ['model', 'pin', 'png', 'view', 'sheet']) $(btn).disabled = false;
+    for (const btn of ['model', 'pin', 'png', 'view', 'sheet', 'plan']) $(btn).disabled = false;
   };
   $('screen').append(next);
   requestAnimationFrame(check);
@@ -241,6 +287,8 @@ for (const id of ['orbit', 'wire']) $(id).onclick = () => {
   if (id === 'orbit') orbit = on; else wire = on;
   service()?.[id](on);
 };
+$('plan').onclick = () => download(new Blob([JSON.stringify(service().plan, null, 2) + '\n'],
+  { type:'application/json' }), 'plan.json');
 $('sheet').onclick = () => service().spriteSheet().toBlob(blob => download(blob, 'sheet.png'));
 $('png').onclick = () => camera().toBlob(blob => download(blob, 'png'));
 $('model').onclick = async () => {

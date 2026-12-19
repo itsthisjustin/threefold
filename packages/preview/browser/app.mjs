@@ -220,7 +220,9 @@ function setView(v) {
   const t = new THREE.Vector3(...(v.target || v.lookAt));
   camera.lookAt(t); controls.target.copy(t);
 }
-const viewName = q.get('view') || Object.keys(views0)[0] || 'three_quarter';
+// A generated room can disappear when the layout or active floor changes.
+const requestedView = q.get('view');
+const viewName = (studio && !Object.hasOwn(views, requestedView) ? null : requestedView) || Object.keys(views0)[0] || 'three_quarter';
 if (!views[viewName]) { window.threefold_error = `unknown view '${viewName}'. Available: ${Object.keys(views).sort().join(', ')}`; throw new Error(window.threefold_error); }
 setView(views[viewName]);
 
@@ -485,6 +487,8 @@ function loop(now) {
 if (studio) {
   controls.enabled = q.has('orbit');
   window.studio = {
+    assignments: extra.assignments,
+    plan: extra.plan,
     spriteSheet: mod.spriteSheet && (() => mod.spriteSheet(params)),
     views: Object.keys(views0).length ? Object.keys(views0) : Object.keys(views),
     view(name) { if (Object.hasOwn(views, name)) setView(views[name]); },

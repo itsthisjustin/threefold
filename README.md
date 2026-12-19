@@ -87,7 +87,7 @@ All five games support [controller input](docs/starters.md#playing-with-a-contro
 
 ## Design a variation
 
-Open [ThreeFold Studio](docs/generators.md) to shape a deck, light a skyline, build a street, paint a sprite sheet, tune a radio or lay out a railway. Keep variations, export the visible art as a GLB or copy the command to create a playable project with your settings.
+Open [ThreeFold Studio](docs/generators.md) to [furnish a building](docs/generators.md#furnish-a-building), shape a deck, light a skyline, build a street, paint a sprite sheet, tune a radio or lay out a railway. Keep variations, export the visible art as a GLB or copy the command to create a playable project with your settings.
 
 ```bash
 bin/threefold list generators

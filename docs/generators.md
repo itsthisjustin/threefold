@@ -37,6 +37,7 @@ The visual preview runs in Three.js. Stop it with Ctrl-C, then run `npm run play
 | `gen.skyline` | `threefold/generators/skyline` | Three layers of buildings, roof profiles, palettes and lit windows | `skate` |
 | `gen.street` | `threefold/generators/street` | Signs, boarded windows, parked cars, tree colors and lighting | `wave_shooter` |
 | `gen.sprites` | `threefold/generators/sprites` | Ranger, guard, hound and bat poses, colors, scarf and blade length | `sidescroller` |
+| `gen.interior` | `threefold/generators/interior` | Floor plans, stairs, furniture and personal effects | Standalone building |
 | `gen.dispatch` | `threefold/generators/dispatch` | Radio housing, wear, dial, station list and work order | `bellwether` |
 | `gen.railway` | `threefold/generators/railway` | Branches, stops, train paint, orchard density, season and orders | `railway` |
 
@@ -48,6 +49,43 @@ threefold render gen.street --views street,storefront --set shop=pharmacy --set 
 threefold studio starter.skate --set sky=ember
 threefold tour starter.skate --tour ollie --set seed=17
 ```
+
+## Furnish a building
+
+Open **Building interiors** with `threefold studio interior`. Try **Apartment** for four rooms around a central hall, **Railroad** for three rooms off a side hall or **Residence** for six rooms per floor. Choose one to three storeys. Width and depth control the nominal size of each room in metres. The seed changes partitions, room order and furniture placement.
+
+- Set **Show floors** to **Exploded** to inspect the building, **Ground**, **Second** or **Top** to isolate a floor, or **Stacked** to assemble it. The second-floor option falls back to the only floor in a one-storey building.
+- Use **Room assignments** to pin a kitchen, bedroom, lounge, study or hallway to a slot on a visible floor. Numbers run from the rear to the entrance. Pins survive seed changes. **Auto** releases one pin. **Reset all rooms** also clears pins on hidden floors.
+- Change **Furniture density** to adjust the furniture list. **Personal effects**, **Personal belongings** and **Belongings seed** change surface props without moving furniture. Choose mixed residents or a botanist, photographer, writer or watchmaker.
+- Choose a single room under **Floor plan** to furnish it on its own. Use the camera selector for the overhead plan or a doorway view. Full walls are useful for eye-level views.
+- **Save recipe** keeps the controls for Studio. **Save plan** exports every floor as JSON, including hidden floors, room centres, clear areas, furniture, small props and any pieces that did not fit. **Export GLB** saves only the visible geometry in its current arrangement. For a building at real-world heights choose **Stacked** and **Full** before exporting.
+
+The full, stacked building includes the standard first-person player. The upstairs tour enters a room on each floor, climbs the stairs and checks the actual player height. A door is an open passage. Window panels are decorative. Stairs use an inclined collision box under the visible steps.
+
+```bash
+threefold studio interior --set floors=2 --set rooms=1L1:kitchen,2R2:bedroom
+threefold play gen.interior --set floors=2 --set walls=full --set display=stacked
+threefold tour gen.interior --set floors=2 --set walls=full --set display=stacked --tour upstairs --target native
+```
+
+### Keep an existing room
+
+Import the planner in a Three.js source. This example leaves a workbench and its interaction space clear. The room origin is the centre of its floor. Front is +Z. A side entrance is centred on the specified wall. Add rectangles to reserve off-centre doors, quest props and paths. The planner skips pieces that cannot fit. Check `room.skipped` before relying on a particular piece.
+
+```js
+import { roomPlan, furnishings } from 'threefold/generators/interior';
+
+export default function study() {
+  const room = roomPlan({
+    kind: 'study', width: 5, depth: 4.6, door: 'right', seed: 84,
+    resident: 'watchmaker', density: 3, clutter: 2,
+    reserved: [{ x: -1.5, z: -1.6, w: 1.8, d: 1.3 }],
+  });
+  return furnishings(room, 'heritage');
+}
+```
+
+Add the returned group to an existing scene at its room centre. It includes furniture collision and decorative props. The caller supplies walls, lights and gameplay. For a whole building, import the default function from the same module and return its result from your source. Call `buildingPlan(options)` for layout data alone. Each level has a physical elevation `y`. Each room has a building-relative `x,z` centre. Furniture and clear rectangles use room-local `x,z` and axis-aligned `w,d` in metres. Furniture yaw is in degrees. Surface items use furniture-local offsets.
 
 ## Use the parts in a Three.js source
 

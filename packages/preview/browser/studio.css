@@ -68,3 +68,7 @@ code {color:#d4d7dc;line-height:1.62;overflow-wrap:anywhere}
   header {flex-wrap:wrap;gap:14px}.brand {font-size:17px}.variants {margin-top:15px}
   .command {flex-wrap:wrap}.bar {margin-bottom:9px}#tray {min-height:60px}#stats {font-size:10px}
 }
+.field[hidden] {display:none}
+#assignments:not([hidden]) {border-block:1px solid var(--edge);padding-block:12px;gap:8px}
+#assignments label {display:grid;grid-template-columns:1fr 1.4fr;align-items:center;gap:6px;font-size:12px}
+#assignments select {font-size:12px;min-width:0;padding-inline:6px}

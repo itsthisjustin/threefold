@@ -20,6 +20,12 @@ implement reusable support in the SDK with a test and expose it to game authors.
 Otherwise report the limitation before taking a native approach. Keep engine Lua
 and shader implementation in the SDK unless the user explicitly requests a custom host.
 
+Build a complete game with `threefold build` from the game root. Declare the
+scene and title in `threefold.config.ts`. Use scene scripts by default.
+Configure HUD, assets, input and effects there as needed. A custom TypeScript
+`main` replaces player and object script dispatch. Let the SDK generate the
+collection and resources. See `docs/components.md` in the SDK.
+
 For a project that already owns a Defold collection, use `buildComponents`
 from `threefold/components` for TypeScript game and GUI entry points.
 See `docs/components.md` in the SDK checkout. Verify these callbacks in the

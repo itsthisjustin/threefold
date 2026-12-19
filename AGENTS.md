@@ -25,6 +25,12 @@ implement reusable support in the SDK with a test and expose it to game authors.
 Otherwise report the limitation before taking a native approach. Keep engine Lua
 and shader implementation in the SDK unless the user explicitly requests a custom host.
 
+Build a complete game with `threefold build` from the game root. Declare the
+scene and title in `threefold.config.ts`. Use scene scripts by default.
+Configure HUD, assets, input and effects there as needed. A custom TypeScript
+`main` replaces player and object script dispatch. Let the SDK generate the
+collection and resources. See `docs/components.md` in the SDK.
+
 For a project that already owns a Defold collection, use `buildComponents`
 from `threefold/components` for TypeScript game and GUI entry points.
 See `docs/components.md` in the SDK checkout. Verify these callbacks in the
@@ -114,6 +120,7 @@ Use `--json` with commands such as `validate`, `inspect`, and `tour`. Help and p
 | `inspect <source>` | Batches (draw calls), motion groups, collision bodies, interactive objects, views, tours. |
 | `normalize <file.glb\|file.gltf>` | Validates a glTF model (units, handedness, origin, pivot, bounds, normals, back faces, material slots, texture dependencies, complexity, hierarchy, anchors, collision fit) and writes a normalised copy (`--width`, `--pivot`); the original is never touched. |
 | `compile <source> [--force]` | Writes the IR to `generated/<id>/` and the Defold resources into `preview/`. Cached on the source's import graph, parameters and compiler files. |
+| `build [--target native\|html5] [--variant release\|debug] [--output dir]` | Build the game in `threefold.config.ts`. Defaults to native release. |
 | `build <source>` | Compile, then bundle the Defold project for HTML5 with bob. |
 | `render <source> [--target defold\|browser] [--views a,b\|all\|orbit] [--output dir\|file.png] [--no-build]` | Screenshots: `artifacts/<id>/<target>/<view>.png`. Default target `defold`. |
 | `tour <source> [--tour name\|all] [--target defold\|native\|browser]` | Runs scripted walkthroughs (see Tours), each in a fresh game; writes screenshots and `tour.json`; exit 1 if a step fails. `defold` = the HTML5 build in headless Chromium; `native` = the desktop bundle for this machine (see Native builds). |

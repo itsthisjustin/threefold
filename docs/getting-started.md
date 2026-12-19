@@ -60,10 +60,13 @@ threefold init ~/my-game                       # Bellwether
 cd ~/my-game
 npm install
 npm run doctor
+npm run build
 npm run render
 npm run tour
 npm run play
 ```
+
+The native release goes to `dist/current`. Run `npm run build -- --target html5` for a web bundle in `dist/html5`. See [project configuration](components.md) for TypeScript entry points and assets.
 
 The project links to this SDK checkout. Keep it in place. Edit the scene and tours in `scenes/main.js` and the gameplay in `scenes/scripts/` (`scripts/` for the legacy room). The generated `AGENTS.md` includes the controls, and the project includes `CLAUDE.md` and the ThreeFold skill.
 

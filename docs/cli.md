@@ -47,6 +47,7 @@ Use `--json` with commands such as `list`, `describe`, `validate`, `tour`, and `
 | Command | Description |
 |---|---|
 | `compile <source> [--force]` | Writes IR to `generated/<id>/` and Defold resources to `preview/`. Cached on source import graph, params, and compiler files. |
+| `build [--target native\|html5] [--variant release\|debug] [--output dir]` | Build the game in `threefold.config.ts`. Defaults to native release. |
 | `build <source>` | Compiles and bundles the Defold project for HTML5 with `bob.jar`. |
 | `render <source> [--target defold\|browser] [--views a,b\|all\|orbit] [--output dir\|file.png] [--no-build]` | Captures screenshots to `artifacts/<id>/<target>/<view>.png` (default target: `defold`). |
 | `play <scene> [--host h] [--port n]` | Builds and serves the playable HTML5 game on localhost by default. |

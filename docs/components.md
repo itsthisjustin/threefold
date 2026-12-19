@@ -1,6 +1,42 @@
 # TypeScript game and GUI components
 
-Use a scene script with `defineScript` for an object or player in the default ThreeFold host. For projects that own a Defold collection and need lifecycle callbacks or a GUI context, use `threefold/components` from a Node build step. The full Bellwether game uses this path. The Bellwether quickstart uses scene scripts.
+## Building a game
+
+Run `npm run build` in a quickstart, or run `threefold build` in a game directory containing `threefold.config.ts`. The smallest configuration uses the standard player and object script dispatch when the scene declares them.
+
+```ts
+export default {
+  title: 'Workshop',
+  scene: 'scenes/main.js',
+}
+```
+
+The default release goes to `dist/current` for the native host. Use `npm run build -- --target html5` for `dist/html5`. ThreeFold generates the Defold project in `.build/project`. Keep source files outside these directories. Use `--output` for a separate directory inside the game. ThreeFold replaces only managed bundles after a successful build. Use `--json` for automation. Passing a scene directly to `threefold build <scene>` still builds the individual HTML5 preview.
+
+For a custom game loop like Bellwether’s, use named TypeScript callbacks such as `init` and `update`. Entry paths resolve under `scripts` (default `game/`). Asset paths resolve from the project root. This example assumes the listed files exist.
+
+```ts
+export default {
+  title: 'Workshop',
+  scene: 'content/workshop.ts',
+  main: 'main.ts',
+  hud: {
+    script: 'hud.ts',
+    fonts: { body: { file: 'assets/body.ttf', size: 32 } },
+    atlases: { icons: { gear: 'assets/gear.png' } },
+  },
+  sounds: { motor: { file: 'assets/motor.wav', loop: true } },
+  data: { settings: { speed: 4 } },
+  bindings: { keys: { SPACE: 'jump' }, mouse: { LEFT: 'use' } },
+  effects: { scale: 1.125, bloom: 0.19 },
+  debug: { main: 'replay.ts' },
+}
+```
+
+- A custom `main` owns the lifecycle and input. Remove the scene player and bound object scripts before selecting it. An optional HUD also works with the standard host. Create GUI nodes in the HUD callbacks. Atlas images can also be PNG buffers generated at build time.
+- ThreeFold generates the boot collection, GUI resources, sound components, data modules and bindings. Use `notices` for a directory of credits, `shadowSize` for the shadow map and `limits` for project budgets.
+- Use `--variant debug` for a replay entry and optional `debug.fixtures` mapping module names to test files. Release builds omit those fixtures.
+- For expensive custom-host scenes, set `sceneInputs: ['content']` to cache geometry. Include every file or directory affecting the scene and record environment-dependent options in `sceneVariant`. Use `--force` to regenerate. Gameplay and project assets rebuild each time.
 
 ## What can be converted?
 
@@ -14,13 +50,13 @@ ThreeFold runs the scene builder in Node. That code may import Three.js, read fi
 | JavaScript `Date` and `JSON` globals | ThreeFold reports TS99001 before writing a new gameplay bundle. Use elapsed time or `os.time`, and check the Defold `json` API for compatible data. |
 | Numeric or string `value \|\| fallback` | TS99002 warns when the inferred left type can include zero or an empty string. Use `??` to preserve those values or compare explicitly to replace them. |
 | Regular expression literals | TypeScriptToLua rejects them. Lua string patterns use different syntax. |
-| Native resources and external modules | The project supplies GUI layouts, font files, boot collections and referenced external modules. A declared type alone cannot supply a runtime implementation. |
+| Native resources and external modules | Supply source assets and runtime implementations for external modules. A declared type alone cannot supply a runtime implementation. |
 
 The checks cover selected cases. In particular, `any`, ambient declarations, callbacks with misspelled names, and differences in JavaScript truthiness can still pass compilation. Component entries bind recognized named exports. A component with only a default export has no lifecycle callbacks. A project with its own host must wire scene script dispatch if it wants both paths.
 
 For a new game, first compile and run one interaction that spans input, a scene object, HUD state and save/load. Exercise zero, empty strings and missing values. Validate both the HTML5 and native builds before migrating the rest.
 
-## Staging a project
+## Integrating an existing Defold collection
 
 Run this after staging the Defold project and before bundling with Bob. The source directory contains only game TypeScript and declarations. Keep the output directory separate and rebuild it from clean inputs.
 
@@ -65,6 +101,8 @@ The optional `declarations` path writes flat Defold constants for editors. Inclu
 The compiler checks TypeScript against Defold declarations and writes native modules plus callback bindings. Declare externally staged module names in `external` when using `require`. A data module preserves string keys and emits one-based Lua lists. Use this path for plain finite data. An entry that replaces the default host owns initialization, input dispatch, saving and replay. It does not automatically run scene scripts or provide the default tour protocol.
 
 ## Outdoor post-processing
+
+Project builds install the screen and render passes automatically when you declare `effects`. The following manual steps apply to existing Defold collections.
 
 For a clean staged copy of the SDK renderer, insert the screen instance described in [the pipeline guide](../stdlib/postfx/README.md) in the boot collection. Then call `installPerspective({ project, effects: { scale: 1.125, bloom: 0.19 } })` from `threefold/components` once per clean build. This installs the shaders, meter and render passes. Pass `passes: { skinned: false, morph: false }` only when compilation proves those meshes are absent.
 

@@ -17,7 +17,7 @@ a plain Defold project: native binaries for desktop, mobile and (with Defold's
 console SDKs) consoles.
 
 Check [what TypeScript can be converted](docs/components.md#what-can-be-converted) before porting gameplay.
-For projects with their own Defold collection, see [TypeScript game and GUI components](docs/components.md).
+For complete game builds with `threefold.config.ts`, see [TypeScript game and GUI components](docs/components.md).
 The [full Bellwether acceptance test](tools/test-bellwether.sh) runs separately from the SDK tests and requires the sibling game checkout.
 
 ## For coding agents
@@ -29,6 +29,7 @@ ThreeFold gives coding agents three ways to learn and use the toolchain — whet
    npm link                                  # once, in the ThreeFold repo, to put `threefold` on PATH
    threefold init ../my-game                 # starts with Bellwether by default
    cd ../my-game && npm install
+   npm run build
    ```
    Point any coding agent at `my-game/` — it immediately has `AGENTS.md`, `CLAUDE.md`, and `.agents/skills/threefold/SKILL.md`.
 2. **Portable Agent Skill (works across any folder):**

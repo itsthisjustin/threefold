@@ -25,7 +25,7 @@ out vec4 out_fragColor;
 uniform fs_uniforms
 {
     mediump vec4 base_color;     // rgb + alpha
-    mediump vec4 emissive;       // rgb, w unused
+    mediump vec4 emissive;       // rgb, w = linear exposure minus one
     mediump vec4 light_dir;      // world-space direction TO the light (normalized), w = intensity
     mediump vec4 light_color;    // rgb, w unused
     mediump vec4 ambient;        // rgb, w = intensity
@@ -568,6 +568,7 @@ void main()
     }
 
     // ACES filmic tone mapping (Narkowicz fit), then linear -> sRGB
+    color *= 1.0 + camera_pos.w;
     color = clamp((color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14), 0.0, 1.0);
     color = pow(color, vec3(1.0 / 2.2));
 

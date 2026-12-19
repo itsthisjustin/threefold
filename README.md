@@ -2,6 +2,8 @@
 
 **Three.js in, native Defold games out, built and verified by coding agents.**
 
+![Bellwether gameplay built with ThreeFold](docs/media/bellwether.gif)
+
 ThreeFold is a toolchain for making 3D games with a coding agent (Claude Code,
 Codex, Cursor and the like). You describe the world in ordinary
 **Three.js**: models, materials, lights, cameras, animation and sound.

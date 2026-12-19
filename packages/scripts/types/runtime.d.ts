@@ -1,3 +1,4 @@
+/// <reference path="./presentation.d.ts" />
 /** @noSelfInFile */
 // The ThreeFold script API: what a gameplay script needs beyond plain Defold.
 // Scripts are TypeScript, compiled to Lua at build time and run natively in

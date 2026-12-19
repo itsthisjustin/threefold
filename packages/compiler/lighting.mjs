@@ -14,6 +14,7 @@
 //   LightProbe        -> spherical-harmonic irradiance on every lit surface (summed)
 //   LightProbeGrid    -> a box of probes, trilinear (buildProbeData below)
 
+import { playerLight } from '../../stdlib/flashlight.mjs';
 import * as THREE from 'three';
 import { buildLightGrid } from './lightgrid.mjs';
 
@@ -92,23 +93,8 @@ export function deriveLighting(compiled, opts = {}, diag = () => {}) {
   // every point/spot light, in a float texture with a world-space grid of the
   // lights reaching each cell (packages/compiler/lightgrid.mjs)
   L.light_grid = buildLightGrid(L.point_lights, sceneBounds(compiled), diag);
-  const fl = ir.lights.find((l) => l.flashlight);
-  const pf = opts.player?.flashlight;
-  if (pf || fl) {
-    if (pf?.mount != null && (pf.mount !== 'chest' || pf.light))
-      diag('error', 'flashlight-mount', 'player', 'Use mount "chest" with the built-in beam only. Omit mount for a handheld light.');
-    if (pf?.bounce != null && (!Number.isFinite(pf.bounce) || pf.bounce < 0 || pf.bounce > 1 ||
-        (pf.bounce > 0 && (!pf.shadow || pf.light))))
-      diag('error', 'flashlight-bounce', 'player', 'bounce must be 0..1 and requires the built-in shadowed beam.');
-    L.flashlight = {
-      bounce: pf?.bounce,
-      mount: pf?.mount, shadow: pf?.shadow, soft_radius: pf?.softRadius,
-      intensity: pf?.intensity ?? fl?.intensity ?? 25, angle: pf?.angle ?? fl?.angle ?? 24, penumbra: pf?.penumbra ?? fl?.penumbra ?? 0.35,
-      range: pf?.range ?? fl?.range ?? 10, color: pf?.color ?? fl?.color ?? [1, 0.95, 0.85], on: !!pf?.on,
-      // light: the id of a point or spot light (a beam in a viewmodel) that the flashlight switches instead
-      light: pf?.light,
-    };
-  }
+  const beam = playerLight(ir, opts.player, diag);
+  if (beam) L.flashlight = beam;
   L.probes = buildProbeData(ir.lights, diag);
   Object.assign(L, opts.lighting || {});
   return { lighting: L, bounds, center: center.toArray(), radius };

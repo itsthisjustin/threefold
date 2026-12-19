@@ -248,7 +248,7 @@ function M.reset()
 end
 
 --- Restore every object to its initial state (transform, enabled, its
--- script's init: the player's inventory empties with its state), empty the
+-- script's init), empty the
 -- event log, and forget saved state (the "reset" command).
 function M.reset_all()
     -- clear the log first, so anything the restore emitted would show up

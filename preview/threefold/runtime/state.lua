@@ -4,7 +4,7 @@
 local M = {
     player = nil,          -- the published first-person pose (api.publishPlayer): { position, yaw, pitch (rad), eye_height, eye, dir }
     camera_override = nil, -- { eye, target, fov } while an inspection camera is active
-    flashlight = false,
+    camera = nil, spotlight = nil,
     objects = {},          -- id -> runtime record (see interact.lua)
     events = {},           -- recent events, for tests: { type, object, t, ... }
     reset_hooks = {},      -- functions run by the "reset" command

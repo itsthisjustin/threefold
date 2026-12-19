@@ -191,6 +191,7 @@ export function compileSpec(spec) {
 async function compileScripts(spec, compiled, out) {
   const diag = (level, code, node, message) => compiled.diagnostics.push({ level, code, node, message });
   const wanted = [];
+  if (spec.player && compiled.lighting.flashlight) wanted.push(resolveScript('threefold:flashlight', spec.file));
   for (const [id, o] of Object.entries(compiled.objects)) {
     if (!o.script) continue;
     const r = resolveScript(o.script, spec.file);

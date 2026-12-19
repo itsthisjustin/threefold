@@ -10,13 +10,14 @@ local function attachment(format, filter)
     }
 end
 function fx.new(options)
+    options = options or {}
     local c = attachment(graphics.TEXTURE_FORMAT_RGBA, graphics.TEXTURE_FILTER_LINEAR)
     local d = attachment(graphics.TEXTURE_FORMAT_DEPTH, graphics.TEXTURE_FILTER_NEAREST)
     return {
-        options=options or {},
+        options=options,
         scene=render.render_target("fx_scene",{[color]=c,[depth]=d}),
-        ambient=render.render_target("fx_ambient",{[color]=c}),
-        glow=render.render_target("fx_glow",{[color]=c}),
+        ambient=options.ao~=0 and render.render_target("fx_ambient",{[color]=c}),
+        glow=options.bloom~=0 and render.render_target("fx_glow",{[color]=c}),
         constants=render.constant_buffer(),
         screen=render.predicate({"postfx"}),
     }
@@ -32,8 +33,8 @@ function fx.begin(f,w,h)
         f.x,f.y=x,y
         f.gx,f.gy=math.max(1,math.floor(x/4)),math.max(1,math.floor(y/4))
         render.set_render_target_size(f.scene,x,y)
-        render.set_render_target_size(f.ambient,ax,ay)
-        render.set_render_target_size(f.glow,f.gx,f.gy)
+        if f.ambient then render.set_render_target_size(f.ambient,ax,ay) end
+        if f.glow then render.set_render_target_size(f.glow,f.gx,f.gy) end
     end
     render.set_render_target(f.scene)
     render.set_viewport(0,0,x,y)
@@ -47,25 +48,31 @@ function fx.finish(f,near,far,fov,focus)
     render.disable_state(graphics.STATE_CULL_FACE)
     render.disable_state(graphics.STATE_BLEND)
     render.set_depth_mask(false)
-    render.set_render_target(f.ambient)
-    render.set_viewport(0,0,f.ax,f.ay)
-    render.enable_material("postfx_ambient")
-    render.enable_texture("depth_tex",f.scene,depth)
-    render.draw(f.screen,{constants=c})
-    render.disable_material()
-    render.set_render_target(f.glow)
-    render.set_viewport(0,0,f.gx,f.gy)
-    render.enable_material("postfx_glow")
-    render.enable_texture("scene_tex",f.scene,color)
-    render.draw(f.screen,{constants=c})
-    render.disable_material()
+    if f.ambient then
+        render.set_render_target(f.ambient)
+        render.set_viewport(0,0,f.ax,f.ay)
+        render.enable_material("postfx_ambient")
+        render.enable_texture("depth_tex",f.scene,depth)
+        render.draw(f.screen,{constants=c})
+        render.disable_material()
+    end
+    if f.glow then
+        render.set_render_target(f.glow)
+        render.set_viewport(0,0,f.gx,f.gy)
+        render.enable_material("postfx_glow")
+        render.enable_texture("scene_tex",f.scene,color)
+        render.draw(f.screen,{constants=c})
+        render.disable_material()
+    end
     render.set_render_target(render.RENDER_TARGET_DEFAULT)
     render.set_viewport(0,0,render.get_window_width(),render.get_window_height())
-    render.enable_texture("ambient_tex",f.ambient,color)
-    render.enable_texture("glow_tex",f.glow,color)
+    render.enable_texture("depth_tex",f.scene,depth)
+    render.enable_texture("scene_tex",f.scene,color)
+    if f.ambient then render.enable_texture("ambient_tex",f.ambient,color) end
+    if f.glow then render.enable_texture("glow_tex",f.glow,color) end
     render.draw(f.screen,{constants=c})
-    render.disable_texture("ambient_tex")
-    render.disable_texture("glow_tex")
+    if f.ambient then render.disable_texture("ambient_tex") end
+    if f.glow then render.disable_texture("glow_tex") end
     render.disable_texture("scene_tex")
     render.disable_texture("depth_tex")
 end

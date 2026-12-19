@@ -23,14 +23,14 @@ export function buildComponents({ source, project, entries, external = [], decla
     target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.CommonJS,
     lib: ['lib.esnext.d.ts'], strict: true, noEmitOnError: true, skipLibCheck: true,
     types: ['@ts-defold/types'], typeRoots: [path.join(ROOT, 'node_modules')],
-    rootDir, outDir, noResolvePaths: external, luaTarget: '5.1', noImplicitSelf: true, luaLibImport: 'inline',
+    rootDir, outDir, noResolvePaths: [...external, 'threefold/runtime'], luaTarget: '5.1', noImplicitSelf: true, luaLibImport: 'inline',
   };
   const host = ts.createCompilerHost(options);
   const read = host.readFile;
   const exists = host.fileExists;
   host.fileExists = file => file === harness || exists(file);
   const flat = path.join(ROOT, '.cache/defold-flat.d.ts');
-  const constants = flatConstants();
+  const constants = read(path.join(ROOT, 'packages/scripts/types/presentation.d.ts')) + '\n' + flatConstants();
   host.readFile = file => file === flat ? constants :
     file === harness ? read(path.join(ROOT, 'stdlib/bodycam.ts')) : read(file);
   const program = ts.createProgram([...files.map(f => path.join(rootDir, f)), flat], options, host);
@@ -77,7 +77,8 @@ export function buildComponents({ source, project, entries, external = [], decla
   for (const [file, code] of outputs) {
     const dest = path.join(outDir, file);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, '-- Generated from TypeScript by ThreeFold.\n' + code);
+    fs.writeFileSync(dest, '-- Generated from TypeScript by ThreeFold.\n' +
+      code.replaceAll('require("threefold/runtime")', 'require("threefold.runtime.view")'));
   }
   return [...outputs.keys()];
 }

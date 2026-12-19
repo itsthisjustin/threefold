@@ -7,7 +7,8 @@ local state = require("threefold.runtime.state")
 local animation = require("threefold.runtime.animation")
 local audio = require("threefold.runtime.audio")
 
-local M = {}
+local view = require("threefold.runtime.view")
+local M = {setCamera = view.setCamera, setSpotlight = view.setSpotlight}
 
 M.registry = {}   -- id -> object record (self in scripts)
 M.host = nil      -- the script host (interact.lua), set by it
@@ -114,15 +115,13 @@ local function view_dir(yaw, pitch)
 end
 M.view_dir = view_dir
 
---- The first-person pose the camera, the flashlight and tours follow (published
+--- The first-person pose the camera and tours follow (published
 -- by whichever script is the player: stdlib/player.ts).
 function M.publishPlayer(p)
     state.player = { position = p.position, yaw = p.yaw, pitch = p.pitch, eye_height = p.eyeHeight, radius = p.radius, height = p.height,
         eye = p.position + vmath.vector3(0, p.eyeHeight, 0), dir = view_dir(p.yaw, p.pitch) }
 end
 
-function M.setFlashlight(on) state.flashlight = on and true or false end
-function M.flashlight() return state.flashlight end
 
 -- the interaction ray: the host does the work (interact.lua sets M.host; a
 -- require here would be a cycle, which Defold's build refuses)

@@ -42,9 +42,11 @@ export function shaderMaterialText(matId, shader, cast, depth) {
     }
   }
   for (const smp of shader.samplers) {
-    const mip = smp.mipmaps !== false;
-    const min = smp.min_filter === 'nearest' ? (mip ? 'FILTER_MODE_MIN_NEAREST_MIPMAP_NEAREST' : 'FILTER_MODE_MIN_NEAREST') : (mip ? 'FILTER_MODE_MIN_LINEAR_MIPMAP_LINEAR' : 'FILTER_MODE_MIN_LINEAR');
+    const texel = smp.min_filter === 'nearest' ? 'NEAREST' : 'LINEAR';
+    const level = smp.mip_filter === 'nearest' ? 'NEAREST' : 'LINEAR';
+    const min = 'FILTER_MODE_MIN_' + texel + (smp.mipmaps === false ? '' : '_MIPMAP_' + level);
     s += `samplers {\n  name: ${JSON.stringify(smp.name)}\n  wrap_u: ${WRAP[smp.wrap?.[0]] || WRAP.clamp}\n  wrap_v: ${WRAP[smp.wrap?.[1]] || WRAP.clamp}\n` +
+      (smp.anisotropy > 1 ? `  max_anisotropy: ${smp.anisotropy}\n` : '') +
       `  filter_min: ${min}\n  filter_mag: ${smp.filter === 'nearest' ? 'FILTER_MODE_MAG_NEAREST' : 'FILTER_MODE_MAG_LINEAR'}\n}\n`;
   }
   return s + 'max_page_count: 0\n';

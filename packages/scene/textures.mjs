@@ -325,6 +325,7 @@ export function shaderTexture(t) {
     id: `tex_${hash(r.data, r.width, r.height)}`, width: r.width, height: r.height, data: r.data,
     srgb: t.colorSpace === THREE.SRGBColorSpace, color_space: t.colorSpace === THREE.SRGBColorSpace ? 'srgb' : 'linear',
     wrap: [WRAP[t.wrapS] || 'clamp', WRAP[t.wrapT] || 'clamp'], filter, mipmaps,
+    mip_filter: t.minFilter === THREE.NearestMipmapNearestFilter || t.minFilter === THREE.LinearMipmapNearestFilter ? 'nearest' : 'linear',
     min_filter: t.minFilter === THREE.NearestFilter || t.minFilter === THREE.NearestMipmapNearestFilter || t.minFilter === THREE.NearestMipmapLinearFilter ? 'nearest' : 'linear',
     sources: [r.file || `${r.kind}:${t.name || t.uuid.slice(0, 8)}`],
   };

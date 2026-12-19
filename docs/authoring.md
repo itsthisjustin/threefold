@@ -76,6 +76,7 @@ ThreeFold faithfully translates `MeshStandardMaterial` and `MeshPhysicalMaterial
 
 - **Built-ins:** `modelMatrix`, `viewMatrix`, `projectionMatrix`, `modelViewMatrix`, `normalMatrix`, `cameraPosition`, the standard attributes and any custom attribute; `defines` and the macros Three.js adds (`USE_INSTANCING`, `USE_SKINNING`, `DOUBLE_SIDED`, …).
 - **Uniforms and samplers:** numbers, vectors, colours, matrices and arrays; 2D textures, `sampler2DArray` (`DataArrayTexture`), `sampler2DShadow` (a render target's depth), and the textures of declared passes. Change them from scripts with `setUniform`; tours assert them.
+- **Shader texture filtering.** The Defold texture profile generates mipmaps. Each 2D or array sampler keeps its own magnification, minification and mip level filters, even when two samplers share the same image. For an oblique surface such as a building facade, use `texture.generateMipmaps = true`, `texture.magFilter = THREE.LinearFilter`, `texture.minFilter = THREE.LinearMipmapLinearFilter` and `texture.anisotropy = 4`. ThreeFold also passes anisotropy through with `THREE.NearestMipmapLinearFilter`. The device limits the effective value. Declared render targets use a single level.
 - **Meshes:** instanced meshes, skinned meshes (Three.js's skinning chunks), `customDepthMaterial` for shadows. A mesh with a translated material keeps its own object space.
 - **Not translated:** Three.js lighting chunks (`lights: true`), struct uniforms, `onBeforeRender`.
 
@@ -91,7 +92,9 @@ export const passes = [
 
 - A `target` is a `WebGLRenderTarget` (`null` is the screen; the last pass must draw there). Its `texture`, `textures[k]` and `depthTexture` are sampled by any ShaderMaterial uniform. Size it relative to the window with `rt.userData = { threefold: { size: { share: 0.5, round: 'floor' } } }`. `HalfFloatType` and `FloatType` targets stay HDR.
 - `scene` is `'main'` or an Object3D drawn only by that pass, with its own `camera`. `material` draws a full-screen quad. `once: true` draws on the first frame only. `MeshDepthMaterial` is translated for depth passes.
-- Not translated: multisampling (warned), and uniform values that follow the camera (they keep their compile-time values).
+- To request 4× MSAA, set `samples: 4` on a color render target. Defold chooses a supported sample count, which can be one on HTML5. A depth buffer for depth testing works with MSAA. Metal cannot resolve a shader-readable `depthTexture` through this path.
+- With `samples: 4` and a `depthTexture`, ThreeFold draws the main scene at four subpixel offsets when the pass clears color and depth, writes a single color attachment and is the only writer to that target. It averages color before post-processing and keeps the first sample’s depth for later shaders. This approximates MSAA at the cost of four world draws and four extra render targets. Use `samples: 0` for a single draw. Other multisampled passes with a `depthTexture` use one sample and emit a warning.
+- Uniform values that follow the camera keep their compile-time values.
 
 References: `scenes/shaders.js`, `scenes/passes.js` (a shadow map, an HDR target and a finish pass), and `scenes/swingverse_city.js` (a production city drawn through 13 passes). Full details are in [AGENTS.md](../AGENTS.md).
 

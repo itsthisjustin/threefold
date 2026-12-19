@@ -199,7 +199,7 @@ function stackLayers(t) {
   return s;
 }
 
-function shaderIR(mat, diag, { skinned = false, instancing = null } = {}) {
+function shaderIR(mat, diag, { skinned = false, instancing = null, centerVaryings = false } = {}) {
   const raw = mat.type === 'RawShaderMaterial';
   const uniforms = mat.uniforms || {};
   const srgbSamplers = Object.entries(uniforms).filter(([, u]) => u?.value?.isTexture && u.value.colorSpace === THREE.SRGBColorSpace).map(([k]) => k);
@@ -211,7 +211,7 @@ function shaderIR(mat, diag, { skinned = false, instancing = null } = {}) {
     ...(instancing?.matrix ? { USE_INSTANCING: '' } : {}),
     ...(instancing?.color ? { USE_INSTANCING_COLOR: '' } : {}),
   };
-  const tr = translate({ vertexShader: mat.vertexShader, fragmentShader: mat.fragmentShader, raw, defines: mat.defines, implicit, srgbSamplers, skinned });
+  const tr = translate({ vertexShader: mat.vertexShader, fragmentShader: mat.fragmentShader, raw, defines: mat.defines, implicit, srgbSamplers, skinned, centerVaryings });
   for (const e of tr.errors) diag('error', 'shader', e);
   for (const w of tr.warnings) diag('warning', 'shader', w);
   if (mat.lights) diag('error', 'shader', 'lights: true asks Three.js to supply its light and shadow uniforms, which have no Defold counterpart; compute the lighting in the shader from your own uniforms, or use a ThreeFold hook material');
@@ -357,6 +357,41 @@ function primIR(obj, kind, m) {
   return prim;
 }
 
+// A shader-readable depth attachment cannot be resolved with hardware MSAA
+// on Metal. For a main pass with its own cleared target, draw a rotated grid
+// of samples instead. Resolve linear colour before any subsequent passes and
+// expose one real depth sample (averaging depths would invent surfaces).
+function coveragePasses(passes) {
+  const offsets = [[-1/8, -3/8], [3/8, -1/8], [-3/8, 1/8], [1/8, 3/8]];
+  return passes.flatMap((pass, index) => {
+    const t = pass.target;
+    if (!t?.isRenderTarget || t.samples !== 4 || !t.depthTexture?.isDepthTexture || t.textures?.length !== 1 ||
+        (pass.scene ?? 'main') !== 'main' || pass.material || !pass.clear?.color || pass.clear.depth === false ||
+        passes.some((other, i) => i !== index && other.target === t)) return [pass];
+
+    const name = pass.name || `pass_${index}`;
+    const uniforms = {};
+    const taps = offsets.map((offset, i) => {
+      const target = new THREE.WebGLRenderTarget(t.width, t.height, { type: t.texture.type });
+      target.userData = t.userData;
+      if (i === 0) target.depthTexture = t.depthTexture.clone();
+      uniforms[`tf_tap${i}`] = { value: target.texture };
+      return { ...pass, name: `${name}_sample_${i}`, target, sampleOffset: offset };
+    });
+    const material = new THREE.ShaderMaterial({
+      name: `${name}_resolve`, uniforms,
+      vertexShader: 'varying vec2 tc; void main() { tc = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+      fragmentShader: `uniform sampler2D tf_tap0, tf_tap1, tf_tap2, tf_tap3;
+        varying vec2 tc;
+        void main() {
+          gl_FragColor = 0.25 * (texture2D(tf_tap0, tc) + texture2D(tf_tap1, tc)
+                              + texture2D(tf_tap2, tc) + texture2D(tf_tap3, tc));
+        }`,
+    });
+    return [...taps, { name: material.name, target: t, material, once: pass.once, depthFrom: taps[0].target }];
+  });
+}
+
 function linearToSRGB(c) {
   return c < 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 0.41666) - 0.055;
 }
@@ -498,7 +533,7 @@ export function normalize(root, opts = {}) {
     let id = slug(base).toLowerCase(), n = 2;
     while (ir.materials[id]) id = `${slug(base).toLowerCase()}_${n++}`;
     const diag = (level, code, message) => diagnostics.push({ level, code, node: where, material: id, message });
-    ir.materials[id] = materialIR(mat, id, diag, { skinned, instancing });
+    ir.materials[id] = materialIR(mat, id, diag, { skinned, instancing, centerVaryings: coverage && visitingPass === null });
     if (ir.materials[id].shader) {
       if (visitingPass !== null) ir.materials[id].shader.pass = visitingPass;
       if (mat.polygonOffset) ir.materials[id].shader.state.polygon_offset = [mat.polygonOffsetFactor, mat.polygonOffsetUnits];
@@ -532,6 +567,12 @@ export function normalize(root, opts = {}) {
       if (!ir.textures[img.id]) ir.textures[img.id] = img;
       smp.texture = img.id;
       smp.wrap = img.wrap; smp.filter = img.filter; smp.min_filter = img.min_filter; smp.mipmaps = img.mipmaps;
+      smp.mip_filter = img.mip_filter;
+      // Three.js WebGLTextures only enables anisotropy with linear magnification
+      // and linear interpolation between mip levels. Read the original sampler
+      // even when the pixels came from stackLayers or a deduplicated texture.
+      if (img.mipmaps && img.filter === 'linear' && img.mip_filter === 'linear' &&
+          Number.isFinite(t.anisotropy) && t.anisotropy > 1) smp.anisotropy = t.anisotropy;
     }
     if ((SUPPORTED_MATERIALS.has(mat.type) || APPROXIMATED[mat.type] || UNLIT[mat.type])) {
       const r = materialTextures(mat);
@@ -779,7 +820,8 @@ export function normalize(root, opts = {}) {
   }
 
   // declared passes (export passes): their targets, and what each texture of one is
-  const passList = opts.passes || [];
+  const passList = coveragePasses(opts.passes || []);
+  const coverage = passList.some(p => p.depthFrom);
   const targetIdx = new Map();
   const targetOf = new Map();            // texture -> { target, attachment }
   const targetSize = (t) => {
@@ -796,11 +838,20 @@ export function normalize(root, opts = {}) {
     targetIdx.set(t, k);
     const textures = t.textures ?? [t.texture];
     textures.forEach((tex, i) => targetOf.set(tex, { target: k, attachment: i }));
-    if (t.depthTexture) targetOf.set(t.depthTexture, { target: k, attachment: 'depth' });
-    if (t.samples > 0) diagnostics.push({ level: 'warning', code: 'pass', node: p.name, message: `target ${k}: ${t.samples} samples (multisampling) is not translated; drawn single-sampled` });
-    ir.targets.push({ name: slug(t.texture?.name || p.name || `target_${k}`).toLowerCase() || `target_${k}`, size: targetSize(t),
+    if (t.depthTexture) targetOf.set(t.depthTexture, { target: p.depthFrom ? targetIdx.get(p.depthFrom) : k, attachment: 'depth' });
+    let samples = p.depthFrom ? 1 : t.samples ?? 0;
+    if (!Number.isInteger(samples) || samples < 0 || samples > 0xffffffff) {
+      diagnostics.push({ level: 'error', code: 'pass', node: p.name, message: `target ${k}: samples must be a nonnegative 32-bit integer` });
+      samples = 0;
+    } else if (samples > 1 && t.depthTexture) {
+      // Metal rejects a multisampled shader-readable depth attachment. The
+      // OpenGL adapter also resolves only colour. Preserve the depth reads.
+      diagnostics.push({ level: 'warning', code: 'pass', node: p.name, message: `target ${k}: Defold cannot resolve a sampled depth texture with MSAA. Using one sample instead of ${samples}.` });
+      samples = 1;
+    }
+    ir.targets.push({ name: slug(t.texture?.name || p.name || `target_${k}`).toLowerCase() || `target_${k}`, size: targetSize(t), samples: samples || 1,
       color: textures.map((tex) => ({ pixel: PIXEL[tex.type] || 'rgba8', filter: tex.minFilter === THREE.NearestFilter ? 'nearest' : 'linear' })),
-      depth: t.depthTexture ? { sampled: true, type: t.depthTexture.type === THREE.UnsignedShortType ? 16 : t.depthTexture.type === THREE.FloatType ? 32 : 24 } : t.depthBuffer ? { sampled: false, type: 24 } : null });
+      depth: p.depthFrom ? null : t.depthTexture ? { sampled: true, type: t.depthTexture.type === THREE.UnsignedShortType ? 16 : t.depthTexture.type === THREE.FloatType ? 32 : 24 } : t.depthBuffer ? { sampled: false, type: 24 } : null });
   }
 
   // The first motion group is the fixed Defold world. When the returned
@@ -844,6 +895,7 @@ export function normalize(root, opts = {}) {
       p.camera.updateMatrixWorld();
       entry.camera = { view: arr(p.camera.matrixWorldInverse), projection: arr(p.camera.projectionMatrix) };
     }
+    if (p.sampleOffset) entry.sampleOffset = p.sampleOffset;
     ir.passes.push(entry);
   });
   // a target with a depth attachment whose colour nothing reads (a shadow map) keeps depth only

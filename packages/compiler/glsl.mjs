@@ -168,6 +168,7 @@ export const BUILTIN_CONSTANTS = {
   mtx_proj: { glsl: 'mat4', type: 'CONSTANT_TYPE_PROJECTION' },
   mtx_normal: { glsl: 'mat4', type: 'CONSTANT_TYPE_NORMAL' },
   tf_camera: { glsl: 'vec4', type: 'CONSTANT_TYPE_USER' },
+  tf_sample_offset: { glsl: 'vec4', type: 'CONSTANT_TYPE_USER' },
   bones: { glsl: 'vec4', type: 'CONSTANT_TYPE_USER', count: 192 },   // 64 bones x 3 rows (threefold.runtime.skin)
 };
 // Three.js attribute names -> ThreeFold's buffer streams
@@ -374,6 +375,19 @@ export function translate(m) {
       if (u.count === undefined) { globals.push(`${prec(u.type)}${u.type} ${u.name};`); inits.push(`${u.name} = ${read(member)};`); continue; }
       globals.push(`${prec(u.type)}${u.type} ${u.name}[${u.count}];`);
       inits.push(`for (int tf_i = 0; tf_i < ${u.count}; tf_i++) ${u.name}[tf_i] = ${read(`${member}[tf_i]`)};`);
+    }
+    // Offset the raster position for edge coverage, but shade at the pixel
+    // center, like MSAA. Leave flat, centroid and sample-qualified data alone.
+    if (stage === 'fragment' && m.centerVaryings) {
+      for (const d of decls) {
+        if (!['varying', 'in'].includes(d.storage) || /flat|centroid|sample/.test(d.quals) ||
+            d.count || !/^(float|vec[234])$/.test(d.type) || !uses(d.name)) continue;
+        constants.fragment.add('tf_sample_offset');
+        const v = d.name, centered = `tf_center_${v}`;
+        globals.push(`highp ${d.type} ${centered};`);
+        text = text.replace(new RegExp(`(?<![\\w.])${v}\\b`, 'g'), centered);
+        inits.push(`${centered} = ${v} - dFdx(${v}) * tf_sample_offset.x - dFdy(${v}) * tf_sample_offset.y;`);
+      }
     }
     if (inits.length) {
       const main = /\bvoid\s+main\s*\(\s*(?:void)?\s*\)\s*\{/.exec(text);

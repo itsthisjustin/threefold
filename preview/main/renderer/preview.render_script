@@ -215,7 +215,7 @@ local function target_size(t, w, h)
 end
 
 local function make_target(t, k, tw, th)
-    local params = {}
+    local params = { sample_count = t.sample_count }
     for i, c in ipairs(t.color) do
         local filter = c.filter == "nearest" and graphics.TEXTURE_FILTER_NEAREST or graphics.TEXTURE_FILTER_LINEAR
         params[COLOR_BITS[i]] = {
@@ -307,7 +307,7 @@ function run_passes(self, w, h)
             end
             if p.kind == "main" then
                 -- the main camera's aspect is the window's, as Three.js's camera
-                draw_world(self, w, h)
+                draw_world(self, w, h, p.sample_offset, tw, th)
             else
                 local view, proj
                 if p.camera == "main" then view, proj = main_camera(self, w, h)
@@ -380,9 +380,19 @@ function update(self)
 end
 
 -- The world, as the camera sees it, into the current target (already cleared).
-function draw_world(self, w, h)
+function draw_world(self, w, h, offset, tw, th)
     local lamp = self.local_light
     local view, proj = main_camera(self, w, h)
+    -- Shift after projection. Offsets are fractions of a target pixel.
+    if offset then
+        local shift = vmath.vector3(-2 * offset[1] / tw, -2 * offset[2] / th, 0)
+        proj = vmath.matrix4_translation(shift) * proj
+        self.main_constants.tf_sample_offset = vmath.vector4(offset[1], offset[2], 0, 0)
+        self.sample_shifted = true
+    elseif self.sample_shifted then
+        self.main_constants.tf_sample_offset = vmath.vector4(0, 0, 0, 0)
+        self.sample_shifted = false
+    end
     render.set_view(view)
     render.set_projection(proj)
 

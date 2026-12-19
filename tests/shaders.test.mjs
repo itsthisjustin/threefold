@@ -226,6 +226,41 @@ test('cameraPosition in the vertex stage comes from the view matrix (Defold give
   assert.match(r.fragment, /cameraPosition = tf_camera\.xyz;/);
 });
 
+test('shader samplers preserve independent mip filters and anisotropy on shared pixels', () => {
+  const pixels = new Uint8Array(4 * 4 * 4);
+  const cases = [
+    [THREE.NearestFilter, 'NEAREST'],
+    [THREE.LinearFilter, 'LINEAR'],
+    [THREE.NearestMipmapNearestFilter, 'NEAREST_MIPMAP_NEAREST'],
+    [THREE.LinearMipmapNearestFilter, 'LINEAR_MIPMAP_NEAREST'],
+    [THREE.NearestMipmapLinearFilter, 'NEAREST_MIPMAP_LINEAR', 2],
+    [THREE.LinearMipmapLinearFilter, 'LINEAR_MIPMAP_LINEAR', 4],
+    [THREE.LinearMipmapLinearFilter, 'LINEAR_MIPMAP_LINEAR', undefined, { magFilter: THREE.NearestFilter }],
+    [THREE.LinearMipmapLinearFilter, 'LINEAR', undefined, { generateMipmaps: false }],
+    [THREE.LinearMipmapLinearFilter, 'LINEAR_MIPMAP_LINEAR', undefined, { anisotropy: 1 }],
+  ];
+  const uniforms = {}, declarations = [], samples = [];
+  cases.forEach(([minFilter, , max, overrides], i) => {
+    const map = new THREE.DataTexture(pixels, 4, 4);
+    Object.assign(map, { minFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: max ?? 8 }, overrides);
+    uniforms['tex' + i] = { value: map };
+    declarations.push('uniform sampler2D tex' + i + ';');
+    samples.push('texture2D(tex' + i + ', vUv)');
+  });
+  const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: VS,
+    fragmentShader: declarations.join('\n') + '\nvarying vec2 vUv; void main() { gl_FragColor = ' + samples.join(' + ') + '; }' });
+  const ir = normalize(new THREE.Mesh(new THREE.PlaneGeometry(), mat));
+  assert.deepEqual(ir.diagnostics.filter(d => d.level === 'error'), []);
+  const { shader } = Object.values(ir.materials).find(m => m.shader);
+  assert.equal(new Set(shader.samplers.map(s => s.texture)).size, 1);
+  const blocks = shaderMaterialText('filters', shader).split('samplers {').slice(1);
+  cases.forEach(([, mode, max], i) => {
+    const block = blocks.find(s => s.includes('name: "tex' + i + '"'));
+    assert.equal(block.match(/filter_min: FILTER_MODE_MIN_(\w+)/)[1], mode);
+    assert.equal(block.match(/max_anisotropy: (\S+)/)?.[1], max?.toString());
+  });
+});
+
 test('a texture array becomes its stacked layers, sampled by round(layer) with the derivatives of the original coordinates', () => {
   const r = translate({ vertexShader: 'varying vec2 v; void main() { v = uv; gl_Position = vec4(position, 1.0); }',
     fragmentShader: 'uniform highp sampler2DArray weave; varying vec2 v; void main() { gl_FragColor = texture(weave, vec3(v * 3.0, 2.0)); }', glslVersion: '300 es' });
@@ -238,6 +273,10 @@ test('a texture array becomes its stacked layers, sampled by round(layer) with t
   // in the compiler: the layer count and the stacked texture
   const data = new Uint8Array(2 * 2 * 3 * 4).map((_, i) => i);
   const arr = new THREE.DataArrayTexture(data, 2, 2, 3); arr.needsUpdate = true;
+  arr.generateMipmaps = true;
+  arr.minFilter = THREE.LinearMipmapLinearFilter;
+  arr.magFilter = THREE.LinearFilter;
+  arr.anisotropy = 4;
   const mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { weave: { value: arr } },
     vertexShader: 'out vec2 v; void main() { v = uv; gl_Position = vec4(position, 1.0); }',
     fragmentShader: 'uniform highp sampler2DArray weave; in vec2 v; out vec4 c; void main() { c = texture(weave, vec3(v, 1.0)); }' });
@@ -248,6 +287,7 @@ test('a texture array becomes its stacked layers, sampled by round(layer) with t
   assert.deepEqual(m.shader.uniforms.find((u) => u.name === 'tf_layers_weave').value[0].slice(0, 1), [3]);
   const tex = ir.textures[m.shader.samplers[0].texture];
   assert.deepEqual([tex.width, tex.height], [2, 6]);
+  assert.match(shaderMaterialText('weave', m.shader), /max_anisotropy: 4\b/);
 });
 
 test('an InstancedMesh under a ShaderMaterial keeps its instances for the shader: instanceMatrix, instanceColor, instanced attributes, gl_VertexID', () => {
@@ -317,10 +357,10 @@ test('shadow samplers compare through tf_shadow, parameters included; a second o
 test('declared passes: targets, pass scenes with their own camera and tags, depth materials, quads reading targets', async () => {
   const sun = new THREE.OrthographicCamera(-2, 2, 2, -2, 0.5, 10);
   sun.position.set(0, 5, 0); sun.lookAt(0, 0, 0); sun.updateMatrixWorld();
-  const shadow = new THREE.WebGLRenderTarget(512, 256);
+  const shadow = new THREE.WebGLRenderTarget(512, 256, { samples: 4 });
   shadow.depthTexture = new THREE.DepthTexture(512, 256, THREE.UnsignedShortType);
   shadow.depthTexture.compareFunction = THREE.LessEqualCompare;
-  const hdr = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+  const hdr = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   hdr.userData = { threefold: { size: { share: 0.5, round: 'ceil' } } };
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     uniforms: { sunMap: { value: shadow.depthTexture } }, vertexShader: VS,
@@ -340,6 +380,8 @@ test('declared passes: targets, pass scenes with their own camera and tags, dept
   assert.ok(ir.diagnostics.some((d) => /sampler grain is null/.test(d.message)), 'a null sampler reads as Three.js empty texture');
   // the shadow map keeps depth only (nothing reads its colour); the HDR target is half the window, half float
   assert.deepEqual(ir.targets[0].color, []);
+  assert.deepEqual(ir.targets.map(t => t.samples), [1, 4]);
+  assert.ok(ir.diagnostics.some(d => d.level === 'warning' && /target 0: .*sampled depth texture/.test(d.message)));
   assert.deepEqual(ir.targets[0].size, { fixed: [512, 256] });
   assert.equal(ir.targets[0].depth.type, 16);
   assert.deepEqual(ir.targets[1].size, { share: [0.5, 0.5], round: ['ceil', 'ceil'] });
@@ -362,4 +404,56 @@ test('declared passes: targets, pass scenes with their own camera and tags, dept
   // pass geometry stays out of the scene's bounds (lighting, framing)
   const c = compile(ir);
   assert.ok(c.batches.some((b) => b.pass === 0) && c.batches.some((b) => b.pass === 2));
+});
+
+test('invalid sample counts fail before Defold creates the render target', () => {
+  const target = new THREE.WebGLRenderTarget(32, 32);
+  const passes = [{ scene: 'main', target }, { scene: 'main', target: null }];
+  for (const samples of [-1, 1.5, Infinity, 2 ** 32]) {
+    target.samples = samples;
+    const ir = normalize(new THREE.Group(), { passes });
+    assert.ok(ir.diagnostics.some(d => d.level === 'error' && /samples must/.test(d.message)));
+  }
+  target.samples = 0;
+  assert.equal(normalize(new THREE.Group(), { passes }).targets[0].samples, 1);
+});
+
+test('a 4x world pass resolves HDR color and leaves one sampled depth for the finish pass', () => {
+  const hdr = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  hdr.userData = { threefold: { size: { share: 1 } } };
+  hdr.depthTexture = new THREE.DepthTexture(1, 1);
+  const originalDepth = hdr.depthTexture;
+  const wall = new THREE.ShaderMaterial({ vertexShader: VS,
+    fragmentShader: 'varying vec2 vUv; void main() { gl_FragColor = vec4(vUv, 0., 1.); }' });
+  wall.name = 'wall';
+  const root = new THREE.Mesh(new THREE.PlaneGeometry(), wall);
+  const finish = new THREE.ShaderMaterial({ vertexShader: VS,
+    uniforms: { film: { value: hdr.texture }, depths: { value: hdr.depthTexture } },
+    fragmentShader: 'uniform sampler2D film, depths; varying vec2 vUv; void main(){ gl_FragColor = texture2D(film,vUv) * texture2D(depths,vUv).r; }' });
+  const world = { name: 'world', scene: 'main', target: hdr, clear: { color: [0,0,0,1] }, once: true };
+  const passes = [world, { name: 'finish', material: finish, target: null }];
+  const ir = normalize(root, { passes });
+  assert.deepEqual(ir.diagnostics.filter(d => d.level === 'error' || d.code === 'pass'), []);
+  assert.equal(ir.passes.length, 6);
+  assert.ok(ir.passes.slice(0,5).every(p => p.once));
+  assert.equal(ir.targets.length, 5);
+  assert.ok(ir.targets.every(t => t.samples === 1 && t.color[0].pixel === 'rgba16f' && t.size.share[0] === 1));
+  assert.ok(ir.targets[0].depth.sampled);
+  assert.equal(ir.targets[4].depth, null);
+  for (const axis of [0,1]) {
+    const offsets = ir.passes.slice(0,4).map(p => p.sampleOffset[axis]);
+    assert.deepEqual(offsets.sort((a,b)=>a-b), [-.375,-.125,.125,.375]);
+  }
+  const shaders = Object.values(ir.materials).map(m => m.shader).filter(Boolean);
+  assert.match(shaders.find(s => s.pass === undefined).fragment, /dFdx\(vUv\) \* tf_sample_offset.x/);
+  assert.deepEqual(shaders.find(s => s.pass === 4).samplers.map(s => s.target.target), [0,1,2,3]);
+  const output = shaders.find(s => s.pass === 5);
+  assert.deepEqual(output.samplers.map(s => s.target), [{target:4,attachment:0}, {target:0,attachment:'depth'}]);
+  assert.doesNotMatch(output.fragment, /tf_sample_offset/);
+  assert.equal(hdr.samples, 4);
+  assert.equal(hdr.depthTexture, originalDepth);
+  assert.equal(passes.length, 2);
+  const single = normalize(root, { passes: [{ ...world, clear: { depth: false } }, passes[1]] });
+  assert.equal(single.passes.length, 2);
+  assert.ok(single.diagnostics.some(d => /sampled depth texture/.test(d.message)));
 });

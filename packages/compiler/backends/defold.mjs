@@ -89,10 +89,10 @@ function passesData(ir, batches, warnings) {
     const units = offset ? offset[1] * 2 ** (24 - (t?.depth?.type === 16 ? 16 : 24)) : undefined;
     const cam = typeof p.camera === 'object' ? { view: p.camera.view, projection: p.camera.projection } : p.camera;
     return { name: p.name, kind: p.scene === 'main' ? 'main' : p.quad ? 'quad' : 'scene', camera: cam, target: p.target !== null ? p.target + 1 : undefined,
-      once: p.once || undefined, clear_color: p.clear.color || undefined, clear_depth: p.clear.depth, inputs: inputs(mine),
+      once: p.once || undefined, sample_offset: p.sampleOffset, clear_color: p.clear.color || undefined, clear_depth: p.clear.depth, inputs: inputs(mine),
       polygon_offset: offset ? { factor: offset[0], units } : undefined };
   });
-  const targets = ir.targets.map((t) => ({ name: t.name, fixed: t.size.fixed, share: t.size.share, round: t.size.round, color: t.color, depth: t.depth || undefined }));
+  const targets = ir.targets.map((t) => ({ name: t.name, sample_count: t.samples > 1 ? t.samples : undefined, fixed: t.size.fixed, share: t.size.share, round: t.size.round, color: t.color, depth: t.depth || undefined }));
   return { targets, passes };
 }
 

@@ -379,8 +379,14 @@ export const passes = [
   `once: true` draws on the first frame only (static shadow maps).
 - `MeshDepthMaterial` (depth only, `polygonOffset`, `alphaTest` with a
   `map`) is translated for depth passes.
-- Not translated: multisampling (`samples`, warned), camera-dependent
-  uniform values (they are the values at compile time), `colorWrite`.
+- `WebGLRenderTarget.samples` requests MSAA through Defold's `sample_count`.
+  The adapter chooses a supported value. With a shader-readable `depthTexture`,
+  a cleared main pass writing a single color attachment exclusively at four
+  samples uses four world draws and a color resolve. Later passes read the
+  first sample's depth. Other multisampled depth textures fall back to one
+  sample with a warning.
+- Camera-dependent uniform values keep their compile-time values.
+  `colorWrite` is unsupported.
 - The reference: `scenes/passes.js` (a shadow map, an HDR target, a finish
   pass; `compare --views shot`: 0.0%).
 

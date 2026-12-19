@@ -109,7 +109,7 @@ export async function open(browser, url, { target, width = 1280, height = 720, t
     async screenshot(file) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       const canvas = await page.$('canvas');
-      await (canvas || page).screenshot({ path: file });
+      await (canvas || page).screenshot({ path: file, timeout });
       return file;
     },
     /** Reload the game in the same browser context: saved state (sys.save) survives. */

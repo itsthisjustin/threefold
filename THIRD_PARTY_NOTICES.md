@@ -23,15 +23,15 @@ Daniel Greenheck created the procedural tree and fracture libraries used by Stud
 
 | Project and source | Dependency | Copyright and license |
 |---|---|---|
-| [EZ Tree](https://github.com/dgreenheck/ez-tree) | [@dgreenheck/ez-tree 1.1.0](https://www.npmjs.com/package/@dgreenheck/ez-tree/v/1.1.0) | © 2024 Daniel Greenheck · [MIT](https://github.com/dgreenheck/ez-tree/blob/main/LICENSE) |
-| [Three Piñata](https://github.com/dgreenheck/three-pinata) | [@dgreenheck/three-pinata 2.0.1](https://www.npmjs.com/package/@dgreenheck/three-pinata/v/2.0.1) | © 2023 Daniel Greenheck · [MIT](https://github.com/dgreenheck/three-pinata/blob/main/LICENSE) |
+| [EZ Tree](https://github.com/dgreenheck/ez-tree) | [@dgreenheck/ez-tree 1.1.0](https://www.npmjs.com/package/@dgreenheck/ez-tree/v/1.1.0) | © 2024 Daniel Greenheck · [MIT](https://github.com/dgreenheck/ez-tree/blob/89083a033a354856acae05f8856bf37c6ebcfa9b/LICENSE) |
+| [Three Piñata](https://github.com/dgreenheck/three-pinata) | [@dgreenheck/three-pinata 2.0.1](https://www.npmjs.com/package/@dgreenheck/three-pinata/v/2.0.1) | © 2023 Daniel Greenheck · [MIT](https://github.com/dgreenheck/three-pinata/blob/f3a218ec75aa7b6afa4ab1835dfa92989a489223/lib/LICENSE) |
 
 Local authoring uses the installed npm packages. Public Studio loads the same
 versioned modules from jsDelivr. The SDK provides adapters for offline texture
 loading, seasonal foliage, local fragment pivots and animation. Keep the upstream
 copyright and permission notices with copies of the software.
 
-The [bark sources credited by EZ Tree](https://github.com/dgreenheck/ez-tree/tree/main/src/lib/assets/bark)
+The [bark sources credited by EZ Tree](https://github.com/dgreenheck/ez-tree/blob/89083a033a354856acae05f8856bf37c6ebcfa9b/src/lib/assets/bark/README.md)
 include CC0 textures from TextureCan ([birch](https://www.texturecan.com/details/221/),
 [pine](https://www.texturecan.com/details/588/)) and Poly Haven
 ([oak](https://polyhaven.com/a/bark_brown_02), [willow](https://polyhaven.com/a/bark_willow_02)).

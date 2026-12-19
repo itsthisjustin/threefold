@@ -25,6 +25,7 @@
     "node": ">=23.6"
   },
   "dependencies": {
+    "@dgreenheck/ez-tree": "1.1.0",
     "@dgreenheck/three-pinata": "2.0.1",
     "jpeg-js": "^0.4.4",
     "playwright-core": "^1.50.0",

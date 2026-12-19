@@ -38,6 +38,9 @@ The visual preview runs in Three.js. Stop it with Ctrl-C, then run `npm run play
 | `gen.street` | `threefold/generators/street` | Signs, boarded windows, parked cars, tree colors and lighting | `wave_shooter` |
 | `gen.sprites` | `threefold/generators/sprites` | Ranger, guard, hound and bat poses, colors, scarf and blade length | `sidescroller` |
 | `gen.interior` | `threefold/generators/interior` | Floor plans, stairs, furniture and personal effects | Standalone building |
+| `gen.vehicle` | `threefold/generators/vehicle` | Bodywork, paint, signwriting, cargo, wear and damage | Standalone vehicle |
+| `gen.tree` | `threefold/generators/tree` | EZ Tree species, shape, foliage, season and detail | Standalone tree |
+| `gen.fracture` | `threefold/generators/fracture` | Three Piñata fragments and an animated ceramic panel | Standalone fracture |
 | `gen.dispatch` | `threefold/generators/dispatch` | Radio housing, wear, dial, station list and work order | `bellwether` |
 | `gen.railway` | `threefold/generators/railway` | Branches, stops, train paint, orchard density, season and orders | `railway` |
 
@@ -49,6 +52,22 @@ threefold render gen.street --views street,storefront --set shop=pharmacy --set 
 threefold studio starter.skate --set sky=ember
 threefold tour starter.skate --tour ollie --set seed=17
 ```
+
+## Generate a landscape
+
+Open **Landscapes** with `threefold studio landscape`. Start at the shoreline and switch to **Overlook** or **Aerial** to see the drainage basin. Choose a fjord, canyon or islands. Change the seed for a new layout or adjust mountain height. Water level, tree density, cloud cover and lighting leave the terrain grid intact.
+
+```js
+import landscape, { landscapePlan } from 'threefold/generators/landscape';
+
+const settings = { terrain: 'canyon', seed: 42, water: 1, light: 'day' };
+const { root, views } = landscape(settings);
+const { heights, size, divisions } = landscapePlan(settings);
+```
+
+**Save plan** exports the settings and 241 × 241 elevation samples in metres. Rows run from −Z to +Z and columns from −X to +X. The square spans 160 m around the origin. At column `i` and row `j`, read `heights[j * (divisions + 1) + i]`. Use **Save recipe** for a small file you can load back into Studio.
+
+The generator makes static scenery with a sky dome and a reflection panorama sampled from one point on the lake. GLB viewers supply their own environment lighting. Add collision and gameplay separately if you want a playable level.
 
 ## Furnish a building
 
@@ -87,9 +106,13 @@ export default function study() {
 
 Add the returned group to an existing scene at its room centre. It includes furniture collision, decorative props and desk lights. The caller supplies the shell and gameplay. For a whole building, import the default function from the same module and return its result from your source. Call `buildingPlan(options)` for layout data alone. Each level has a physical elevation `y`. Each room has a building-relative `x,z` centre. Furniture and clear rectangles use room-local `x,z` and axis-aligned `w,d` in metres. Furniture yaw is in degrees. Surface items use furniture-local offsets.
 
+The planner pairs nightstands with the headboard wall and reserves 75 cm along each side of the bed beyond the stands and 84 cm at the foot. Set `bedSize` to `auto`, `double` or `single`. Auto tries a smaller bed in a narrow space. Set `wallInset` on `roomPlan` to change the default 11 cm offset from the wall centreline. Place coffee tables with a sofa or chair, and stools with a desk or dining table. When the companion has no usable spot it appears in `skipped`.
+
+`room.access` lists the rectangles reserved for walking and opening furniture. Each carries an `owner` id and a `face`. Two pieces can share an aisle. Keep these areas clear when adding your own props. The building planner also records `room.windows` by exterior wall. Each `u` gives the centre along the wall, in the local frame of the inward-facing panel. The `span` includes the curtains. The planner looks for a gap clear of tall furniture and lets low seats sit under the sill.
+
 For a part-furnished room, set `pieces` on `roomPlan` to an ordered list. It replaces the default kit and density limit. Repeat a name for multiple copies. Available pieces are `bed`, `nightstand`, `wardrobe`, `chest`, `sofa`, `coffee`, `chair`, `desk`, `stool`, `bookcase`, `sink`, `stove`, `fridge`, `dining` and `fern`.
 
-Use `supportWalls: ['back', 'right']` when a kitchen opens into another room. Beds, wardrobes, desks, bookcases, chests and appliances can only back onto the listed sides. The other pieces can stand freely. A reservation with `maxHeight` allows low furniture beneath a window, for example `{ x: 0, z: -2, w: 2, d: 1, maxHeight: 0.84 }`. The height check uses the piece's planned height, excluding loose belongings. Without a height limit the rectangle stays clear. Reserve through routes and the full swing of doors in the same coordinates. These rules check placement. Verify paths with the game's own controller.
+Use `supportWalls: ['back', 'right']` when a kitchen opens into another room. Beds, nightstands, wardrobes, desks, bookcases, chests and appliances can only back onto the listed sides. The other pieces can stand freely. A reservation with `maxHeight` allows low furniture beneath a window, for example `{ x: 0, z: -2, w: 2, d: 1, maxHeight: 0.84 }`. The height check uses the piece's planned height, excluding loose belongings. Without a height limit the rectangle stays clear. Reserve through routes and the full swing of doors in the same coordinates. These rules check placement. Verify paths with the game's own controller.
 
 ```js
 import * as THREE from 'three';
@@ -110,6 +133,60 @@ camera.position.set(0, 0.84, 0); // On an existing 84 cm high counter in its own
 Use `lights: false` when the game owns the lighting circuits. With `collision: false` a custom controller can use each planned footprint and height (`h`) directly. A material callback receives an sRGB colour and a role from `wood`, `darkWood`, `primary`, `accent`, `trim`, `ink`, `ivory`, `brass`, `leaf`, `clay` or `detail`. Return a shared material or leave it undefined for the default. Printed artwork retains its own texture.
 
 `personalEffect` returns a single decorative object at surface height. Choose `journal`, `books`, `portrait`, `camera`, `film`, `tools`, `clock`, `tea` or `plant`.
+
+## Build a roadside scene
+
+Open [Road vehicles](https://threefold.build/studio#item=gen.vehicle) or [EZ Tree](https://threefold.build/studio#item=gen.tree) in Studio. These tools and the fracture example are standalone. The [full Bellwether campaign](https://threefold.build/bellwether#van) uses them alongside its own level data. The public Bellwether starter is the smaller dispatch scene.
+
+```js
+import * as THREE from 'three';
+import { vehicle } from 'threefold/generators/vehicle';
+import { tree } from 'threefold/generators/tree';
+
+export default function roadside() {
+  const root = new THREE.Group();
+  const materials = new Map();
+  const van = vehicle({ body: 'van', lettering: 'FIELD SURVEY', seed: 6 }, { materials });
+  root.add(van);
+  for (let i = 0; i < 3; i++) {
+    const oak = tree({
+      species: 'oak', height: 6, detail: 'street', season: 'autumn', seed: 41 + i,
+    }, { materials });
+    oak.position.set(-3, 0, 5 * i - 5);
+    root.add(oak);
+  }
+  return root;
+}
+```
+
+`vehiclePlan(options)` returns nominal dimensions in metres, axle positions, registration, damage choices and a body-sized collision box. Mirrors and loads can extend beyond it. `vehicle(options, settings)` places the tyres at ground level and the grille towards +Z. Choose `van`, `estate`, `hatch`, `saloon` or `pickup`. Set `condition` to `parked`, `flat` or `wrecked`. A wreck includes a broken lens. Use `{ detail: 'street' }` in the second argument for simpler trim. Add your own controller for a drivable vehicle.
+
+`treePlan(options)` selects an EZ Tree preset. `tree(options, settings)` returns textured branches and seasonal leaf cutouts. Choose `oak`, `ash`, `aspen`, `pine` or `bush`. Use `form` for growth habit, `height` for metres and `spread` for horizontal scale. For trees, `detail: 'street'` belongs to the first argument and reduces branching and leaf geometry. Winter removes deciduous foliage. Both generators accept a shared `materials` Map and `collision: false` in the second argument. The default tree collider covers the lower trunk.
+
+## Fracture a mesh
+
+[Three Piñata in Studio](https://threefold.build/studio#item=gen.fracture) breaks a glazed panel. Click or tap the panel to move the impact and play the break. Drag to orbit. Change the seed and select **Play impact** to replay it. **Undo** restores the previous impact point. The progress control sets the initial pose. Export the GLB to keep the 1.5-second `impact` clip. The motion is precomputed. In a game you can trigger the clip with [playAnimation](scripting.md) or animate your own pieces.
+
+```js
+import * as THREE from 'three';
+import { fractureMesh } from 'threefold/generators/fracture';
+
+export default function crackedPanel() {
+  const tile = new THREE.Mesh(
+    new THREE.BoxGeometry(1.2, 0.8, 0.06),
+    new THREE.MeshStandardMaterial({ color: 0x315964 }),
+  );
+  tile.position.y = 0.45;
+  return fractureMesh(tile, {
+    mode: 'pane', seed: 12, pieces: 16, impact: [0.2, 0.1, 0], radius: 0.32,
+    inside: new THREE.MeshStandardMaterial({ color: 0xc88859 }),
+  });
+}
+```
+
+Use a closed, static, single-material mesh with thickness and the complete draw range. `pane` projects cuts through the thin axis and `solid` uses three-dimensional Voronoi cells. `impact` and `radius` use the geometry’s local units before scaling. The point must be inside the local bounding box. `pieces` is a target. Inspect the returned group’s children for the actual count. It keeps the original transform and each piece has its own pivot. The helper leaves the original mesh untouched. Replace the original under the same parent to avoid drawing it twice. It creates geometry at build time. Collision, movement and when a break occurs are up to the game.
+
+Daniel Greenheck created [EZ Tree](https://github.com/dgreenheck/ez-tree) and [Three Piñata](https://github.com/dgreenheck/three-pinata), both under the MIT license. Find the original listings on Three.js Roadmap for [EZ Tree](https://threejsroadmap.com/assets/ez-tree) and [Three Piñata](https://threejsroadmap.com/assets/three-pinata).
 
 ## Use the parts in a Three.js source
 

@@ -18,7 +18,9 @@ h2 {font-size:15px;letter-spacing:-.28px;margin:0;font-weight:590}
 .kicker {text-transform:uppercase;letter-spacing:1.1px;font-size:11px}
 #library {margin-top:9px;font-size:15px;width:100%;height:42px}
 #description {padding:10px 0 21px;line-height:1.5;border-bottom:1px solid var(--edge);margin-bottom:16px}
-#description a {color:var(--lime);text-underline-offset:3px}
+#credit {margin-top:9px;font-size:13px;line-height:1.5;color:var(--muted)}
+#credit a {color:var(--ink);text-underline-offset:3px;white-space:nowrap}
+#credit a:hover {color:var(--lime)}
 button,select,input {border:1px solid #383940;background:#202125;color:var(--ink);border-radius:7px;font:inherit;min-width:0}
 button,select {padding:8px 12px;font-size:13px;font-weight:520;cursor:pointer;white-space:nowrap;transition:background .12s}
 button:hover:not(:disabled),select:hover {background:#303137;border-color:#51535b}

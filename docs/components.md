@@ -48,6 +48,8 @@ export default {
 ```
 
 - A custom `main` owns the lifecycle and input. Remove the scene player and bound object scripts before selecting it. An optional HUD also works with the standard host. Create GUI nodes in the HUD callbacks. Atlas images can also be PNG buffers generated at build time.
+- To include additional glyphs in a HUD font, set `extraCharacters` on that font, for example `{ file: 'assets/body.ttf', size: 32, extraCharacters: 'ñé' }`. Supply a font containing the requested glyphs.
+
 - Use the [camera and spotlight API](#controlling-the-camera-and-spotlight) for scripted views and dynamic lighting. A custom entry calls `present(self)` each frame.
 - ThreeFold generates the boot collection, GUI resources, sound components, data modules and bindings. Use `notices` for a directory of credits, `shadowSize` for the shadow map and `limits` for project budgets.
 - Use `--variant debug` for a replay entry and optional `debug.fixtures` mapping module names to test files. Release builds omit those fixtures.

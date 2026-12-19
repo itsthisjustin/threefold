@@ -521,7 +521,7 @@ the weights in the shader moves `changed` from 0.15% to over 0.8%).
 
 Textures authored on Three.js materials are exported (`map`, `normalMap`,
 `roughnessMap`, `metalnessMap`, `aoMap`, `emissiveMap`, `alphaMap`) from PNG
-files, DataTextures (RGBA/RG/Red, 8-bit or float) and CanvasTextures.
+and JPEG files, DataTextures (RGBA/RG/Red, 8-bit or float) and CanvasTextures.
 For a CanvasTexture make the canvas with `canvas(width, height)` from
 `threefold/authoring` (a real canvas in Node too; text with generic fonts
 differs slightly between the two sides, so draw shapes or register a font).

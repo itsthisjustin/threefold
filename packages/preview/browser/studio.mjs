@@ -57,13 +57,14 @@ function recipe(id, params) {
   return { id, params: parseParameters(entries.get(id).schema, params) };
 }
 
-function select(next, { push = true, preserveFields = false } = {}) {
+function select(next, { push = true, preserveFields = false, pickedFrom } = {}) {
   clearTimeout(delay);
   const changed = current?.id !== next.id;
   if (current && JSON.stringify(next) === JSON.stringify(current)) {
     fields();
     if (frame) roomFields();
     if ($('viewport').hasAttribute('data-error')) preview(item().view);
+    else if (pickedFrom && service()?.previewClip) service().replay();
     return;
   }
   if (current && push) { back.push(current); forward.length = 0; }
@@ -71,16 +72,22 @@ function select(next, { push = true, preserveFields = false } = {}) {
   $('library').value = next.id;
   $('undo').disabled = !back.length;
   $('redo').disabled = !forward.length;
-  $('description').textContent = item().id.startsWith('gen.') ? item().title + '  /  ' + item().id :
+  $('description').textContent = item().id.startsWith('gen.') ? (item().standalone ? 'Standalone' : item().title) + '  /  ' + item().id :
     item().id === 'project' ? item().sourceId : 'Playable starter  /  art preview';
-  if (item().credit) {
-    const { name, author, url } = item().credit;
+  const credit = item().credit;
+  $('credit').replaceChildren();
+  $('credit').hidden = !credit || !Object.entries(credit.when || {}).every(([k,v]) => next.params[k] === v);
+  if (!$('credit').hidden) {
+    const { name, author, url } = credit;
     const link = document.createElement('a');
     link.href = url;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    link.textContent = name + ' by ' + author;
-    $('description').append(document.createElement('br'), link, ' · MIT');
+    link.textContent = name + ' by ' + author + ' ↗';
+    const license = link.cloneNode(false);
+    license.href = url + '/blob/main/LICENSE';
+    license.textContent = 'MIT license';
+    $('credit').append(link, '  ·  ', license);
   }
   $('command').textContent = command();
   $('summary').textContent = item().name + (next.params.seed === undefined ? '' : '  /  Seed ' + next.params.seed);
@@ -89,7 +96,7 @@ function select(next, { push = true, preserveFields = false } = {}) {
   history.replaceState(null, '', '#' + new URLSearchParams({ item: next.id, params: JSON.stringify(next.params) }));
   if (changed) orbit = !!item().orbit;
   if (!preserveFields) fields();
-  preview(changed ? item().view : $('view').value);
+  preview(changed ? item().view : $('view').value, pickedFrom);
 }
 
 function fields() {
@@ -186,7 +193,7 @@ function roomFields() {
   }
 }
 
-function preview(view) {
+function preview(view, pickedFrom) {
   const ticket = ++request;
   $('viewport').removeAttribute('data-error');
   $('viewport').setAttribute('aria-busy', 'true');
@@ -226,6 +233,15 @@ function preview(view) {
     $('sheet').hidden = !service().spriteSheet;
     service().orbit(orbit);
     service().wire(wire);
+    $('pick-hint').textContent = service().pickHint || '';
+    $('pick-hint').hidden = !service().pickHint;
+    service().onPick = (edits, pose) => {
+      if (ticket === request) select(recipe(current.id, { ...current.params, ...edits }), { pickedFrom: pose });
+    };
+    if (pickedFrom) {
+      service().setView(pickedFrom);
+      if (service().previewClip) service().replay();
+    }
     const { calls, triangles } = service().stats();
     $('stats').textContent = 'Three.js  /  ' + triangles.toLocaleString() + ' triangles  /  ' + calls + ' draws';
     $('view').replaceChildren(...service().views.map(v => new Option(label(v), v)));

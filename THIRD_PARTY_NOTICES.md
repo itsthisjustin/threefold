@@ -17,6 +17,27 @@ The website bundles Three.js r187 in `site/vendor/three.core.js` and
 `site/vendor/three.module.js`. The [MIT license](site/vendor/three.LICENSE)
 accompanies both files.
 
+## EZ Tree and Three Piñata
+
+Daniel Greenheck created the procedural tree and fracture libraries used by Studio.
+
+| Project and source | Dependency | Copyright and license |
+|---|---|---|
+| [EZ Tree](https://github.com/dgreenheck/ez-tree) | [@dgreenheck/ez-tree 1.1.0](https://www.npmjs.com/package/@dgreenheck/ez-tree/v/1.1.0) | © 2024 Daniel Greenheck · [MIT](https://github.com/dgreenheck/ez-tree/blob/main/LICENSE) |
+| [Three Piñata](https://github.com/dgreenheck/three-pinata) | [@dgreenheck/three-pinata 2.0.1](https://www.npmjs.com/package/@dgreenheck/three-pinata/v/2.0.1) | © 2023 Daniel Greenheck · [MIT](https://github.com/dgreenheck/three-pinata/blob/main/LICENSE) |
+
+Local authoring uses the installed npm packages. Public Studio loads the same
+versioned modules from jsDelivr. The SDK provides adapters for offline texture
+loading, seasonal foliage, local fragment pivots and animation. Keep the upstream
+copyright and permission notices with copies of the software.
+
+The [bark sources credited by EZ Tree](https://github.com/dgreenheck/ez-tree/tree/main/src/lib/assets/bark)
+include CC0 textures from TextureCan ([birch](https://www.texturecan.com/details/221/),
+[pine](https://www.texturecan.com/details/588/)) and Poly Haven
+([oak](https://polyhaven.com/a/bark_brown_02), [willow](https://polyhaven.com/a/bark_willow_02)).
+
+Both projects were found through the [EZ Tree](https://threejsroadmap.com/assets/ez-tree) and [Three Piñata](https://threejsroadmap.com/assets/three-pinata) listings on Three.js Roadmap.
+
 ## Marked
 
 [Marked](https://github.com/markedjs/marked) converts the SDK guides to HTML

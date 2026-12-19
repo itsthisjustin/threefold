@@ -87,7 +87,9 @@ All five games support [controller input](docs/starters.md#playing-with-a-contro
 
 ## Design a variation
 
-Open [ThreeFold Studio](docs/generators.md) to [furnish a building](docs/generators.md#furnish-a-building), shape a deck, light a skyline, build a street, paint a sprite sheet, tune a radio or lay out a railway. Keep variations, export the visible art as a GLB or copy the command to create a playable project with your settings.
+Open [ThreeFold Studio](docs/generators.md) to [furnish a building](docs/generators.md#furnish-a-building), [build a fleet and grow trees](docs/generators.md#build-a-roadside-scene), [fracture a mesh](docs/generators.md#fracture-a-mesh), shape a deck, light a skyline, build a street, paint a sprite sheet, tune a radio or lay out a railway. Keep variations, export the visible art as a GLB or copy the command to create a playable project with your settings.
+
+Daniel Greenheck’s [EZ Tree](https://github.com/dgreenheck/ez-tree) and [Three Piñata](https://github.com/dgreenheck/three-pinata) power tree growth and mesh fracture. Studio uses the upstream packages at authoring time. See the [project credits and licenses](THIRD_PARTY_NOTICES.md#ez-tree-and-three-piñata) and [Bellwether’s before and after views](https://threefold.build/bellwether).
 
 ```bash
 bin/threefold list generators

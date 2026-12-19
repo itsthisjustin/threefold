@@ -298,6 +298,16 @@ function geometryIR(geom, diag) {
     attrs.morph_position = { itemSize: T * 3, array: deltas(mp, g.attributes.position) };
     if (mn?.length === T) attrs.morph_normal = { itemSize: T * 3, array: deltas(mn, g.attributes.normal) };
   }
+  // Catch invalid numbers before color conversion, batching or JSON encoding
+  // can turn them into a plausible zero. Report the original mesh and vertex.
+  for (const [name, { array, itemSize }] of Object.entries(attrs)) {
+    for (let i = 0; i < array.length; i++) {
+      if (!Number.isFinite(array[i])) {
+        diag('error', 'geometry-nonfinite', `${name} at vertex ${Math.floor(i / itemSize)}, component ${i % itemSize} is ${array[i]}`);
+        return null;
+      }
+    }
+  }
   if (attrs.color && attrs.color.itemSize === 3) {
     const c = attrs.color.array, out = new Float32Array((c.length / 3) * 4);
     for (let i = 0; i < c.length / 3; i++) { out[i * 4] = c[i * 3]; out[i * 4 + 1] = c[i * 3 + 1]; out[i * 4 + 2] = c[i * 3 + 2]; out[i * 4 + 3] = 1; }

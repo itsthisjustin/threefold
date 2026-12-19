@@ -495,10 +495,40 @@ function loop(now) {
 }
 if (studio) {
   controls.enabled = q.has('orbit');
+  // A generator can turn a single tap into recipe edits. A drag still
+  // belongs to the orbit controls, including when it ends where it began.
+  if (extra.previewPick) {
+    const canvas = renderer.domElement;
+    canvas.style.cursor = 'crosshair';
+    let tap;
+    canvas.addEventListener('pointerdown', e => {
+      tap = e.isPrimary && e.button === 0 ? e : null;
+    });
+    canvas.addEventListener('pointercancel', () => { tap = null; });
+    canvas.addEventListener('pointermove', e => {
+      if (tap && Math.hypot(tap.clientX - e.clientX, tap.clientY - e.clientY) > 5) tap = null;
+    });
+    canvas.addEventListener('pointerup', e => {
+      if (!tap || e.pointerId !== tap.pointerId) return;
+      tap = null;
+      const box = canvas.getBoundingClientRect();
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera({
+        x: 2 * (e.clientX - box.left) / box.width - 1,
+        y: 1 - 2 * (e.clientY - box.top) / box.height,
+      }, camera);
+      const edits = extra.previewPick(ray.ray);
+      if (edits) window.studio.onPick?.(edits, {
+        eye: camera.position.toArray(), target: controls.target.toArray(), fov: camera.fov,
+      });
+    });
+  }
   window.studio = {
     assignments: extra.assignments,
     plan: extra.plan,
     previewClip: extra.previewClip,
+    pickHint: extra.pickHint,
+    setView,
     replay() { playback.command({ clip: extra.previewClip }); },
     spriteSheet: mod.spriteSheet && (() => mod.spriteSheet(params)),
     views: Object.keys(views0).length ? Object.keys(views0) : Object.keys(views),

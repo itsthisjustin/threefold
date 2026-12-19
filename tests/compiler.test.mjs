@@ -17,6 +17,21 @@ import room from '../scenes/room.js';
 import cabinet from '../assets/furniture/cabinet.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
+
+test('invalid vertex attributes identify the mesh and component before export', () => {
+  for (const attribute of ['position', 'uv', 'normal']) {
+    const wheel = new THREE.Mesh(new THREE.BoxGeometry(), brass);
+    wheel.name = 'Tyre';
+    wheel.geometry.attributes[attribute].setY(3, NaN);
+    const ir = normalize(wheel);
+    const error = ir.diagnostics.find((d) => d.code === 'geometry-nonfinite');
+    assert.equal(error.level, 'error');
+    assert.equal(error.node, 'Tyre');
+    assert.equal(error.message, attribute + ' at vertex 3, component 1 is NaN');
+    assert.equal(Object.keys(ir.geometries).length, 0);
+  }
+});
+
 const uvExtent = (g, axis) => {
   const uv = g.attributes.uv, n = g.attributes.normal;
   let du = 0, dv = 0;
@@ -295,6 +310,31 @@ test('the resource manifest detects missing, truncated, corrupted, resized and s
 // --- textures authored on Three.js materials ---
 import { encodePNG, decodePNG, materialTextures } from '../packages/scene/textures.mjs';
 import { texture } from '../packages/authoring/index.mjs';
+import jpeg from 'jpeg-js';
+
+test('JPEG textures keep file orientation, flipY and data-map colour space', async (t) => {
+  const { readTexture } = await import('../packages/scene/textures.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'threefold-jpeg-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'orientation.JPEG');
+  const data = Buffer.alloc(16 * 16 * 4);
+  for (let i = 0; i < 256; i++) {
+    data[i * 4 + (i < 128 ? 0 : 2)] = 255;
+    data[i * 4 + 3] = 255;
+  }
+  fs.writeFileSync(file, jpeg.encode({ data, width: 16, height: 16 }, 100).data);
+  const tex = texture(file);
+  const pixels = readTexture(tex);
+  assert.deepEqual([pixels.width, pixels.height, pixels.kind, pixels.linear], [16, 16, 'file', false]);
+  assert.ok(pixels.data[0] > 250 && pixels.data[2] < 5 && pixels.data[3] === 255);
+  const normal = texture(file, { colorSpace: 'linear' });
+  normal.flipY = false;
+  const flipped = readTexture(normal);
+  assert.equal(flipped.linear, true);
+  assert.ok(flipped.data[2] > 250 && flipped.data[0] < 5);
+  fs.writeFileSync(file, 'bad JPEG');
+  assert.match(readTexture(tex).error, /orientation\.JPEG/);
+});
 
 test('PNG codec round-trips and texture() reads files in orientation', () => {
   const img = { width: 3, height: 2, data: Uint8Array.from({ length: 24 }, (_, i) => (i * 37) & 255) };

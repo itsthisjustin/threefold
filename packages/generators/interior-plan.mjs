@@ -466,7 +466,10 @@ function windowsFor(room, sides) {
     let gaps = [[-end, end]];
     for (const a of room.furniture) {
       const distance = edge - { back: -a.z, front: a.z, left: -a.x, right: a.x }[side];
-      if (distance - (horizontal ? a.d : a.w) / 2 > 0.32 || a.h < 0.74) continue;
+      // The hem hangs at 0.93 m. Seats fit beneath it. Allow room above
+      // cabinets and desks even if a different seed adds a lamp or a plant.
+      if (distance - (horizontal ? a.d : a.w) / 2 > 0.32 || a.h < 0.74 || a.type === 'sofa' || a.type === 'chair')
+        continue;
       const u = { back: a.x, front: -a.x, left: -a.z, right: a.z }[side];
       const margin = (horizontal ? a.w : a.d) / 2 + 0.12;
       gaps = gaps

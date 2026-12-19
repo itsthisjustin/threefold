@@ -1,11 +1,23 @@
-// EZ Tree by Daniel Greenheck, MIT. See vendor/ez-tree/LICENSE.txt.
+// EZ Tree by Daniel Greenheck (MIT) https://github.com/dgreenheck/ez-tree
 // The upstream growth model runs only while authoring. Both renderers receive
 // ordinary indexed meshes and the same alpha-tested, physically based surfaces.
 import * as THREE from 'three';
 import { meta, rng } from 'threefold/authoring';
 import { parseParameters } from '../authoring/params.mjs';
-import { Tree } from './vendor/ez-tree/tree.mjs';
-import { loadPreset } from './vendor/ez-tree/presets.mjs';
+const ez = typeof document === 'undefined'
+  ? await import('../authoring/ez-tree-node.mjs')
+  : await import('@dgreenheck/ez-tree');
+
+// The browser package embeds its own images. Each tree gets a private sampler
+// transform because growing a different preset can change the shared repeat.
+function image(source, path) {
+  if (ez.fileTexture) return ez.fileTexture(path, source);
+  const map = source.clone();
+  map.name = path.split('/').pop();
+  map.premultiplyAlpha = false;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  return map;
+}
 
 export const id = 'tree';
 export const stage = { sweep: true, fill: 3.2 };
@@ -30,7 +42,7 @@ export function treePlan(options = {}) {
 }
 
 function grow(plan) {
-  const options = loadPreset(plan.preset);
+  const options = structuredClone(ez.TreePreset[plan.preset]);
   const { branch, leaves } = options;
   options.seed = plan.seed;
   // One V repeat per two trunk sections gives fine bark detail at eye level.
@@ -47,8 +59,13 @@ function grow(plan) {
     leaves.size *= 1.48;
   }
   leaves.count = Math.max(1, Math.round(leaves.count * plan.density));
-  const t = new Tree();
+  const t = new ez.Tree();
   t.loadFromJson(options);
+  for (const [mesh, data] of [[t.branchesMesh, t.branches], [t.leavesMesh, t.leaves]]) {
+    // The npm build uses 16-bit indices. Let Three.js choose the index
+    // width for any crown that grows past that limit.
+    if (mesh.geometry.attributes.position.count > 65535) mesh.geometry.setIndex(data.indices);
+  }
   return t;
 }
 
@@ -95,22 +112,26 @@ function assemble(plan, { materials = new Map(), collision = true } = {}) {
     const leaf = mesh === leavesMesh,
       m = mesh.material,
       g = mesh.geometry;
+    const kind = (leaf ? t.options.leaves : t.options.bark).type;
     const key = [
       'ez-tree',
-      m.map.name,
+      leaf ? 'leaves' : 'bark',
+      kind,
       m.map.repeat.x,
       m.map.repeat.y,
       leaf ? m.alphaTest : m.color.getHex(),
     ].join('/');
     if (!materials.has(key)) {
+      const bark = (source, channel) => image(source, `bark/${kind}_${channel}_1k.jpg`);
       const material = new THREE.MeshStandardMaterial({
-        name: 'EZ Tree ' + m.map.name.split('_')[0] + (leaf ? ' leaves' : ' bark'),
+        name: 'EZ Tree ' + kind + (leaf ? ' leaves' : ' bark'),
         vertexColors: true,
         color: leaf ? 0xffffff : m.color,
-        map: m.map,
+        map: leaf ? image(m.map, `leaves/${kind}_color.png`) : bark(m.map, 'color'),
         ...(leaf
           ? { side: THREE.DoubleSide, alphaTest: Math.min(0.45, m.alphaTest), roughness: 0.85 }
-          : { aoMap: m.aoMap, normalMap: m.normalMap, roughnessMap: m.roughnessMap, roughness: 1 }),
+          : { aoMap: bark(m.aoMap, 'ao'), normalMap: bark(m.normalMap, 'normal'),
+              roughnessMap: bark(m.roughnessMap, 'roughness'), roughness: 1 }),
       });
       meta(material, leaf ? { uv: 'keep', thinTransmission: 0.42, rainExposure: 0.65 } : { uv: 'keep' });
       materials.set(key, material);

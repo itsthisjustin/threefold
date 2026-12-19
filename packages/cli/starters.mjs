@@ -55,6 +55,6 @@ export async function studioEntries() {
     const file = builtInSource(entry.id);
     const mod = await import(pathToFileURL(file).href);
     return { ...entry, file, schema: mod.params || {}, sourceId: entry.id,
-      title: quickstarts[entry.starter].title };
+      title: (quickstarts[entry.starter]?.title ?? 'Standalone') };
   }));
 }

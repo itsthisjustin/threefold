@@ -1281,7 +1281,7 @@ commands.list = async ({ pos }) => {
   if (pos[0] === 'generators') {
     const entries = Object.entries(generators).map(([key, value]) => ({ id: 'gen.' + key, ...value }));
     return emit({ ok: true, generators: entries }, () => {
-      for (const entry of entries) console.log(entry.id.padEnd(22) + entry.name + ' (' + quickstarts[entry.starter].title + ')');
+      for (const entry of entries) console.log(entry.id.padEnd(22) + entry.name + ' (' + (quickstarts[entry.starter]?.title ?? 'Standalone') + ')');
     });
   }
   if (pos[0] === 'quickstarts') {

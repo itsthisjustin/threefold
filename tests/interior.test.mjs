@@ -291,3 +291,68 @@ test('interior finishes share registered metre-scale albedo, normal and roughnes
   }
   assert.throws(() => finish('unknown'), RangeError);
 });
+
+test('stools and coffee tables stay with the piece they serve, including in a tight room', () => {
+  for (const [anchor, companion, gap] of [
+    ['sofa', 'coffee', 0.62],
+    ['chair', 'coffee', 0.62],
+    ['dining', 'stool', 0.12],
+    ['desk', 'stool', 0.12],
+  ]) {
+    for (const door of ['left', 'right', 'front', 'back']) {
+      for (const width of [3.2, 5.5]) {
+        const room = roomPlan({ pieces: [companion, anchor], width, depth: width, door, seed: 71 });
+        const owner = room.furniture.find((x) => x.type === anchor);
+        const item = room.furniture.find((x) => x.type === companion);
+        if (!item) {
+          assert.equal(width, 3.2);
+          assert.ok(room.skipped.includes(companion));
+          continue;
+        }
+        assert.ok(owner);
+        assert.equal(item.yaw, owner.yaw);
+        const dx = Math.abs(item.x - owner.x) - (item.w + owner.w) / 2;
+        const dz = Math.abs(item.z - owner.z) - (item.d + owner.d) / 2;
+        assert.ok(Math.min(dx, dz) < 0);
+        assert.ok(Math.max(dx, dz) > 0.1 && Math.max(dx, dz) <= gap + 1e-5);
+      }
+    }
+  }
+});
+
+test('exterior windows clear cupboards, room entrances and the stair hall, and fit above low seats', () => {
+  let count = 0,
+    overSofa = 0;
+  for (const layout of ['apartment', 'railroad', 'residence', 'hallway']) {
+    for (const floors of [1, 2]) {
+      const p = buildingPlan({ layout, floors });
+      for (const level of p.levels)
+        for (const room of level.rooms) {
+          for (const [side, { u, span, picture }] of Object.entries(room.windows)) {
+            const horizontal = ['back', 'front'].includes(side);
+            assert.ok(side !== room.door);
+            if (side === 'back') assert.ok(floors === 1 && room.row === 0 && layout !== 'hallway');
+            if (side === 'front') assert.ok(room.row === p.rows - 1);
+            if (side === 'right') assert.ok(room.col === 1 || p.rows === 1);
+            if (side === 'left') assert.equal(room.col, 0);
+            const edge = (horizontal ? room.depth : room.width) / 2;
+            const extent = (horizontal ? room.width : room.depth) / 2;
+            assert.ok(Math.abs(u) + span / 2 <= extent - 0.199);
+            if (picture !== undefined) assert.ok(Math.abs(picture - u) > span / 2 + 0.4);
+            for (const a of room.furniture) {
+              const position = { front: a.z, back: -a.z, right: a.x, left: -a.x }[side];
+              const centre = { front: -a.x, back: a.x, left: -a.z, right: a.z }[side];
+              const setback = edge - position - (horizontal ? a.d : a.w) / 2;
+              if (setback > 0.32) continue;
+              if (Math.abs(centre - u) < (span + (horizontal ? a.w : a.d)) / 2) {
+                assert.ok(a.h < 0.93, a.type + ' blocks ' + room.slot + ' ' + side + ' window');
+                if (a.type === 'sofa') overSofa++;
+              }
+            }
+            count++;
+          }
+        }
+    }
+  }
+  assert.ok(count > 20 && overSofa > 0);
+});

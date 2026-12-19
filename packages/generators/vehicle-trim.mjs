@@ -30,8 +30,9 @@ function wheels(b, p, m, full, { W }) {
             name,
             mat,
             steps,
-            profile,
-            (t, [u, k]) => {
+            profile.map((_, i) => i),
+            (t, row) => {
+              const [u, k] = profile[row];
               const angle = t * Math.PI * 2,
                 sin = Math.sin(angle),
                 cos = Math.cos(angle);
@@ -40,6 +41,7 @@ function wheels(b, p, m, full, { W }) {
               return [s * (x + u + bulge), Math.max(0, y), z + r * k * sin];
             },
             s < 0,
+            (t, row) => [t, row / (profile.length - 1)],
           );
         };
         ring('Tyre', m.rubber, tyre);
@@ -229,8 +231,6 @@ function crackedLens(b, p, m, x, y, z, width, full) {
   // lens scatters onto the road beyond the bumper, with cut faces exposed.
   const byDistance = [...damage.children].sort((a, b) => a.position.lengthSq() - b.position.lengthSq());
   for (const [i, part] of byDistance.entries()) {
-    part.geometry.clearGroups();
-    part.material = m.lamp;
     part.scale.setScalar(0.92);
     if (i < Math.ceil(byDistance.length * 0.44)) {
       part.name = 'Fallen lens fragment';

@@ -184,7 +184,8 @@ function glaze(palette) {
 
 export default function sample(options = {}) {
   const p = parseParameters(params, options);
-  const panel = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.5, 0.115), glaze(p.finish));
+  const width = 2.4, height = 1.5, thickness = 0.115;
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(width, height, thickness), glaze(p.finish));
   panel.name = 'Relief';
   const inside = new THREE.MeshStandardMaterial({ name: 'Biscuit clay', color: 0xb27046, roughness: 0.94 });
   const impact = [1.12 * p.impactX, 0.69 * p.impactY, 0];
@@ -245,10 +246,31 @@ export default function sample(options = {}) {
     );
   }
   root.animations = [new THREE.AnimationClip('impact', duration, tracks)];
+  // Pick the intact slab, so the hole left after one hit is still a target.
+  const slab = new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(0, y, 0),
+    new THREE.Vector3(width, height, thickness));
   return {
     root,
     plan: { ...p, impact, fragments: root.children.length },
     previewClip: 'impact',
+    pickHint: 'Tap the panel to set the impact point',
+    previewPick(ray) {
+      const hit = ray.intersectBox(slab, new THREE.Vector3());
+      if (!hit) return;
+      const unit = value => Number(THREE.MathUtils.clamp(value, -1, 1).toFixed(3));
+      return { impactX: unit(hit.x / 1.12), impactY: unit((hit.y - y) / 0.69) };
+    },
+    tours: {
+      impact: [
+        { view: 'burst' },
+        { animation: { clip: 'impact', time: 0 } },
+        { screenshot: 'intact' },
+        { animation: { clip: 'impact', time: 0.6 } },
+        { screenshot: 'burst' },
+        { animation: { clip: 'impact', time: 1.5 } },
+        { screenshot: 'scattered' },
+      ],
+    },
     views: {
       burst: { eye: [1.95, 1.88, 4.12], target: [0, y, 0.09], fov: 29 },
       face: { eye: [0, y, 4.25], target: [0, y, 0], fov: 31 },

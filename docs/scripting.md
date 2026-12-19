@@ -89,6 +89,7 @@ Vector math uses Defold's `vmath` methods (`a.add(b)`, `a.sub(b)`, `v.mul(2)`, `
 - `switch`, `button`, `inspectable` — Toggle, momentary trigger, and inspection text.
 
 ### Reusable TypeScript modules (`import ... from 'threefold/stdlib/<name>'`)
+- `dynamic` — [Runtime mesh buffers and RGBA textures](components.md#editing-mesh-and-texture-resources-at-runtime).
 - `inventory` — `inventory.add`, `inventory.remove`, `inventory.count`.
 - `lock` — Lock/key checks with `locked` events.
 - `moving` — Smooth motion, reversal, and capsule clearance sweep.

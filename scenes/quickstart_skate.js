@@ -251,7 +251,9 @@ export default function afterHours() {
     },
     { transparent: true },
   );
-  b.panel(shade, [0, 0.001, 0], 1.04, 0.39, { rotation: [-90, 0, 0], shadow: false });
+  b.moving('contact', [0, 0.001, 0], () => {
+    b.panel(shade, [0, 0, 0], 1.04, 0.39, { rotation: [-90, 0, 0], shadow: false });
+  });
   const sun = new THREE.DirectionalLight(0xffbd87, 2.8);
   sun.position.set(-4, 4, -4);
   b.add(sun);

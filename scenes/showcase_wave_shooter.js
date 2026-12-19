@@ -285,57 +285,69 @@ export default function lastStop({ playable = false } = {}) {
     const shirt = mat(player ? '#cb5b22' : r.pick(['#5e2631', '#394953', '#776f54', '#394434', '#8f9584']));
     const pants = mat(r.pick(['#273343', '#3c3837', '#383e47']));
     const stride = r.range(0.13, 0.39);
+    const id = player ? 'survivor' : 'zombie' + enemies;
+    // Draw the original artwork around joint pivots without changing its rest pose.
+    function joint(name, y, draw) {
+      if (!playable) return draw();
+      b.moving(id + name, [0, y, 0], () => b.at([0, -y, 0], 0, draw));
+    }
     const actor = b.at([x, Math.abs(z) > 4.15 ? 0.18 : 0, z], yaw, () => {
       b.panel(shadow, [0, 0.031, 0], 1.47, 1.28, { rotation: [-90, 0, 0], shadow: false });
-      const limb = (m, a, c, radius) => b.rod(m, a, c, radius, { segments: 7 });
-      for (const s of [-1, 1]) {
-        const t = s * stride;
-        b.oval(pants, [s * 0.15, 0.48, t * 0.52 + 0.11], 0.226, 0.236, 0.226);
-        limb(pants, [s * 0.13, 0.89, 0], [s * 0.15, 0.48, t * 0.52 + 0.11], 0.122);
-        limb(pants, [s * 0.15, 0.48, t * 0.52 + 0.11], [s * 0.18, 0.13, t], 0.102);
-        box(black, s * 0.18, 0.09, t + 0.06, 0.21, 0.17, 0.36);
-        const hand = player
-          ? [s * 0.06, 1.34, 0.59 + s * 0.16]
-          : [s * forest.range(0.15, 0.38), forest.range(0.68, 1.58), forest.range(0.57, 0.91)];
-        const elbow = [s * 0.31, player ? 1.06 : (hand[1] + 1.27) / 2 - 0.12, 0.38];
-        limb(shirt, [s * 0.22, 1.36, 0.14], elbow, 0.102);
-        limb(player ? shirt : skin, elbow, hand, 0.076);
-        b.oval(shirt, [s * 0.21, 1.345, 0.14], 0.225, 0.23, 0.224);
-        b.oval(skin, hand, 0.17, 0.17, 0.19);
-      }
-      b.oval(shirt, [0, 1.18, 0.096], 0.55, 0.69, 0.37, { rotation: [15, 0, 0] });
-      b.oval(pants, [0, 0.86, 0], 0.47, 0.29, 0.324);
-      b.rod(skin, [0, 1.33, 0.12], [0, 1.59, 0.22], 0.1);
-      box(black, 0, 0.9, 0.02, 0.49, 0.09, 0.37);
-      b.oval(skin, [0, 1.62, 0.23], 0.329, 0.416, 0.36);
-      for (const u of [-0.068, 0.068])
-        box(player ? black : mat(0xffb344, 1.8), u, 1.65, 0.394, 0.05, 0.031, 0.02);
-      const hair = player ? red : r.pick([wood, black, iron]);
-      b.oval(hair, [0, 1.775, 0.205], 0.39, 0.21, 0.41, { segments: 8, rings: 6 });
-      box(hair, 0, 1.68, 0.08, 0.33, 0.19, 0.13);
-      if (!player && r.chance(0.4)) box(hair, 0, 1.56, 0.09, 0.365, 0.38, 0.16);
-      if (player) {
-        box(red, 0, 1.76, 0.4, 0.35, 0.05, 0.26);
-        b.box(mat('#4d5a31'), [0, 1.25, -0.2], 0.5, 0.59, 0.28, { bevel: 0.055 });
-        for (const u of [-0.164, 0.164]) box(black, u, 1.25, -0.344, 0.045, 0.48, 0.024);
-        box(wood, 0, 1.36, 0.68, 0.12, 0.125, 0.84);
-        box(black, 0, 1.445, 0.94, 0.08, 0.09, 0.93);
-        const flash = () => {
-          for (let i = 0; i < 12; i++)
-            limb(
-              lamp,
-              [0, 1.44, 1.41],
-              [r.range(-0.19, 0.19), r.range(1.24, 1.63), r.range(1.58, 2.02)],
-              0.035,
-            );
-          b.light([0, 1.47, 1.7], 0xff9b31, 18, 3.4, { id: 'muzzle', dynamic: true });
-        };
-        if (playable) b.moving('flash', [0, 0, 0], flash);
-        else flash();
-      } else {
-        box(red, 0.08, 1.32, 0.295, 0.144, 0.19, 0.03);
-        box(red, -0.1, 1.55, 0.401, 0.08, 0.1, 0.01);
-      }
+      joint('Body', 0, () => {
+        const limb = (m, a, c, radius) => b.rod(m, a, c, radius, { segments: 7 });
+        for (const s of [-1, 1]) {
+          const t = s * (playable ? 0.08 : stride);
+          joint(s < 0 ? 'Left' : 'Right', 0.89, () => {
+            b.oval(pants, [s * 0.15, 0.48, t * 0.52 + 0.11], 0.226, 0.236, 0.226);
+            limb(pants, [s * 0.13, 0.89, 0], [s * 0.15, 0.48, t * 0.52 + 0.11], 0.122);
+            limb(pants, [s * 0.15, 0.48, t * 0.52 + 0.11], [s * 0.18, 0.13, t], 0.102);
+            box(black, s * 0.18, 0.09, t + 0.06, 0.21, 0.17, 0.36);
+          });
+          const hand = player
+            ? [s * 0.06, 1.34, 0.59 + s * 0.16]
+            : [s * forest.range(0.15, 0.38), forest.range(0.68, 1.58), forest.range(0.57, 0.91)];
+          const elbow = [s * 0.31, player ? 1.06 : (hand[1] + 1.27) / 2 - 0.12, 0.38];
+          joint(s < 0 ? 'ArmL' : 'ArmR', 1.36, () => {
+            limb(shirt, [s * 0.22, 1.36, 0.14], elbow, 0.102);
+            limb(player ? shirt : skin, elbow, hand, 0.076);
+            b.oval(shirt, [s * 0.21, 1.345, 0.14], 0.225, 0.23, 0.224);
+            b.oval(skin, hand, 0.17, 0.17, 0.19);
+          });
+        }
+        b.oval(shirt, [0, 1.18, 0.096], 0.55, 0.69, 0.37, { rotation: [15, 0, 0] });
+        b.oval(pants, [0, 0.86, 0], 0.47, 0.29, 0.324);
+        b.rod(skin, [0, 1.33, 0.12], [0, 1.59, 0.22], 0.1);
+        box(black, 0, 0.9, 0.02, 0.49, 0.09, 0.37);
+        b.oval(skin, [0, 1.62, 0.23], 0.329, 0.416, 0.36);
+        for (const u of [-0.068, 0.068])
+          box(player ? black : mat(0xffb344, 1.8), u, 1.65, 0.394, 0.05, 0.031, 0.02);
+        const hair = player ? red : r.pick([wood, black, iron]);
+        b.oval(hair, [0, 1.775, 0.205], 0.39, 0.21, 0.41, { segments: 8, rings: 6 });
+        box(hair, 0, 1.68, 0.08, 0.33, 0.19, 0.13);
+        if (!player && r.chance(0.4)) box(hair, 0, 1.56, 0.09, 0.365, 0.38, 0.16);
+        if (player) {
+          box(red, 0, 1.76, 0.4, 0.35, 0.05, 0.26);
+          b.box(mat('#4d5a31'), [0, 1.25, -0.2], 0.5, 0.59, 0.28, { bevel: 0.055 });
+          for (const u of [-0.164, 0.164]) box(black, u, 1.25, -0.344, 0.045, 0.48, 0.024);
+          box(wood, 0, 1.36, 0.68, 0.12, 0.125, 0.84);
+          box(black, 0, 1.445, 0.94, 0.08, 0.09, 0.93);
+          const flash = () => {
+            for (let i = 0; i < 12; i++)
+              limb(
+                lamp,
+                [0, 1.44, 1.41],
+                [r.range(-0.19, 0.19), r.range(1.24, 1.63), r.range(1.58, 2.02)],
+                0.035,
+              );
+            b.light([0, 1.47, 1.7], 0xff9b31, 18, 3.4, { id: 'muzzle', dynamic: true });
+          };
+          if (playable) b.moving('flash', [0, 0, 0], flash);
+          else flash();
+        } else {
+          box(red, 0.08, 1.32, 0.295, 0.144, 0.19, 0.03);
+          box(red, -0.1, 1.55, 0.401, 0.08, 0.1, 0.01);
+        }
+      });
     });
     if (playable)
       actor.userData.threefold = player
@@ -345,7 +357,7 @@ export default function lastStop({ playable = false } = {}) {
   }
   const survivor = figure(-1.45, 1.08, 121, true);
   for (const [x, z] of [
-    [1.5, -0.72],
+    playable ? [0.43, 0.45] : [1.5, -0.72],
     [2.7, 0.37],
     [3.75, -1.13],
     [5.24, -0.15],

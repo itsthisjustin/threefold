@@ -95,7 +95,32 @@ export function pick(eye: vmath.vector3, target: vmath.vector3, aspect: number,
 ### Integration checks
 
 - After building the sibling Bellwether checkout, run `luajit tools/benchmark-bellwether.lua` from the SDK. Set `BELLWETHER` to override its location. It checks all parking stops and compares hit identities, distances and movement collisions at three opening fractions. It reports median CPU time per ray against the previous search, then counts box tests in a separate pass. Use the same machine and interpreter for comparisons. The check fails on changed results or a loss of the reduction in box tests. This measures spatial queries only. Run `tools/test-bellwether.sh` for the native campaign.
-- Run `node tools/test-cozy-picking.mjs` with the built sibling Cozy Railways checkout and LuaJIT. Override the checkout with `COZY_RAILWAYS` and the interpreter with `LUA`. The fixture compiles the game's TypeScript modules as lifecycle components and also bundles the loader and picker through the scene script compiler. It runs ten upstream tests for loaders, tunnels, fittings and shafts, and checks the grid across the cab and overhead lens range. It checks full cells during excavation and refill, including occlusion from the adjacent bank. Rounded terrain edges, railway placement and rendering remain outside this test.
+- Run `node tools/test-cozy-picking.mjs` with the built sibling Cozy Railways checkout and LuaJIT. Override the checkout with `COZY_RAILWAYS` and the interpreter with `LUA`. The fixture compiles the game's TypeScript modules as lifecycle components and also bundles the loader and picker through the scene script compiler. It runs thirteen upstream tests covering loaders, tunnels, fittings, shafts, terrain updates and district buffers, and checks the grid across the cab and overhead lens range. It checks full cells during excavation and refill, including occlusion from the adjacent bank. Rounded terrain edges, railway placement and rendering remain outside this test.
+
+## Editing mesh and texture resources at runtime
+
+Import `threefold/stdlib/dynamic` from gameplay TypeScript. The module uses Defold's native buffers. For example, this replaces a triangle in a matching, precompiled mesh buffer.
+
+```ts
+import { coloredVertices, replaceMesh } from 'threefold/stdlib/dynamic'
+
+const face = coloredVertices(3)
+const xyz = [0,0,0, 0,0,1, 1,0,0]
+for (let i = 0; i < 3; i++) {
+  for (let c = 0; c < 3; c++) {
+    face.position[3*i+c] = xyz[3*i+c]
+    face.normal[3*i+c] = c === 1 ? 1 : 0
+    face.color[4*i+c] = 0.6
+  }
+  face.color[4*i+3] = 1
+}
+replaceMesh('/main/ground.bufferc', face, [0,0,0, 1,0,1])
+```
+
+- The streams are fixed-size floats. Use zero-based component indices in TypeScript. Avoid array methods on native streams. For a different layout use `buffer.create` and `buffer.get_stream` directly.
+- `copyVertices(dst, offset, src, start, count)` copies whole vertices between matching layouts and returns the next destination offset. Cozy Railways caches rows and rebuilds only dirty rows before uploading the complete mesh. Batch edits before uploading. Game code keeps collision and picking in sync.
+- Bounds are local minima followed by maxima and should include shader displacement. Replacing a shared resource affects all its users. For a private copy, use `const id = createMesh('/private.bufferc', face, bounds)` and `go.set(url, 'vertices', id)`. If you pass `true` as the fourth argument, discard the CPU block and streams after creation.
+- `const mask = rgba8(width, height)` allocates four bytes per pixel. Write `mask.pixels[4*(y*width+x)+channel]`, then call `const id = mask.create('/mask.texturec')`. Use `mask.upload(id)` to replace the full image after subsequent edits. Release private resources with `resource.release(id)` when no longer in use.
 
 ## What can be converted?
 

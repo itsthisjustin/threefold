@@ -110,7 +110,8 @@ try {
       -- Verify the bundle compiler's loader against the same upstream tests.
       game.loader=compiled.loader
       for _,name in ipairs({'loader-crossing','loader-delivery','loader-edge','loader-fill',
-                            'bore','bore-crossing','fittings','shaft-ladder','shaft-roof','shaft-stairs'}) do
+                            'bore','bore-crossing','fittings','shaft-ladder','shaft-roof','shaft-stairs',
+                            'earth-patch','terrain-buffers','district-buffers'}) do
         for id in pairs(package.loaded) do
           if id:match('^src%.') then package.loaded[id]=nil end
         end

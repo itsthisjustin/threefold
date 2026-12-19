@@ -41,8 +41,10 @@ export function buildComponents({ source, project, entries, external = [], decla
   const exists = host.fileExists;
   host.fileExists = file => modules.has(file) || exists(file);
   const flat = path.join(ROOT, '.cache/defold-flat.d.ts');
-  const constants = read(path.join(ROOT, 'packages/scripts/types/presentation.d.ts')) +
-    "\ndeclare module 'threefold/runtime' { export function present(self: object): void }\n" + flatConstants();
+  // Type references must precede declarations for the native buffer
+  // overloads to take precedence over the generated Defold signatures.
+  const constants = flatConstants() + read(path.join(ROOT, 'packages/scripts/types/presentation.d.ts')) +
+    "\ndeclare module 'threefold/runtime' { export function present(self: object): void }\n";
   host.readFile = file => file === flat ? constants :
     read(modules.get(file) ?? file);
   const program = ts.createProgram([...files.map(f => path.join(rootDir, f)), flat], options, host);

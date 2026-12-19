@@ -12,7 +12,9 @@ export const tours = {
     { input: { hold: 'e', seconds: 0.15 } },
     { assert: { objects: { ranger: { defeated: 1 } } } },
     { screenshot: 'strike' },
+    { wait: 0.52 },
+    { assert: { objects: { ranger: { defeated: 1, cleared: 1 } } } },
     { input: { hold: 'f', seconds: 0.16 } },
-    { assert: { objects: { ranger: { defeated: 0, x: 260 } } } },
+    { assert: { objects: { ranger: { defeated: 0, cleared: 0, x: 260 } } } },
   ],
 };

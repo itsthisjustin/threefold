@@ -29,6 +29,7 @@
     "./stdlib/clearance": "./stdlib/clearance.ts",
     "./stdlib/grid-ray": "./stdlib/grid-ray.ts",
     "./stdlib/stick": "./stdlib/stick.ts",
+    "./stdlib/dynamic": "./stdlib/dynamic.ts",
     "./stdlib/grid": "./stdlib/grid.ts",
     "./stdlib/picking": "./stdlib/picking.ts",
     "./stdlib/bodycam": "./stdlib/bodycam.ts",

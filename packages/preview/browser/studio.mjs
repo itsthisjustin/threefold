@@ -84,10 +84,13 @@ function select(next, { push = true, preserveFields = false, pickedFrom } = {}) 
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.textContent = name + ' by ' + author + ' ↗';
-    const license = link.cloneNode(false);
-    license.href = url + '/blob/main/LICENSE';
-    license.textContent = 'MIT license';
-    $('credit').append(link, '  ·  ', license);
+    $('credit').append(link);
+    if (credit.licenseUrl) {
+      const license = link.cloneNode(false);
+      license.href = credit.licenseUrl;
+      license.textContent = 'MIT license';
+      $('credit').append('  ·  ', license);
+    }
   }
   $('command').textContent = command();
   $('summary').textContent = item().name + (next.params.seed === undefined ? '' : '  /  Seed ' + next.params.seed);

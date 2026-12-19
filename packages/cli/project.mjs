@@ -111,7 +111,8 @@ async function sceneResources(project, config, api, warnings) {
   const errors = compiled.diagnostics.filter((d) => d.level === 'error');
   if (errors.length)
     throw Error(errors.map((d) => [d.file, d.line, d.node, d.message].filter(Boolean).join(': ')).join('\n'));
-  warnings.push(...compiled.diagnostics.filter((d) => d.level === 'warning').map((d) => d.message));
+  warnings.push(...compiled.diagnostics.filter((d) => d.level === 'warning')
+    .map((d) => d.node ? d.node + ': ' + d.message : d.message));
   const result = writeDefold(compiled, {
     project,
     lighting: compiled.lighting,
@@ -124,6 +125,7 @@ async function sceneResources(project, config, api, warnings) {
   if (!config.main) fs.renameSync(scripts, path.join(project, 'main/generated/scripts.lua'));
   if (spec.player) api.addPlayer(project, spec.player);
   return {
+    display: spec.display,
     stats: compiled.stats,
     ao: compiled.ao,
     passes: { skinned: compiled.batches.some((b) => b.skin), morph: compiled.batches.some((b) => b.morph) },
@@ -153,6 +155,7 @@ export async function buildProject(root, flags, api) {
     'bundleId',
     'notices',
     'samples',
+    'display',
     'shadowSize',
     'flashlight',
   ]);
@@ -230,7 +233,7 @@ export async function buildProject(root, flags, api) {
       if (!/^\w+$/.test(name)) throw Error('Invalid fixture name ' + name);
       fs.copyFileSync(source, path.join(project, name + '.lua'), fs.constants.COPYFILE_EXCL);
     }
-    writeProjectAssets(project, config);
+    writeProjectAssets(project, { ...config, display: config.display ?? scene.display });
     if (config.effects) installPerspective({ project, passes: scene.passes, effects: config.effects });
     const log = path.join(build, 'bob.log');
     const args = [

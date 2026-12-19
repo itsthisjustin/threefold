@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ROOT } from '../packages/scripts/build.mjs';
-import { writeProjectAssets } from '../packages/compiler/project-assets.mjs';
+import { displayOverrides, writeProjectAssets } from '../packages/compiler/project-assets.mjs';
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'threefold-project-'));
@@ -25,6 +25,7 @@ test('HUD, fonts, images, sound, bindings and project settings share a generated
   write('threefold.texture_profiles', 'path_settings { path: "**" profile: "ThreeFold" }\n');
   writeProjectAssets(root, {
     title: 'Station',
+    display: { html5ScaleMode:'stretch', highDpi:true, maxPixelRatio:2 },
     main: 'main.ts',
     bundleId: 'games.station',
     limits: { meshes: 1024 },
@@ -40,6 +41,9 @@ test('HUD, fonts, images, sound, bindings and project settings share a generated
   });
   assert.equal(read('game.project').match(/\[mesh\]/g).length, 1);
   assert.match(read('game.project'), /max_count = 1024/);
+  assert.match(read('game.project'), /high_dpi = 1/);
+  assert.match(read('game.project'), /scale_mode = stretch/);
+  assert.match(read('game.project'), /max_pixel_ratio = 2/);
   assert.match(read('game.project'), /main_collection = \/boot.collectionc/);
   assert.match(read('boot.collection'), /hud.go[\s\S]*preview.collection[\s\S]*screen.go/);
   assert.match(read('hud.go'), /gui[\s\S]*rain.sound/);
@@ -115,3 +119,12 @@ test "$BUILD_TEST" != fail
     assert.match(read('game/start.ts'), /release/);
   },
 );
+
+test('preview display settings accept only supported scale and DPI controls', () => {
+  assert.equal(displayOverrides(), '');
+  assert.equal(displayOverrides({html5ScaleMode:'stretch', highDpi:true, maxPixelRatio:2}),
+    '[display]\nhigh_dpi = 1\n\n[html5]\nscale_mode = stretch\nmax_pixel_ratio = 2\n');
+  for (const options of [{highDpi:1},{scaleMode:'fit'},{html5ScaleMode:'fit\nfoo = 2'},
+                         {maxPixelRatio:Infinity},{maxPixelRatio:0},[],null])
+    assert.throws(() => displayOverrides(options), /display/);
+});

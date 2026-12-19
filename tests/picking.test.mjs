@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { walkGrid } from 'threefold/stdlib/grid';
-import { pickingFrame, screenRay, projectPoint } from 'threefold/stdlib/picking';
+import { pickingFrame, screenRay, screenPoint, projectPoint } from 'threefold/stdlib/picking';
 
 test('grid visits only positive-length cell intervals and stops at a hit', () => {
   const cells = [];
@@ -43,7 +43,7 @@ test('grid segments match independent plane crossings in all octants', () => {
 });
 
 test('camera rays match Three.js through walking, overhead, vertical and orthographic poses', () => {
-  const aspect = 16/9;
+  for (const aspect of [16/9, 390/844])
   for (const tilt of [0,.25,.5,.75,1]) for (const ortho of [undefined, 14]) {
     const eye = new THREE.Vector3(-4,2+tilt*20,5*(1-tilt));
     const target = new THREE.Vector3(-4,1,0);
@@ -62,10 +62,13 @@ test('camera rays match Three.js through walking, overhead, vertical and orthogr
       const ray = screenRay(frame,u,v);
       assert.ok(caster.ray.direction.distanceTo(ray.direction)<1e-10);
       assert.ok(caster.ray.origin.distanceTo(ray.origin)<1e-10);
-      const point = projectPoint(frame,caster.ray.at(5,new THREE.Vector3()));
+      const world = caster.ray.at(5,new THREE.Vector3());
+      const point = projectPoint(frame,world);
+      assert.ok(world.distanceTo(screenPoint(frame,u,v,point.depth))<1e-10);
       assert.ok(Math.abs(point.u-u)<1e-10 && Math.abs(point.v-v)<1e-10);
     }
     assert.equal(projectPoint(frame,eye),undefined);
+    for (const depth of [0,-1,Infinity,NaN]) assert.throws(() => screenPoint(frame,.5,.5,depth),/depth/);
   }
   const eye={x:0,y:0,z:0};
   assert.throws(()=>pickingFrame({eye,target:eye},1),/direction/);

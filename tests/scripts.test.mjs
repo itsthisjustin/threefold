@@ -109,7 +109,7 @@ test('TypeScript loop control stays loadable on Defold HTML5 (Lua 5.1)', async (
   assert.ok(!/\bgoto\s+__continue|::__continue/.test(fs.readFileSync(out, 'utf8')), 'HTML5 cannot parse goto or labels');
 });
 
-test('scene scripts catch missing JavaScript globals and report numeric fallback changes', async t => {
+test('scene scripts catch missing JavaScript globals and guard numeric fallbacks', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'threefold-compat-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'compat.ts');
@@ -123,5 +123,54 @@ test('scene scripts catch missing JavaScript globals and report numeric fallback
   fs.writeFileSync(file, 'export default function fallback(volume: number) { return volume || 5 }');
   const fallback = await run();
   assert.equal(fallback.ok, true);
-  assert.ok(fallback.diagnostics.some(d => d.level === 'warning' && d.message.includes('empty strings')));
+  assert.deepEqual(fallback.diagnostics, []);
+  assert.match(fs.readFileSync(path.join(dir,'compat.lua'), 'utf8'), /~= 0/);
+});
+
+test('the TypeScript examples in the scripting guide compile together', async t => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, {recursive:true,force:true}));
+  const guide = fs.readFileSync(path.join(ROOT, 'docs/scripting.md'), 'utf8');
+  const blocks = [...guide.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
+  assert.ok(blocks.length >= 4);
+  const scripts = blocks.map(([, text], i) => {
+    const key = 'example' + i;
+    const file = path.join(dir, key + '.ts');
+    fs.writeFileSync(file, text + (text.includes('export function tap(') ? '\nexport default tap;\n' : ''));
+    return {key, file};
+  });
+  const result = await buildScripts(scripts, path.join(dir, 'examples.lua'), {cacheDir:dir});
+  assert.ok(result.ok, JSON.stringify(result.diagnostics));
+});
+
+test('a scene reports unbound callbacks at their source, even through an aliased defineScript', async t => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, {recursive:true,force:true}));
+  const file = path.join(dir,'controller.ts'), out = path.join(dir,'game.lua');
+  const compile = () => buildScripts([{file,key:'train',attached:true}, resolveScript('threefold:flashlight')],out,{cacheDir:dir});
+  fs.writeFileSync(file, [
+    "import {defineScript as behavior} from 'threefold/runtime';",
+    "const controller = {init(){},",
+    "  on_input(){}, on_window(){},",
+    "  on_message(){}, helper(){} };",
+    "export default behavior(controller);",
+  ].join('\n'));
+  const r = await compile();
+  assert.equal(r.ok,true,JSON.stringify(r.diagnostics));
+  assert.deepEqual(r.diagnostics.map(d=>[d.level,d.line]),[['warning',3],['warning',3],['warning',4]]);
+  assert.match(r.diagnostics[0].message,/on_input.*onInput/);
+  assert.match(r.diagnostics[1].message,/on_window.*onWindow/);
+  assert.match(r.diagnostics[2].message,/onMessage.*onDefoldMessage/);
+  const valid = fs.readFileSync(out,'utf8');
+  for (const [code, message] of [
+    ['export default { init: 42 };', /init must be a function/],
+    ['export default function run() {}', /object with callbacks/],
+    ['export function init() {}', /default export/],
+  ]) {
+    fs.writeFileSync(file,code);
+    const result = await compile();
+    assert.equal(result.ok,false);
+    assert.ok(result.diagnostics.some(d=>d.file===file && d.level==='error' && message.test(d.message)),JSON.stringify(result));
+    assert.equal(fs.readFileSync(out,'utf8'),valid);
+  }
 });

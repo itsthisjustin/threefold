@@ -27,28 +27,32 @@ export function listFiles(root, dir) {
 let toolchainCache;
 /** Versions of everything that shapes the output (pinned; part of cache keys). */
 export function toolchain(root) {
-  if (toolchainCache) return toolchainCache;
+  root = path.resolve(root);
+  if (toolchainCache?.root === root) return toolchainCache.versions;
   const pkg = (p) => { try { return JSON.parse(fs.readFileSync(path.join(root, 'node_modules', p, 'package.json'), 'utf8')).version; } catch { return null; } };
   let engine = null, engineSha1 = null;
   try {
     // the version bob builds for is a constant in its EngineVersion class
-    const cls = execFileSync('unzip', ['-p', path.join(root, 'tools/bob.jar'), 'com/dynamo/bob/archive/EngineVersion.class']);
+    const cls = execFileSync('unzip', ['-p', path.join(root, 'tools/bob.jar'), 'com/dynamo/bob/archive/EngineVersion.class'], { stdio: 'pipe' });
     const strs = cls.toString('latin1').match(/[\x20-\x7e]{5,}/g) || [];
     engine = strs.find((s) => /^\d+\.\d+\.\d+$/.test(s.replace(/^\W+/, '')))?.replace(/^\W+/, '') || null;
     engineSha1 = strs.find((s) => /[0-9a-f]{40}/.test(s))?.match(/[0-9a-f]{40}/)[0] || null;
   } catch { /* no bob.jar */ }
   let revision = null, dirty = null;
   try {
-    revision = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-    dirty = execFileSync('git', ['-C', root, 'status', '--porcelain'], { encoding: 'utf8' }).trim().length > 0;
+    // An unpacked project can have no repository or no commits yet.
+    const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: 'pipe' }).trim();
+    revision = git(['rev-parse', 'HEAD']);
+    dirty = git(['status', '--porcelain']).length > 0;
   } catch { /* not a git checkout */ }
   const bob = path.join(root, 'tools/bob.jar');
-  toolchainCache = {
+  const versions = {
     node: process.version, three: pkg('three'), 'playwright-core': pkg('playwright-core'),
     defold: engine, defold_sha1: engineSha1, bob_sha256: fs.existsSync(bob) ? sha256(fs.readFileSync(bob)) : null,
     platform: `${process.platform}-${process.arch}`, revision, dirty,
   };
-  return toolchainCache;
+  toolchainCache = { root, versions };
+  return versions;
 }
 
 /**

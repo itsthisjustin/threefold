@@ -53,7 +53,9 @@ Exit codes: `0` ok, `1` invalid or failed, `2` usage error, `3` build or capture
 To scaffold a standalone game project outside the ThreeFold repo:
 
 ```bash
-threefold init my-game  # Bellwether by default. See threefold list quickstarts.
+threefold list quickstarts --json
+threefold list generators
+threefold init my-game  # Bellwether by default. Add --quickstart skate --set seed=17 to customize.
 cd my-game
 npm install
 npx threefold doctor
@@ -77,6 +79,7 @@ If `.threefold/NEXT.md` exists in an existing project, read it first and run `th
 Discover live schemas and registered assets anytime:
 - `threefold help`
 - `threefold schema metadata`
+- `threefold list generators` and `threefold studio deck` for seeded scene authoring. Use `threefold studio scenes/main.js` in a project. Import `threefold/generators/<name>` in the Three.js scene, never in runtime scripts. Studio previews art. Verify gameplay in Defold.
 - `threefold list assets`
 - `threefold describe <asset-id>`
 
@@ -93,7 +96,7 @@ Discover live schemas and registered assets anytime:
 
 ## Source module structure
 
-A scene or asset file default-exports `(params) => THREE.Object3D` (or an `Object3D`), and may export `id`, `description`, `params`, `views`, `player`, `lighting`, `tours`, `animations`, `autoplay`, `stage`, `passes`.
+A scene or asset file default-exports `(params) => THREE.Object3D` (or an `Object3D`), and may export `id`, `description`, `params`, `views`, `player`, `lighting`, `tours`, `animations`, `autoplay`, `stage`, `passes`, `bindings`, `display` and `saveKey`.
 
 ```js
 import * as THREE from 'three';
@@ -155,7 +158,7 @@ export default function myScene() {
 Scripts are type-checked against `@ts-defold/types` and `threefold/runtime`, then compiled with TypeScriptToLua targeting Lua 5.1.
 
 ```ts
-import { defineScript, emit, setLight } from 'threefold/runtime';
+import { defineScript, emit, save, setLight } from 'threefold/runtime';
 
 export default defineScript<{ light: string; intensity: number }, { on: boolean }>({
   persist: ['on'],
@@ -163,8 +166,12 @@ export default defineScript<{ light: string; intensity: number }, { on: boolean 
     self.state.on = false;
     setLight(self.props.light, 0);
   },
+  onLoad(self) {
+    setLight(self.props.light, self.state.on ? self.props.intensity : 0);
+  },
   onUse(self) {
     self.state.on = !self.state.on;
+    save();
     setLight(self.props.light, self.state.on ? self.props.intensity : 0);
     emit(self, self.state.on ? 'lamp_on' : 'lamp_off');
     return self.state.on ? 'on' : 'off';
@@ -172,21 +179,42 @@ export default defineScript<{ light: string; intensity: number }, { on: boolean 
 });
 ```
 
-- **Hooks:** `init`, `onLoad`, `update(self, dt)`, `onUse`, `onMessage(self, message, data, from)`, `onInput(self, actionId, action)`, `onDefoldMessage(self, messageId, message)`.
-- **Runtime API:** `emit`, `save`, `object`, `objects`, `send`, `setEnabled`, `playerClearance`, `clock`, `setLight`, `getLight`, `setUniform`, `setCamera`, `setSpotlight`, `setMorph`, `getMorph`, `playAnimation`, `stopAnimation`, `seekAnimation`, `animationTime`, `playSound`, `stopSound`, `meshes`, `player`, `pick`, `rayHits`, `useObject`, `aimPoint`, `publishPlayer`, `setFlashlight`, `flashlight`.
+- Give a scripted object a stable `id`, even when it is the returned root. For a saved lamp, set `persistent: true` on the object. Declare `persist` in its script, call `save()` after a change and rebuild visuals in `onLoad`. The scene ID names the save file by default. Use `export const saveKey = ({seed}) => 'stage_' + seed` to keep separate runs for generated levels. Test a reload with `threefold tour starter.railway --tour persistence`.
+- **Hooks:** `init`, `onLoad`, `update(self, dt)`, `onAnimation(self, event)`, `onUse`, `onMessage(self, message, data, from)`, `onInput(self, actionId, action)`, `onInputFocus(self, active)`, `onWindow(self, event, data)` and `onDefoldMessage(self, messageId, message)`.
+- Filter `onAnimation` by `event.clip`. Read `event.event` when `event.type === 'animation_event'`. A non-looping clip emits `animation_finished` at its natural end. Seeking or stopping emits neither. The `railway` quickstart scores a delivery using a clip marker.
+- **Runtime API:** `defineScript`, `emit`, `save`, `object`, `objects`, `send`, `captureInput`, `inputFocus`, `setEnabled`, `playerClearance`, `clock`, `setLight`, `getLight`, `setUniform`, `setCamera`, `setSpotlight`, `setMorph`, `getMorph`, `playAnimation`, `stopAnimation`, `seekAnimation`, `animationTime`, `playSound`, `setSoundVolume`, `pauseSound`, `stopSound`, `meshes`, `player`, `pick`, `rayHits`, `useObject`, `aimPoint`, `publishPlayer`, `setFlashlight`, `flashlight`.
+- Scene scripts use `onInput` and `onWindow`. Custom component entries export `on_input` by name and can register `window.set_listener` in `init`. Resolve callback warnings before testing gameplay.
 - **Standard scripts (`threefold:<name>`):** `player`, `hinge`, `slider`, `collectible`, `switch`, `button`, `inspectable`.
-- **Standard modules (`threefold/stdlib/<name>`):** `inventory`, `lock`, `moving`, `clearance`, `grid-ray`, `arc-length`, `stick`, `flashlight`.
+- **Standard modules (`threefold/stdlib/<name>`):** `inventory`, `lock`, `moving`, `clearance`, `grid-ray`, `arc-length`, `stick`, `flashlight`, `picking`, `heightfield`, `atlas`, `pointer`, `dynamic`.
 - **Opt-in post-processing (`effects` in `threefold.config.ts`):** `scale`, `ambient_scale`, `radius`, `ao`, `bloom`, `grade`, `blur`, `sky: boolean`, `bodycam: boolean` (only enabled passes and samplers are installed).
 - Scripts may import other local `.ts` files, not npm packages. Scripts run only in Defold (not the browser preview).
 
+### Starter references
+
+The SDK checkout includes `docs/starters.md` and `npm run arcade`. After a build, run `npm run arcade:check` for controls and `npm run arcade:tours` for the gameplay walkthroughs. Use `threefold list quickstarts --json` for the installed options. Run `threefold play starter.railway` to try one. Each game pairs scene code and TypeScript gameplay.
+
+- Extend the default script from `threefold/stdlib/player` with `moveLocal(right, forward)` each update, `turn(yaw, pitch)` in radians and `use(self, direction)` for a world-space ray from the eye. Bellwether’s `scripts/depot.ts` adds a touch stick and tap picking. Run its `touch` tour to complete an assignment by touch.
+- Bellwether uses `gen.dispatch` and `captureInput(self)` for inspection. Release with `captureInput()`. Clear held keys in `onInputFocus(self, active)` when focus is lost. Tours can assert `inputFocus` by ID or `false`.
+- Orchard Line uses `gen.railway`, `polyline` from `arc-length`, `picking` and `heightfieldVertices` with `litVertices` to edit terrain.
+- Pixel Vale uses `gen.sprites` and `setFrame` from `threefold/stdlib/atlas`. Last Stop uses `gen.street` with `segmentBox`, `separateCircle` and `boxDetour` from `clearance`.
+- Set `export const display = { html5ScaleMode: 'stretch', highDpi: true, maxPixelRatio: 2 }` for a responsive scene. Read `window.get_size()` in TypeScript and reposition labels with `screenPoint(frame, u, v, depth)` from `threefold/stdlib/picking`. Try `threefold tour starter.skate --tour fingerboard --viewport 390x844` in the SDK checkout. Use `--viewport` on HTML5 tours and `record --drive`.
+- For wheel input, bind `WHEEL_UP` and `WHEEL_DOWN` in `mouse`. Test with `input: { wheel: 'up' }` or `'down'`.
+- After Hours uses `gen.deck` and `gen.skyline`. Scene `bindings` replace the defaults. Keys, gamepad, mouse and touch can each map to named actions. Use `pointerInput()` from `threefold/stdlib/pointer` to combine the bound mouse and touch actions. Call `push(action)` from `onInput` and `read()` once per update.
+
+- For adaptive prompts, use `inputMethod()` from `threefold/stdlib/input`. Feed every action with `push(action)`, read once per update and call `reset()` when a controller disconnects. The method returns `keys`, `touch` or `controller`. Touch wins over a mirrored click.
+- For controller axes, use `stickInput` from `threefold/stdlib/stick`. Push directional actions and read once in `update`. Bind `DISCONNECTED` to clear held controls when no release arrives.
+
 ## Tours & verification
 
-Export `tours = { name: [ ...steps ] }` from a scene. Each tour runs in a fresh game.
+Export `tours = { name: [ ...steps ] }` from a scene. For parameterized layouts use `export const tours = { name(params) { return [ /* steps */ ]; } }`. Each tour runs in a fresh game.
 
-- **Steps:** `walk`, `look`, `use`, `input` (`press`, `hold`, `mouse`), `settle`, `wait`, `assert`, `screenshot`, `view`, `camera`, `player`, `interact`, `flashlight`, `animation`, `reset`, `reload`, `fps`.
+Use `input.hold` with either `seconds` or `until`. In `input.until`, `until` and `assert`, stop at `player: { near: [x, y, z], within: 0.3 }` or set `x_min`, `x_max`, `z_min` and `z_max`. For a tap, use `{ input: { touch: [[0.5, 0.6]] } }`. Add points for a swipe. Use `input.fingers` for multiple contacts. Each frame is an array of points indexed by finger, with `null` for a lifted finger. Pointer coordinates are fractions of the canvas from its upper left. HTML5 sends browser events. Desktop input tours are unverified by default. Add `--native-input actions` to `tour --target native` or `verify-build` for script-level checks against the generated bindings. Test OS event delivery and physical devices separately. Native screenshots on macOS require Screen Recording permission.
+
+- Each playable starter includes a `controller` tour. Try `{ input: { gamepad: { left: [.7,0], buttons: ['RPAD_DOWN'], disconnect:true }, seconds:.2 } }`. The HTML5 driver supplies a standard browser controller. In `player` checks, use `yaw_min` or `pitch_max` in degrees to test looking around.
+- **Steps:** `walk`, `look`, `use`, `input` (`press`, `hold`, `mouse`, `wheel`, `point`, `click`, `touch`, `fingers`, `gamepad`), `until` (wait for matching Defold state), `settle`, `wait`, `assert`, `screenshot`, `view`, `camera`, `player`, `interact`, `flashlight`, `animation`, `reset`, `reload`, `fps`.
 - **Use `walk` + `look` + `use` (or `input`) to prove gameplay**, not `player` (teleport) or `interact` (setup/inspection only).
 - **Write paired tours:** intended path, alternative path, failure cases (what must NOT work), recovery, reset, and persistence (`reload`). Break the feature on purpose once to verify the tour actually fails.
 
 ## Not implemented yet (do not invent or call)
 
-Clearcoat/sheen/transmission maps, glTF export, WebP/KTX2 or Draco/meshopt glTF, transparent morph or skinned meshes (drawn opaque), lightmap baking, GPU WebGPU probe baking (use `bakeProbes()`), reflection probes, reverb/audio effects, `THREE.Audio` directly (use `sound()`), console bundles (require Defold licensed SDKs), running gameplay scripts in the browser preview, functional contracts beyond `door`/`drawer`/`cabinet`/`item`.
+Clearcoat/sheen/transmission maps, round-trip Defold project export to glTF (Studio exports scene art as GLB), WebP/KTX2 or Draco/meshopt glTF, transparent morph or skinned meshes (drawn opaque), lightmap baking, GPU WebGPU probe baking (use `bakeProbes()`), reflection probes, reverb/audio effects, `THREE.Audio` directly (use `sound()`), console bundles (require Defold licensed SDKs), running gameplay scripts in the browser preview, functional contracts beyond `door`/`drawer`/`cabinet`/`item`.

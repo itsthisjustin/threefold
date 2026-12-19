@@ -37,16 +37,8 @@ export function installPerspective({ project, passes = {}, effects = {} }) {
     if (passes[kind] !== false) continue
     const name = 'threefold_' + kind + '_shadow'
     resources = resources.replace(new RegExp('materials\\s*\\{\\s*name: "' + name + '"[^}]*\\}'), '')
-    source = source.replace(
-      new RegExp(
-        '    render.enable_material\\("' +
-          name +
-          '"\\)\\n    render.draw\\(self\\.' +
-          kind +
-          '_pred, [^\\n]*\\n    render.disable_material\\(\\)\\n',
-      ),
-      '',
-    )
+    const call = '    draw_deformed_depth(self, "' + name + '", self.' + kind + '_pred, self.' + kind + '_double_pred)'
+    source = source.replace(call, '')
     if (source.includes(name) || resources.includes(name))
       throw Error('Renderer override changed for ' + kind)
   }

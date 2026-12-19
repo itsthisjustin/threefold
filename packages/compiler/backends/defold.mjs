@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../..');
+const ROOT = path.resolve(import.meta.dirname, '../../..');
 // texture units tex0..tex5 (threefold.fp); a morph mesh's deltas follow as the seventh
 const SLOTS = [['albedo', 'white'], ['normal', 'flat_normal'], ['orm', 'white'], ['emissive', 'white'], ['light', 'white'], ['env', 'white']];
 // 8x8 neutral textures for unused sampler slots: white, and a flat tangent-space normal (0, 0, 1)
@@ -33,11 +33,24 @@ const RESERVED = new Set(['preview', 'player', 'camera']);
 
 const f6 = (v) => (Number.isFinite(v) ? +v.toFixed(6) : 0);
 
+// A valid JavaScript property name (for example a route's `end`) can be
+// reserved in Lua. Quote it as a table key everywhere we serialize data.
+const luaKeywords = new Set('and break do else elseif end false for function goto if in local nil not or repeat return then true until while'.split(' '));
+function luaString(text) {
+  // Lua 5.1 accepts decimal byte escapes, not JSON's Unicode escapes.
+  const escaped = text.replace(/["\\\x00-\x1f]/g, c =>
+    c === '"' || c === '\\' ? '\\' + c : '\\' + String(c.charCodeAt(0)).padStart(3, '0'));
+  return '"' + escaped + '"';
+}
+function luaKey(k) {
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && !luaKeywords.has(k) ? k : '[' + luaString(k) + ']';
+}
+
 function luaLiteral(v, ind = '') {
   if (v === null || v === undefined) return 'nil';
   if (typeof v === 'boolean') return String(v);
   if (typeof v === 'number') return Number.isFinite(v) ? String(f6(v)) : '0';
-  if (typeof v === 'string') return JSON.stringify(v);
+  if (typeof v === 'string') return luaString(v);
   const next = ind + '  ';
   if (Array.isArray(v)) {
     if (v.every((x) => typeof x === 'number')) return `{ ${v.map((x) => luaLiteral(x)).join(', ')} }`;
@@ -45,7 +58,7 @@ function luaLiteral(v, ind = '') {
   }
   const keys = Object.keys(v).filter((k) => v[k] !== undefined).sort();
   if (!keys.length) return '{}';
-  return `{\n${keys.map((k) => `${next}${/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) ? k : `[${JSON.stringify(k)}]`} = ${luaLiteral(v[k], next)}`).join(',\n')}\n${ind}}`;
+  return `{\n${keys.map((k) => `${next}${luaKey(k)} = ${luaLiteral(v[k], next)}`).join(',\n')}\n${ind}}`;
 }
 
 // The declared passes for the render script: targets (sizes, attachments) and, per pass, its
@@ -457,9 +470,11 @@ export function writeDefold(compiled, opts) {
   if (lighting?.point_lights.some((p) => p.moving && !p.moving.go)) warnings.push('a moving light has no game object; it stays where it was authored');
   const scene = {
     asset: ir.id,
-    // save gameplay state when any object is persistent; the key is the scene
-    // id, so swapping visuals (graybox/final) keeps the save
+    // Swapping visuals keeps the same save. Generated levels can opt into
+    // separate files without changing their scene IDs or artifact paths.
     persist: Object.values(objects).some((o) => o.persistent) || undefined,
+    save_key: compiled.saveKey,
+    gamepad_disconnect: compiled.gamepadDisconnect,
     mode: opts.mode || 'scene',
     default_view: opts.defaultView || Object.keys(opts.views)[0],
     views: opts.views,

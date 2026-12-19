@@ -53,13 +53,15 @@ A good first prompt in a fresh clone:
 - **[Getting Started](docs/getting-started.md)** — Setup, first render/tour, and starting your own standalone game project (`threefold init`).
 - **[Agent Guide](docs/agent-guide.md)** — How coding agents work with ThreeFold (skills, `AGENTS.md`, JSON output, exit codes, and the verification loop).
 - **[Authoring Guide](docs/authoring.md)** — Three.js scenes, `builder()`, PBR materials & UVs, lights & probes, glTF, rigs, skinning, morphs, viewmodels, sound, and functional contracts.
-- **[Scripting Guide](docs/scripting.md)** — TypeScript-to-Lua gameplay scripts, `defineScript`, hooks, runtime API, and `stdlib/`.
+- **[Scripting Guide](docs/scripting.md)** — TypeScript-to-Lua gameplay scripts, `defineScript`, [animation events](docs/scripting.md#animation-events), hooks, runtime API, and `stdlib/`.
 - **[Verification Guide](docs/verification.md)** — Renders, browser vs Defold diffs, scripted tours, paired runs, record/replay, `verify-build`, `evidence`, and `checkpoint`.
 - **[CLI Reference](docs/cli.md)** — Every command, flag, and exit code.
 - **[Diagnostics](docs/diagnostics/README.md)** — Symptom-by-symptom troubleshooting recipes.
 - **[Design Decisions](docs/decisions.md)** — Architecture notes and engineering findings.
 - **[Roadmap](docs/roadmap.md)** — Proposed milestones toward larger open-world, custom-shader, and third-person games.
-- **Website:** Open [`site/index.html`](site/index.html) (or serve `site/` statically from the checkout); includes [`site/llms.txt`](site/llms.txt) for agents reading docs over the web. The guide links use relative symlinks to the SDK sources. For a standalone deployment, copy with links resolved using `mkdir -p artifacts/site && cp -RL site/. artifacts/site/` and serve `artifacts/site/`.
+- **[Starter games](docs/starters.md)** — Build and play all five games with `npm run arcade`. Run `npm run arcade:check` for controls and phone layouts, then `npm run arcade:tours` for full walkthroughs of the built games.
+- **[Studio and generators](docs/generators.md)** — Author seeded assets, save recipes and start a project with the same parameters.
+- **Website** — Run `npm run site:preview` to serve the site locally. `npm run site:build` assembles the static site, browser Studio and linked guides in `.cache/site-dist/`. It renders `docs/*.md` to HTML at build time and keeps the Markdown at its original URLs. Serve this directory at the website root. `npm run site:check` verifies links, previews and downloads with Chromium and saves captures in `artifacts/site-check/`.
 
 ## Quick start (humans)
 
@@ -74,12 +76,27 @@ tools/fetch-bob.sh                 # Defold's builder, pinned and checksummed
 bin/threefold doctor
 bin/threefold test
 
-bin/threefold render scenes/quickstart_bellwether.js --views desk,bench
+bin/threefold render starter.bellwether --views night,desk,receiver
 bin/threefold tour scenes/quickstart_bellwether.js --tour all
 bin/threefold play scenes/quickstart_bellwether.js  # open the printed URL
 ```
 
-The default quickstart is **Bellwether**. Press E at the terminal to switch it off and on. Run `bin/threefold list quickstarts` or try `bin/threefold init ../my-game --quickstart skate`. [See all quickstarts and controls](docs/getting-started.md#3-choose-a-quickstart).
+The default quickstart is **Bellwether**. Read the terminal’s work order, find a fuse, tune the radio and report back. Run `bin/threefold list quickstarts` or try `bin/threefold init ../my-game --quickstart skate`. [See all quickstarts and controls](docs/getting-started.md#3-choose-a-quickstart).
+
+All five games support [controller input](docs/starters.md#playing-with-a-controller). Try `bin/threefold tour starter.wave_shooter --tour controller` to test twin-stick aiming, disconnect and restart with a simulated browser gamepad.
+
+## Design a variation
+
+Open [ThreeFold Studio](docs/generators.md) to shape a deck, light a skyline, build a street, paint a sprite sheet, tune a radio or lay out a railway. Keep variations, export the visible art as a GLB or copy the command to create a playable project with your settings.
+
+```bash
+bin/threefold list generators
+bin/threefold studio deck
+# In another terminal in the SDK checkout
+bin/threefold init ../after-hours --quickstart skate --set seed=17 --set printStyle=tide
+```
+
+Each tool also works as a Three.js import. The [starter games](docs/starters.md) show how to use the same data for artwork, gameplay and tests. The optional [AstrobotanyJS greenhouse](examples/astrobotany) demonstrates converting generated plants, baked growth and swaying leaves to Defold.
 
 ## What a source looks like
 
@@ -101,15 +118,14 @@ export default function crate() {
 
 Plain Three.js works too: `MeshStandardMaterial`, textures, glTF via
 `GLTFLoader`, `AnimationClip`s, skinned meshes, point and spot lights, light
-probes. `scenes/` has a reference scene for each feature, and each comes with
-tours that verify it.
+probes. `scenes/` has a reference scene for each feature, with sample tours for gameplay and animation.
 
 ## Repository layout
 
 | Path | What it is |
 |---|---|
 | `bin/threefold` | The CLI (`bin/threefold help`). |
-| `packages/` | The tooling, all JavaScript: `authoring` (builder, rigs, sound, probes), `scene` (Three.js → IR), `compiler` (IR → Defold resources), `scripts` (TypeScript → Lua), `playtest` (tours, record and replay), `preview` (browser preview), `cli`. |
+| `packages/` | The tooling, all JavaScript: `authoring` (builder, rigs, sound, probes), `generators` (optional scene and asset tools), `scene` (Three.js → IR), `compiler` (IR → Defold resources), `scripts` (TypeScript → Lua), `playtest` (tours, record and replay), `preview` (browser preview), `cli`. |
 | `preview/` | The Defold project that compiled scenes are built into, with the runtime core (`preview/threefold/runtime/`) and renderer. |
 | `main/` | Shaders and Defold render materials shared by the Defold project. |
 | `stdlib/` | Standard gameplay scripts (player, hinge, slider, collectible…) written in TypeScript; read them as examples. |

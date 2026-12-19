@@ -106,14 +106,16 @@ local function register_commands(self)
         bridge.wait_frames(2)
         return { clip = cmd.clip, time = animation.time(cmd.clip), animations = animation.snapshot() }
     end)
-    bridge.register("state", function()
+    bridge.register("state", function(cmd)
         local p = state.player
         local result = {
             snapshot_version = 1, frame = state.frame, clock = state.clock, fixed_dt = state.fixed_dt,
+            inputFocus = interact.focus and interact.focus.id or false,
             objects = interact.snapshot(), events = state.events, animations = animation.snapshot(), morphs = morph.snapshot(), lights = lights.snapshot(), uniforms = shaders.snapshot(), sounds = audio.snapshot(), audio = audio.levels(),
             player = p and { position = { p.position.x, p.position.y, p.position.z }, yaw = math.deg(p.yaw), pitch = math.deg(p.pitch) } or nil,
             stats = scene.stats,
         }
+        if cmd and cmd.recording then result.audio_commands = state.audio_commands end
         if controls.snapshot then controls.snapshot(result) end
         return result
     end)
@@ -129,7 +131,18 @@ local function register_commands(self)
         while socket.gettime() - t0 < 0.5 do n = n + 1; coroutine.yield() end
         return { fps = self.fps, fixed_dt = state.fixed_dt, measured_fps = n / (socket.gettime() - t0) }
     end)
+    -- Only available over the local desktop automation bridge. Commands
+    -- enter on the next simulation tick, as a Defold action would.
+    if not html5 then
+        bridge.register("test_input", function(cmd)
+            self.test_actions = cmd.actions
+            self.test_held = cmd.held
+            bridge.wait_frames(1)
+            return {ok = true, clock = state.clock}
+        end)
+    end
     bridge.register("reset", function()
+        self.test_actions = nil
         -- back to the initial state: objects and events
         shaders.reset()           -- before the scripts' init, which may set uniforms
         state.camera, state.spotlight = nil, nil
@@ -152,7 +165,10 @@ function init(self)
     self.urls = mesh_urls()
     -- ?fixed=60: frame-locked simulation from the first frame (record / replay)
     local fixed = tonumber(query("fixed") or "")
-    if fixed and fixed > 0 then state.fixed_dt = 1 / fixed end
+    if fixed and fixed > 0 then
+        state.fixed_dt = 1 / fixed
+        state.audio_commands = {}
+    end
     state.spawn = scene.player and scene.player.spawn or nil
 
     local name = query("view")
@@ -199,7 +215,7 @@ function init(self)
     audio.init(scene)
     lights.init(scene)
     probes.init(scene)
-    interact.init(scene.objects or {}, scene.persist and scene.asset or nil, scripts, scene)
+    interact.init(scene.objects or {}, scene.persist and (scene.save_key or scene.asset) or nil, scripts, scene)
     register_commands(self)
     if controls.register then controls.register() end
     -- input goes to the scripts (onInput): the standard player's keys and mouse look
@@ -212,7 +228,26 @@ function update(self, dt)
     state.frame = state.frame + 1
     state.clock = state.clock + dt
     animation.update(dt)
+    if self.test_actions then
+        for _, action in ipairs(self.test_actions) do
+            interact.input(action.name and hash(action.name) or nil, action)
+        end
+        if not self.test_held then self.test_actions = nil end
+    end
     interact.update(dt)
+    -- Match the next stationary tick. Let scripts consume the original
+    -- edges and deltas in update before clearing them for a held action.
+    if self.test_actions then
+        for _, action in ipairs(self.test_actions) do
+            action.pressed = false
+            if action.dx then action.dx, action.dy = 0, 0 end
+            if action.touch then
+                for _, finger in ipairs(action.touch) do
+                    finger.pressed, finger.dx, finger.dy = false, 0, 0
+                end
+            end
+        end
+    end
     skin.update()
     audio.update()
     -- a script changed a point light (threefold/runtime setLight)

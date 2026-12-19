@@ -1,19 +1,21 @@
 import * as THREE from 'three';
 import { builder, rng } from 'threefold/authoring';
-import { artwork } from './lib/showcase.js';
+import { artwork, selectCell } from 'threefold/generators/paint';
 
-import { skyline, skylineParams, skylineTexture } from 'threefold/generators/skyline';
+import { skyline, params as skylineParams, skylineTexture } from 'threefold/generators/skyline';
 import { deck, deckParams } from 'threefold/generators/deck';
 import { addSounds } from './lib/soundtrack.js';
 
 export const params = { ...deckParams, ...skylineParams };
+export const saveKey = ({ seed }) => 'after_hours_v1_' + seed;
 export const bindings = {
-  keys: { UP: 'ollie', LEFT: 'kickflip', RIGHT: 'heelflip', DOWN: 'shove', SPACE: 'catch', F: 'restart' },
-  mouse: { LEFT: 'use' },
-  gamepad: { LPAD_UP: 'ollie', LPAD_LEFT: 'kickflip', LPAD_RIGHT: 'heelflip', LPAD_DOWN: 'shove', RPAD_DOWN: 'catch' },
+  keys: { UP: 'ollie', LEFT: 'kickflip', RIGHT: 'heelflip', DOWN: 'shove', SPACE: 'catch', V: 'tre', F: 'restart' },
+  mouse: { LEFT: 'use' }, touch: 'fingers',
+  gamepad: { LPAD_UP: 'ollie', LPAD_LEFT: 'kickflip', LPAD_RIGHT: 'heelflip', LPAD_DOWN: 'shove', RPAD_DOWN: 'catch', RPAD_UP: 'tre', BACK: 'restart', DISCONNECTED: 'unplug' },
 };
 export const stage = false;
-export const views = { hero: { eye: [0.38, 0.62, 1.26], target: [0, 0.213, 0], fov: 30 } };
+export const display = { html5ScaleMode: 'stretch', highDpi: true, maxPixelRatio: 2 };
+export const views = { hero: { eye: [0.38, 0.55, 1.29], target: [0, 0.23, 0], fov: 30 } };
 function trickLine({ seed = 194 }) {
   const draw = rng(seed).child('line');
   const line = [0, 1, 2, 3];
@@ -37,7 +39,46 @@ const keys = ['ArrowUp', 'ArrowLeft', 'ArrowRight', 'ArrowDown'];
 const press = hold => ({ input: { hold, seconds: .08 } });
 const until = deck => ({ until: { objects: { deck } }, timeout: 2 });
 const land = input => [input, until({ catchable: true }), tap, until({ air: false })];
+const tail = [.29,.68], nose = [.69,.7], flick = [.52,.3];
+const bonus = { input: { fingers: [[tail,nose], [tail,flick]] } };
 export const tours = {
+  controller: [
+    {input:{gamepad:{buttons:['LPAD_LEFT']}}}, until({catchable:true,method:'controller'}),
+    {screenshot:'controller_catch'},
+    {input:{gamepad:{buttons:['RPAD_DOWN']}}}, until({air:false}),
+    {assert:{objects:{deck:{trick:'kickflip',landed:true,score:1}}}},
+    {input:{gamepad:{buttons:['RPAD_UP']}}}, until({catchable:true}),
+    {input:{gamepad:{buttons:['RPAD_DOWN']}}}, until({air:false}),
+    {assert:{objects:{deck:{trick:'tre',bonus:true,score:1}}}},
+    {input:{gamepad:{buttons:['BACK']}}}, {assert:{objects:{deck:{bonus:false,score:0}}}},
+  ],
+  persistence: options => {
+    const order = trickLine(options);
+    const check = deck => ({ assert: { objects: { deck } } });
+    return [
+      ...land(swipe(.51, .32)), ...land(bonus),
+      // Quit in midair. A pending trick must never earn a stamp on reload.
+      swipe(.75,.64), check({ air:true }), { reload:true },
+      check({ bonus:true, score:1, air:false, stamps:[true,false,false,false] }),
+      { screenshot:'saved_card' },
+      ...keys.slice(1).flatMap(key => land(press(key))),
+      tap, ...land(press(keys[order[0]])), { reload:true },
+      check({ challenge:true, progress:1, score:4, bonus:true, air:false }),
+      ...land(press(keys[order[1]])), check({ progress:2 }),
+      { screenshot:'resumed_line' },
+      press('f'), { reload:true }, check({ challenge:false, progress:0, score:0, bonus:false }),
+    ];
+  },
+  fingerboard: [
+    // Lifting the tail early cancels the gesture, even when the front finger moves.
+    { input: { fingers: [[tail,nose], [null,flick]] } },
+    { assert: { objects: { deck: { air:false, pinned:false, bonus:false, method:'touch' } } } },
+    bonus, { wait:.35 }, { screenshot:'tre_flip' },
+    until({ catchable:true }), tap, until({ air:false }),
+    { assert: { objects: { deck: { trick:'tre', landed:true, bonus:true, score:0 } } } },
+    { screenshot:'bonus' }, press('f'),
+    { assert: { objects: { deck: { bonus:false, pinned:false, method:'keys' } } } },
+  ],
   ollie: [
     ...land(swipe(.51, .32)),
     { assert: { objects: { deck: { trick: 'ollie', landed: true, score: 1 } },
@@ -88,7 +129,7 @@ export const tours = {
     ]),
     { screenshot: 'complete' },
     tap,
-    { assert: { objects: { deck: { score: 0, air: false } } } },
+    { assert: { objects: { deck: { score: 4, challenge: true, air: false } } } },
   ],
 };
 
@@ -152,12 +193,19 @@ export default function afterHours(options = {}) {
     b.light([x, 0.57, -1.36], 0xff7739, 0.22, 1.6);
   }
   // Hazy city silhouette and scattered lit windows.
+  // Extend the sky upward for portrait screens. Each pixel still spans
+  // the same distance, so the horizon stays put when the phone rotates.
+  const extraSky = 512;
   const city = new THREE.MeshStandardMaterial({
-    color: 0, metalness: 1, emissive: 0xffffff, emissiveMap: skylineTexture(skyline(options)),
+    color: 0, metalness: 1, emissive: 0xffffff, emissiveMap: skylineTexture(skyline(options), { ...options, extraSky }),
   });
-  b.panel(city, [0, 0.94, -2.64], 8, 3, { shadow: false });
+  const extra = extraSky / 256;
+  b.panel(city, [0, .19 + extra/2, -2.64], 8, 3 + extra, { shadow: false });
   const line = trickLine(options);
-  b.moving('deck', [0, 0.086, 0], { script: './scripts/skate.ts', props: { line } }, () => b.add(deck(options)));
+  const labels = [];
+  b.moving('deck', [0, 0.086, 0], {
+    script: './scripts/skate.ts', persistent: true, props: { line, labels, view: views.hero },
+  }, () => b.add(deck(options)));
   const shade = artwork(
     256,
     128,
@@ -174,17 +222,18 @@ export default function afterHours(options = {}) {
   b.moving('contact', [0, 0.001, 0], () => {
     b.panel(shade, [0, 0, 0], 1.04, 0.39, { rotation: [-90, 0, 0], shadow: false });
   });
-  const sun = new THREE.DirectionalLight(0xffbd87, 2.8);
+  const sun = new THREE.DirectionalLight(options.sky === 'midnight' ? 0x839eff : 0xffbd87, options.sky === 'midnight' ? 1.5 : 2.8);
   sun.position.set(-4, 4, -4);
   b.add(sun);
-  b.add(new THREE.HemisphereLight(0xffe2c2, 0x8891cf, 1.12));
+  b.add(new THREE.HemisphereLight(options.sky === 'midnight' ? 0xaaa8ff : 0xffe2c2, 0x8891cf, 1.12));
   b.light([0.04, 0.41, 0.72], 0xffb57c, 0.56, 1.36);
   // Four stamps form a line. Lit stamps persist between attempts.
   function caption(id, text, x, y, size, color, width, icon) {
-    const lit = id?.startsWith('stamp') || id === 'catch_now' || id === 'complete';
-    const w = width ?? Math.ceil(size * text.length * 0.65 + 52);
+    const lit = id === 'tre_stamp' || id?.startsWith('stamp') || id === 'catch_now' || id === 'complete';
+    const lines = Array.isArray(text) ? text : [text];
+    const w = width ?? Math.ceil(size * Math.max(...lines.map(line=>line.length)) * 0.65 + 52);
     const h = 50;
-    const mat = artwork(w, h, (g) => {
+    const mat = artwork(w, h, (g,row) => {
       g.fillStyle = lit ? '#ff914f' : '#191923';
       g.beginPath();
       g.roundRect(0, 0, w, h, 12);
@@ -198,43 +247,55 @@ export default function afterHours(options = {}) {
       }
       g.fillStyle = lit ? '#191923' : color;
       g.font = 'bold ' + size + 'px monospace';
-      g.fillText(text, w / 2 + (icon ? 15 : 0), h / 2, w - (icon ? 54 : 24));
-    }, { cutout: true });
+      g.fillText(lines[row], w / 2 + (icon ? 15 : 0), h / 2, w - (icon ? 54 : 24));
+    }, { cutout: true, rows:lines.length });
     const depth = id?.startsWith('stamp') ? 0.51 : 0.52,
       unit = (2 * depth * Math.tan(Math.PI / 12)) / 720;
     const cam = new THREE.PerspectiveCamera();
     cam.position.fromArray(views.hero.eye);
     cam.lookAt(...views.hero.target);
     const pos = cam.localToWorld(new THREE.Vector3((x - 640) * unit, (360 - y) * unit, -depth));
-    const draw = () =>
-      b.panel(mat, pos.toArray(), w * unit, h * unit, { shadow: false }).quaternion.copy(cam.quaternion);
-    if (id) b.moving(id, [0, 0, 0], {}, draw).userData.previewHidden = id !== 'ready';
-    else draw();
+    labels.push({id, x, y, depth, w, prompts:lines.length>1});
+    const label = b.moving(id, pos.toArray(), {}, () => {
+      const face = b.panel(mat, [0, 0, 0], w * unit, h * unit, { shadow:false });
+      if (lines.length > 1) selectCell(face, 1, lines.length);
+      face.quaternion.copy(cam.quaternion);
+    });
+    label.userData.previewHidden = !['title', 'ready', 'bonus'].includes(id) && !id.startsWith('basic');
   }
-  caption(null, 'AFTER HOURS', 142, 54, 24, '#ff914f', 220, '⁄⁄');
+  caption('title', 'AFTER HOURS', 142, 54, 24, '#ff914f', 220, '⁄⁄');
+  // Prompt rows follow keyboard, touch, then standard controller.
+  caption('bonus', ['360 FLIP   /   V', '360 FLIP   /   2 FINGERS', '360 FLIP   /   TOP BUTTON'], 409, 54, 18, '#ffefb8', 265, '✦');
+  caption('tre_stamp', '360 FLIP', 409, 54, 18, '#191923', 265, '✦');
   const names = ['OLLIE', 'KICKFLIP', 'HEELFLIP', 'SHOVE-IT'];
   names.forEach((name, i) => {
     const x = 646 + i * 151;
     const icon = ['↑', '←', '→', '↓'][i];
-    caption(null, name, x, 54, 18, '#fff0db', 143, icon);
+    caption('basic' + i, name, x, 54, 18, '#fff0db', 143, icon);
     caption('stamp' + i, name, x, 54, 18, '#191923', 143, icon);
   });
   for (let i = 0; i < 4; i++) {
     caption('goal' + i, 'LINE   ' + (i + 1) + '/4    ' + names[line[i]], 409, 54, 17, '#ffefb8', 265);
   }
   for (const [id, msg] of Object.entries({
-    ready: 'SWIPE OR USE AN ARROW KEY TO POP',
+    ready: ['ARROWS TO POP   /   SPACE TO CATCH', 'SWIPE TO POP   /   TAP TO CATCH', 'D-PAD TO POP   /   BOTTOM TO CATCH'],
+    pin: 'HOLD LEFT   /   FLICK RIGHT FINGER UP',
+    flick: 'RELEASE TO FLIP',
+    retry_pin: 'KEEP THE TAIL DOWN UNTIL THE FLICK',
+    tre_land: '360 FLIP   /   BONUS LANDED',
     air: 'WAIT FOR THE GRIP TAPE',
-    catch_now: 'TAP OR SPACE TO CATCH',
+    catch_now: ['SPACE OR CLICK TO CATCH','TAP TO CATCH','BOTTOM BUTTON TO CATCH'],
     caught: 'CAUGHT',
-    miss: 'MISSED   /   FLICK TO RETRY',
-    land: 'LANDED   /   FLICK AGAIN',
-    complete: 'ALL FOUR LANDED   /   TAP FOR THE LINE',
+    miss: ['MISSED   /   ARROWS TO RETRY','MISSED   /   FLICK TO RETRY','MISSED   /   D-PAD TO RETRY'],
+    land: ['LANDED   /   TRY ANOTHER ARROW','LANDED   /   FLICK AGAIN','LANDED   /   TRY ANOTHER DIRECTION'],
+    complete: ['ALL FOUR   /   SPACE FOR THE LINE','ALL FOUR LANDED   /   TAP FOR THE LINE','ALL FOUR   /   BOTTOM FOR THE LINE'],
     start_line: 'LAND THE CALLED TRICKS IN ORDER',
     broken: 'LINE BROKEN   /   START AGAIN',
-    done: 'LINE COMPLETE   /   TAP TO REPLAY',
+    done: ['LINE COMPLETE   /   SPACE TO REPLAY','LINE COMPLETE   /   TAP TO REPLAY','LINE COMPLETE   /   BOTTOM TO REPLAY'],
     perfect: 'PERFECT CATCH',
   }))
     caption(id, msg, 640, 663, 21, '#ffebc5');
+  caption('left_pad', 'HOLD', 380, 610, 19, '#ffefb8', 174, '●');
+  caption('right_pad', 'FLICK UP', 900, 610, 19, '#ffefb8', 174, '↑');
   return b.root;
 }

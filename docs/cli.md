@@ -18,7 +18,7 @@ Use `--json` with commands such as `list`, `describe`, `validate`, `tour`, and `
 
 | Command | Description |
 |---|---|
-| `init [dir] [--quickstart id] [--force]` | Creates a project linked to this SDK. Bellwether is the default (`package.json`, `scenes/main.js`, `scenes/scripts/terminal.ts`, `AGENTS.md`, `CLAUDE.md`, `.agents/skills/threefold/SKILL.md`). |
+| `init [dir] [--quickstart id] [--set key=value] [--force]` | Creates a project linked to this SDK. Bellwether is the default (`package.json`, `scenes/main.js`, `scenes/scripts/terminal.ts`, `AGENTS.md`, `CLAUDE.md`, `.agents/skills/threefold/SKILL.md`). |
 | `skill [show\|install [dir]]` | Shows the Agent Skill path or installs `SKILL.md` (`--claude` for `~/.claude/skills/threefold`, `--project` for `.agents/skills/threefold`, default `~/.agents/skills/threefold`). |
 | `doctor` | Verifies Java, `bob.jar`, Node, `three`, `playwright-core`, headless Chromium, and the preview project. |
 
@@ -26,10 +26,17 @@ Use `--json` with commands such as `list`, `describe`, `validate`, `tour`, and `
 
 | Command | Description |
 |---|---|
-| `list quickstarts` | Lists the five starter IDs. Add `--json` for controls. |
+| `list quickstarts` | Lists the installed starter IDs. Add `--json` for controls. |
+| `list generators` | Lists generated assets, their source IDs and related quickstarts. |
 | `list assets` | Lists registered asset constructors (`assets/**` plus `THREEFOLD_ASSETS`). |
 | `describe <asset-id>` | Prints parameter schema: type, default, min, max, allowed values, description. |
 | `schema metadata` | Prints the `userData.threefold` JSON schema. |
+
+## Studio and generated scenes
+
+Use `threefold studio [generator|starter|scene] [--set key=value] [--port n]` to serve the [visual parameter editor](generators.md) on localhost. Use `--json` for the URL. Stop the server with Ctrl-C. The default generator is `deck`. An explicit scene path edits that scene alone. Three.js shows the artwork and baked clips. Gameplay requires the Defold build.
+
+Commands that take a scene also accept `gen.<name>` for a generator or `starter.<name>` for a bundled game scene, for example `threefold validate gen.street --set time=night` and `threefold play starter.skate`. The legacy `room` scaffold is available through init. Repeat `--set` for multiple parameters. During init, values become editable defaults for the new project. The CLI validates them against the scene’s exported `params`.
 
 ## Validation & Inspection
 
@@ -57,12 +64,12 @@ Use `--json` with commands such as `list`, `describe`, `validate`, `tour`, and `
 
 | Command | Description |
 |---|---|
-| `tour <source> [--tour name\|all] [--target defold\|native\|browser] [--visual graybox\|final] [--fps n]` | Runs scripted gameplay tours in fresh game instances; writes screenshots and `tour.json`. |
+| `tour <source> [--tour name\|all] [--target defold\|native\|browser] [--native-input actions] [--visual graybox\|final] [--fps n] [--viewport WxH]` | Runs each tour in a fresh game. For `--target native` use [bound actions](verification.md#native-action-tests) to test script input. |
 | `compare <source> [--views a,b \| --tour name] [--max m --max-changed c]` | Renders both browser and Defold targets and writes `artifacts/<id>/comparison.html` or `artifacts/<id>/compare-<tour>/comparison.html` for tour comparisons. |
 | `compare <source> --behavior [--tour name\|all]` | Runs tours with graybox and final visuals and diffs behaviour (`artifacts/<id>/behavior.json`). |
-| `record <scene> [--drive tour] [--fixed 60] [--host h --port n]` | Requires a scene with a player. Records human input (`F9` saves) or an input-only tour, frame-locked (`recordings/<scene>-*.json`). |
+| `record <scene> [--drive tour] [--viewport WxH] [--fixed 60] [--host h --port n]` | Records keyboard, pointer, wheel and touch input with or without a first-person player (`F9` saves) or an input-only tour, frame-locked (`recordings/<scene>-*.json`). |
 | `replay <recording.json> [--repeat n] [--video]` | Replays recorded input through the game's listeners; compares state/trace and reports frame timings. |
-| `verify-build <scene> [--tour all\|name\|none] [--recording file\|none] [--native none] [--keep]` | Checks clean copies, hashes, and workspace paths. HTML5 runs offline with tours and replays. Native network access is unrestricted and native input tours can be skipped. Review unverified items. |
+| `verify-build <scene> [--tour all\|name\|none] [--recording file\|none] [--native none\|--native-input actions] [--keep]` | Checks clean copies, hashes, and workspace paths. HTML5 runs offline with tours and replays. Native network access is unrestricted and native input tours can be skipped. Review unverified items. |
 | `evidence <scene> [--reviewed "note"]` | Writes `artifacts/<id>/evidence.json`. For a passing exit status run the tours, `compare --behavior` and `verify-build` on the same source first. Review reported gaps separately. |
 | `checkpoint save\|verify\|compare\|restore ...` | Saves/verifies/compares/restores verified playable builds in `.threefold/checkpoints/` and maintains `.threefold/NEXT.md`. |
 

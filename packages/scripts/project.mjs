@@ -1,13 +1,12 @@
 // Compile project-wide Defold lifecycle and GUI components alongside scene scripts.
 // Each source module has a single identity in Defold, shared across entry points.
-import { runtimeDiagnostics } from './compatibility.mjs';
+import { runtimeCompatibility } from './compatibility.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import tstl from 'typescript-to-lua';
 import { ROOT, flatConstants } from './build.mjs';
-
-const callbacks = ['init', 'final', 'update', 'fixed_update', 'late_update', 'on_input', 'on_message', 'on_reload'];
+import { componentHooks, entryDiagnostics } from './entries.mjs';
 
 export function buildComponents({ source, project, entries, external = [], declarations, onWarning = console.warn }) {
   const rootDir = path.resolve(source);
@@ -32,7 +31,7 @@ export function buildComponents({ source, project, entries, external = [], decla
     // without baseUrl, even when TypeScript already matched a paths entry.
     baseUrl: rootDir, ignoreDeprecations: '6.0', paths,
     target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.CommonJS,
-    lib: ['lib.esnext.d.ts'], strict: true, noEmitOnError: true, skipLibCheck: true,
+    lib: ['lib.esnext.d.ts'], strict: true, skipLibCheck: true,
     types: ['@ts-defold/types'], typeRoots: [path.join(ROOT, 'node_modules')],
     rootDir, outDir, noResolvePaths: [...external, 'threefold/runtime'], luaTarget: '5.1', noImplicitSelf: true, luaLibImport: 'inline',
   };
@@ -49,18 +48,24 @@ export function buildComponents({ source, project, entries, external = [], decla
     read(modules.get(file) ?? file);
   const program = ts.createProgram([...files.map(f => path.join(rootDir, f)), flat], options, host);
   const checker = program.getTypeChecker();
-  const result = new tstl.Transpiler().emit({
-    program,
-    writeFile: (file, content) => outputs.set(path.relative(outDir, file).split(path.sep).join('/'), content),
-  });
-  result.diagnostics = ts.sortAndDeduplicateDiagnostics([...ts.getPreEmitDiagnostics(program), ...runtimeDiagnostics(ts, program), ...result.diagnostics]);
+  const { diagnostics: runtime, plugins } = runtimeCompatibility(ts, tstl, program);
+  // Buffer emitted files so warnings can never erase generated components.
+  const checks = [...ts.getPreEmitDiagnostics(program), ...runtime,
+    ...entryDiagnostics(ts, program, Object.values(entries).map(f => path.join(rootDir,f)), true)];
+  const result = checks.some(d => d.category === ts.DiagnosticCategory.Error)
+    ? { emitSkipped: true, diagnostics: [] }
+    : new tstl.Transpiler().emit({
+        program, plugins,
+        writeFile: (file, content) => outputs.set(path.relative(outDir, file).split(path.sep).join('/'), content),
+      });
+  result.diagnostics = ts.sortAndDeduplicateDiagnostics([...checks, ...result.diagnostics]);
   if (result.emitSkipped || result.diagnostics.some(d => d.category === ts.DiagnosticCategory.Error)) {
     throw Error(ts.formatDiagnostics(result.diagnostics, {
       getCanonicalFileName: s => s, getCurrentDirectory: process.cwd, getNewLine: () => '\n',
     }));
   }
   for (const d of result.diagnostics) {
-    if (d.category === ts.DiagnosticCategory.Warning && d.source === 'threefold')
+    if (d.category === ts.DiagnosticCategory.Warning)
       onWarning(ts.formatDiagnostics([d], {
         getCanonicalFileName: s => s, getCurrentDirectory: process.cwd, getNewLine: () => '\n',
       }).trim());
@@ -73,7 +78,7 @@ export function buildComponents({ source, project, entries, external = [], decla
     const src = program.getSourceFile(path.join(rootDir, entry));
     const symbol = checker.getSymbolAtLocation(src);
     const hooks = symbol ? checker.getExportsOfModule(symbol)
-      .filter(s => callbacks.includes(s.name) && checker.getTypeOfSymbolAtLocation(s, src).getCallSignatures().length)
+      .filter(s => componentHooks.includes(s.name) && checker.getTypeOfSymbolAtLocation(s, src).getCallSignatures().length)
       .map(s => s.name) : [];
     if (!hooks.length) throw Error('No exported Defold callbacks in ' + entry);
     const module = entry.slice(0, -3).split('/').join('.');

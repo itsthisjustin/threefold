@@ -16,7 +16,7 @@ import { listAssets } from '../packages/authoring/registry.mjs';
 import room from '../scenes/room.js';
 import cabinet from '../assets/furniture/cabinet.js';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const ROOT = path.resolve(import.meta.dirname, '..');
 const uvExtent = (g, axis) => {
   const uv = g.attributes.uv, n = g.attributes.normal;
   let du = 0, dv = 0;
@@ -140,6 +140,35 @@ test('builder helpers produce standard Three.js objects with metadata', () => {
   assert.equal(d.userData.threefold.persistent, true);
 });
 
+test('a returned scripted asset keeps its pivot, picking bounds and independent children on stage', () => {
+  const root = new THREE.Mesh(new THREE.BoxGeometry(1,.5,1),oak);
+  root.position.set(3,.25,-2);
+  root.rotation.y = Math.PI / 4;
+  meta(root,{id:'case',persistent:true,script:'./case.ts',collision:{type:'bounds'}});
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(1,.1,1),oak);
+  lid.position.y=.3;
+  meta(lid,{id:'threefold_world',interaction:{type:'hinge',axis:[1,0,0],angle:100}});
+  root.add(lid);
+  stage(root);
+  const ir = normalize(root);
+  const {groups,objects,bodies,diagnostics} = compile(ir);
+  assert.deepEqual(diagnostics,[]);
+  assert.equal(root.parent,null);
+  assert.equal(lid.parent,root);
+  assert.equal(objects.case.script,'./case.ts');
+  assert.equal(objects.case.persistent,true);
+  assert.equal(objects.threefold_world.parent,'case');
+  assert.equal(objects.threefold_world.script,'threefold:hinge');
+  assert.deepEqual(groups.get('case').position,[3,.25,-2]);
+  const [x,y,z] = groups.get('threefold_world').position;
+  assert.ok(Math.hypot(x,y-.3,z)<1e-6);
+  assert.equal(bodies.find(b=>b.group==='case').type,'kinematic');
+  assert.deepEqual(objects.case.target.size,[1.01,.51,1.01]);
+  const floor = ir.nodes.find(n=>n.name==='stage_ground');
+  assert.equal(floor.group,ir.nodes[0].id);
+  assert.deepEqual(floor.world.slice(12,15),[3,-.01,-2]);
+});
+
 // --- functional contracts and art substitution ---
 import { functional, setVisualMode } from '../packages/authoring/index.mjs';
 import { diffBehaviour, behaviourOf } from '../packages/playtest/behavior.mjs';
@@ -205,6 +234,27 @@ test('the behaviour diff names the first divergence and tolerates small position
 // --- integrity: lossless batching and resource manifests ---
 import { checkBatchEquivalence } from '../packages/compiler/equivalence.mjs';
 import { buildManifest, verifyManifest } from '../packages/compiler/manifest.mjs';
+import { spawnSync } from 'node:child_process';
+
+test('standalone games report their own toolchain without Git errors', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-standalone-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const version of ['1.0.0', '2.0.0']) {
+    const pkg = path.join(dir, version, 'node_modules/three');
+    fs.mkdirSync(pkg, { recursive: true });
+    fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ version }));
+  }
+  const check = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { toolchain } from './packages/compiler/manifest.mjs';
+    for (const root of process.argv.slice(1)) {
+      const { three, revision, dirty } = toolchain(root);
+      console.log(three, revision, dirty);
+    }`, path.join(dir, '1.0.0'), path.join(dir, '2.0.0')],
+    { cwd: ROOT, encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: fs.realpathSync(dir) } });
+  assert.equal(check.status, 0, check.stderr);
+  assert.equal(check.stderr, '');
+  assert.deepEqual(check.stdout.trim().split(/\r?\n/), ['1.0.0 null null', '2.0.0 null null']);
+});
 import fs from 'node:fs';
 import os from 'node:os';
 import doorScene from '../scenes/door.js';
@@ -305,8 +355,24 @@ test('canvas(), emissive and alpha maps: pixels exported, alpha packed into the 
 import { validateRecording, firstDivergence, RECORDING_FORMAT, RECORDING_VERSION } from '../packages/playtest/input.mjs';
 
 test('recordings are versioned and replays name the first diverging frame', () => {
-  const ok = { format: RECORDING_FORMAT, version: RECORDING_VERSION, scene: 's', source: 's.js', frames: 10, fixed_rate: 60, events: [{ f: 3, type: 'keydown', code: 'KeyW' }] };
+  const ok = { format: RECORDING_FORMAT, version: RECORDING_VERSION, scene: 's', source: 's.js', frames: 10, final_state: {frame:10}, fixed_rate: 60, events: [{ f: 3, type: 'keydown', code: 'KeyW' }] };
   assert.deepEqual(validateRecording(ok), []);
+  assert.match(validateRecording({...ok, final_state:null}).join(), /final_state/);
+  assert.match(validateRecording({...ok, source_base:'nowhere'}).join(), /source_base/);
+  assert.match(validateRecording({...ok, events:[{f:4,type:'touching'}]}).join(), /unknown input/);
+  assert.match(validateRecording({...ok, events:[{f:4,type:'mousemove'}]}).join(), /coordinates/);
+  for (const type of ['mousewheel','DOMMouseScroll']) {
+    const event = {f:3,type,x:20,y:13,delta:-120};
+    assert.deepEqual(validateRecording({...ok, events:[event]}),[]);
+    assert.match(validateRecording({...ok, events:[{...event,delta:null}]}).join(),/wheel/);
+  }
+  const pad = {axes:[-.72,0,1,.12], buttons:Array(17).fill(0)};
+  const gamepad = {f:4,type:'gamepad',pad};
+  assert.deepEqual(validateRecording({...ok,events:[gamepad,{f:5,type:'gamepad',pad:null}]}),[]);
+  for (const invalid of [undefined, {}, {...pad,axes:[0,0,0]}, {...pad,axes:[0,0,NaN,1]},
+    {...pad,buttons:Array(17).fill(2)}, {...pad,buttons:[]}]) {
+    assert.match(validateRecording({...ok,events:[{...gamepad,pad:invalid}]}).join(),/standard controller/);
+  }
   assert.match(validateRecording({ ...ok, version: 99 }).join(), /version 99/);
   assert.match(validateRecording({ ...ok, events: [{ type: 'keydown' }] }).join(), /event 0/);
   const a = [{ f: 30, player: [0, 0, 0], objects: { door: { open: false, t: 0 } } }, { f: 60, player: [0, 0, 1], objects: { door: { open: true, t: 0.5 } } }];
@@ -777,4 +843,22 @@ test('opaque DoubleSide emits dedicated depth and colour tags without duplicatin
   } finally {
     fs.rmSync(project, {recursive:true, force:true});
   }
+});
+
+test('scene data preserves Lua keywords, punctuation and control characters', async t => {
+  const { writeDefold } = await import('../packages/compiler/backends/defold.mjs');
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-keys-'));
+  t.after(() => fs.rmSync(project, { recursive:true, force:true }));
+  const keys = 'and break do else elseif end false for function goto if in local nil not or repeat return then true until while'.split(' ');
+  const props = Object.fromEntries(keys.map(k => [k, 7]));
+  props.waypoint = { 'end point': 'café\n9', 'a"b': '\u00007', normal: 'C:\\user' };
+  const b = builder();
+  b.moving('cargo', [0,0,0], { script:'threefold:button', props }, () =>
+    b.box(new THREE.MeshStandardMaterial(), [0,0,0], 1,1,1));
+  writeDefold(compile(normalize(b.root, {id:'keys'})), {project,views:{front:{}},lighting:{point_lights:[]}});
+  const script = fs.readFileSync(path.join(project, 'main/generated/scene.lua'), 'utf8');
+  for (const key of keys) assert.ok(script.includes('["' + key + '"] = 7'), key);
+  assert.ok(script.includes('["end point"] = "café\\0109"'));
+  assert.ok(script.includes('["a\\"b"] = "\\0007"'));
+  assert.ok(script.includes('normal = "C:\\\\user"'));
 });

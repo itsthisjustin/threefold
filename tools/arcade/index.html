@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>ThreeFold Arcade</title>
+  <link rel="icon" href="images/favicon.png">
+  <link rel="stylesheet" href="arcade.css">
+</head>
+<body>
+  <header>
+    <a href="./" class="brand"><img alt="" src="images/logo.webp" width="40" height="40">ThreeFold <span>Arcade</span></a>
+    <a id="back" href="./" hidden>← All games</a>
+  </header>
+  <main id="library" hidden>
+    <h1>Pick a game.</h1>
+    <div id="games"></div>
+  </main>
+  <main id="player" hidden>
+    <div id="screen"></div>
+    <div class="controls">
+      <div>
+        <h1 id="title"></h1>
+        <p id="help"></p>
+        <details id="pad"><summary>Controller guide</summary><p id="buttons"></p></details>
+      </div>
+      <button type="button" id="fullscreen">Full screen</button>
+    </div>
+  </main>
+  <script type="module" src="arcade.js"></script>
+</body>
+</html>

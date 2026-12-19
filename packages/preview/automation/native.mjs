@@ -2,11 +2,9 @@
 // browser session (run, screenshot, reload, close), over the bridge's TCP
 // transport (preview/threefold/runtime/bridge.lua, THREEFOLD_BRIDGE_PORT).
 //
-// What a native session cannot do without operating-system permissions the
-// automation doesn't have: send real keyboard/mouse events (Accessibility)
-// and capture pixels (Screen Recording; Defold's own recorder uses
-// ScreenCaptureKit). Those steps report `unsupported` and the tour marks
-// them unverified instead of passing them.
+// Desktop tours can send bound actions to the script host. OS input
+// injection is not implemented. Screenshots use ScreenCaptureKit on
+// macOS and are marked unverified without Screen Recording permission.
 import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';
@@ -112,12 +110,19 @@ export async function openNative(binary, { timeout = 60000, saveApp } = {}) {
     native: true, page: null, log, errors,
     async run(cmd, ms = 60000) {
       const id = ++seq;
-      const r = await Promise.race([
-        new Promise((ok) => { waiting.set(id, ok); sock.write(JSON.stringify({ ...cmd, id }) + '\n'); }),
-        new Promise((_, rej) => setTimeout(() => rej(new Error(`command ${cmd.cmd} timed out after ${ms} ms`)), ms)),
-      ]);
-      if (errors.length) throw Object.assign(new Error(errors.join('\n')), { log });
-      return r;
+      let timer;
+      try {
+        const result = await new Promise((resolve, reject) => {
+          timer = setTimeout(() => reject(new Error(`command ${cmd.cmd} timed out after ${ms} ms`)), ms);
+          waiting.set(id, resolve);
+          sock.write(JSON.stringify({ ...cmd, id }) + '\n');
+        });
+        if (errors.length) throw Object.assign(new Error(errors.join('\n')), { log });
+        return result;
+      } finally {
+        clearTimeout(timer);
+        waiting.delete(id);
+      }
     },
     async screenshot() {
       throw Object.assign(new Error('native screenshots need Screen Recording permission for this process (System Settings > Privacy & Security); not available'), { unsupported: true });

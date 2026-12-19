@@ -90,7 +90,12 @@ export function interior(b, mat) {
   ]) {
     b.at([x, 0, z], yaw, () => {
       b.box(mat(0x536469), [0, 0.7, 0], length, 1.4, 0.16);
-      b.box(mat(0xbfb3a1), [0, 2.3, 0], length, 1.8, 0.16);
+      if (yaw === 180) {
+        // Leave the glass clear, with a real reveal and a view into the yard.
+        b.box(mat(0xbfb3a1), [0,2.92,0],length,.56,.16);
+        for (const side of [-1,1])
+          b.box(mat(0xbfb3a1), [side*(length+3)/4,2.02,0],(length-3)/2,1.24,.16);
+      } else b.box(mat(0xbfb3a1), [0, 2.3, 0], length, 1.8, 0.16);
       b.solid([length, 3.2, 0.16], [0, 1.6, 0]);
       const span = length - (Math.abs(yaw) === 90 ? 0.16 : 0);
       b.box(iron, [0, 0.063, 0.09], span, 0.126, 0.024, { bevel: 0.004 });

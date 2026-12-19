@@ -31,17 +31,30 @@ export function skyline({ seed=194, sky='dusk', density=1 } = {}) {
 }
 
 /** One unlit backdrop, or a single transparent layer for parallax. */
-export function skylineTexture(plan, { layer, lights=.36 } = {}) {
-  const surface=canvas(2048,768), g=surface.getContext('2d'), palette=palettes[plan.sky];
+export function skylineTexture(plan, { layer, lights=.36, extraSky=0 } = {}) {
+  if (!Number.isInteger(extraSky) || extraSky < 0 || extraSky > 1280)
+    throw new RangeError('extraSky must be 0 to 1280 pixels');
+  const surface=canvas(2048,768+extraSky), g=surface.getContext('2d'), palette=palettes[plan.sky];
+  g.translate(0,extraSky);
   if(layer===undefined){
     const sky=g.createLinearGradient(0,0,0,570);
     sky.addColorStop(0,palette[0]); sky.addColorStop(.62,palette[1]); sky.addColorStop(1,palette[2]);
-    g.fillStyle=sky;g.fillRect(0,0,2048,768);
+    g.fillStyle=sky;g.fillRect(0,-extraSky,2048,768+extraSky);
+    if (extraSky) {
+      const stars=rng(plan.seed).child('stars');
+      for (let i=0; i<extraSky; i++) {
+        const radius=stars.range(.4,1.9);
+        g.fillStyle=stars.pick([palette[6]+'78', '#faf2f441', '#e2e4ffba']);
+        g.beginPath();
+        g.arc(stars.int(0,2047),stars.int(-extraSky,88),radius,0,Math.PI*2);
+        g.fill();
+      }
+    }
     const skyRng=rng(plan.seed).child('sky');
     const sunX=skyRng.int(590,1450), sunY=skyRng.int(184,282);
     const glow=g.createRadialGradient(sunX,sunY,24,sunX,sunY,290);
     glow.addColorStop(0,palette[6]+'a0');glow.addColorStop(1,palette[6]+'00');
-    g.fillStyle=glow;g.fillRect(0,0,2048,768);
+    g.fillStyle=glow;g.fillRect(0,-extraSky,2048,768+extraSky);
     g.fillStyle=palette[6];g.beginPath();g.arc(sunX,sunY,44,0,Math.PI*2);g.fill();
     for(let i=0;i<94;i++){
       g.fillStyle=i%3?palette[6]+'17':palette[0]+'1c';
@@ -81,4 +94,18 @@ export function skylineTexture(plan, { layer, lights=.36 } = {}) {
   texture.colorSpace=THREE.SRGBColorSpace;
   texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
   return texture;
+}
+
+export const id = 'skyline';
+export const params = {
+  ...skylineParams, lights: { type: 'number', min: 0, max: 1, default: .36, description: 'Lit windows' },
+};
+export const stage = false;
+export const views = { rooftops: { eye: [0, 0, 3.65], target: [0, 0, 0], fov: 44 } };
+export default function panorama(options = {}) {
+  const scene = new THREE.Scene();
+  const map = skylineTexture(skyline(options), options);
+  scene.add(new THREE.Mesh(new THREE.PlaneGeometry(8, 3),
+    new THREE.MeshStandardMaterial({ color: 0, emissive: 0xffffff, emissiveMap: map })));
+  return scene;
 }

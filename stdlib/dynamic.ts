@@ -61,3 +61,25 @@ export function rgba8(width: number, height: number) {
   return {pixels, create: (path: string) => resource.create_texture(path, params, data),
     upload: (texture: hash) => resource.set_texture(texture, params, data)}
 }
+
+/** Vertex streams used by regular lit ThreeFold meshes. Normals, color
+ * (sRGB with linear alpha) and positions are the caller's. UV sets start at zero,
+ * ambient occlusion starts at one. Matches the native mesh buffer order. */
+export function litVertices(count: number) {
+  const data = buffer.create(size(count), [
+    {name: hash('position'), type: buffer.VALUE_TYPE_FLOAT32, count: 3},
+    {name: hash('normal'), type: buffer.VALUE_TYPE_FLOAT32, count: 3},
+    {name: hash('texcoord0'), type: buffer.VALUE_TYPE_FLOAT32, count: 2},
+    {name: hash('color'), type: buffer.VALUE_TYPE_FLOAT32, count: 4},
+    {name: hash('ao'), type: buffer.VALUE_TYPE_FLOAT32, count: 1},
+    {name: hash('texcoord1'), type: buffer.VALUE_TYPE_FLOAT32, count: 2},
+  ])
+  const ao = buffer.get_stream(data,'ao')
+  const uv = buffer.get_stream(data,'texcoord0'), uv1 = buffer.get_stream(data,'texcoord1')
+  for (let i=0; i<count; i++) {
+    ao[i] = 1
+    uv[2*i] = uv[2*i+1] = uv1[2*i] = uv1[2*i+1] = 0
+  }
+  return {data,count,ao,uv,uv1,position:buffer.get_stream(data,'position'),
+    normal:buffer.get_stream(data,'normal'),color:buffer.get_stream(data,'color')}
+}

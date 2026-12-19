@@ -13,6 +13,7 @@ out highp vec2 var_texcoord0;
 
 uniform vs_uniforms
 {
+    highp vec4 uv_transform;  // scale.xy and offset.zw after the authored UV transform
     highp mat4 mtx_light;
     highp vec4 bones[192];
     highp vec4 morph_info;
@@ -35,7 +36,7 @@ void main()
 {
     mat4 skin = bone(skin_index.x) * skin_weight.x + bone(skin_index.y) * skin_weight.y
               + bone(skin_index.z) * skin_weight.z + bone(skin_index.w) * skin_weight.w;
-    var_texcoord0 = texcoord0;
+    var_texcoord0 = texcoord0 * uv_transform.xy + uv_transform.zw;
     vec3 p = position.xyz, n = vec3(0.0, 1.0, 0.0);
     apply_morph(p, n);
     gl_Position = mtx_light * vec4((skin * vec4(p, 1.0)).xyz, 1.0);

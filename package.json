@@ -11,6 +11,16 @@
   "bin": {
     "threefold": "./bin/threefold"
   },
+  "scripts": {
+    "arcade": "node tools/build-arcade.mjs --build --serve",
+    "arcade:build": "node tools/build-arcade.mjs --build",
+    "arcade:check": "node tools/check-arcade.mjs",
+    "arcade:tours": "node tools/tour-arcade.mjs",
+    "arcade:serve": "node tools/build-arcade.mjs --serve",
+    "site:check": "node tools/check-site.mjs",
+    "site:build": "node tools/build-site.mjs",
+    "site:preview": "node tools/build-site.mjs --serve"
+  },
   "engines": {
     "node": ">=23.6"
   },
@@ -27,11 +37,16 @@
     "./runtime": {
       "types": "./packages/scripts/types/runtime.d.ts"
     },
+    "./stdlib/atlas": "./stdlib/atlas.ts",
     "./stdlib/arc-length": "./stdlib/arc-length.ts",
     "./stdlib/clearance": "./stdlib/clearance.ts",
     "./stdlib/grid-ray": "./stdlib/grid-ray.ts",
+    "./stdlib/player": "./stdlib/player.ts",
+    "./stdlib/input": "./stdlib/input.ts",
+    "./stdlib/pointer": "./stdlib/pointer.ts",
     "./stdlib/stick": "./stdlib/stick.ts",
     "./stdlib/dynamic": "./stdlib/dynamic.ts",
+    "./stdlib/heightfield": "./stdlib/heightfield.ts",
     "./stdlib/grid": "./stdlib/grid.ts",
     "./stdlib/picking": "./stdlib/picking.ts",
     "./stdlib/bodycam": "./stdlib/bodycam.ts",
@@ -41,6 +56,7 @@
     "@napi-rs/canvas": "^1.2.1",
     "@ts-defold/types": "1.2.90",
     "jpeg-js": "^0.4.4",
+    "marked": "18.4.2",
     "typescript": "6.0.2",
     "typescript-to-lua": "1.37.5"
   }

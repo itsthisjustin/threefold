@@ -1,14 +1,39 @@
 import { builder, rng } from 'threefold/authoring';
-import { layer, pixelArt, artwork, gameHud } from './lib/showcase.js';
+import { actorPanel, spriteMaterial, sheet, poses } from 'threefold/generators/sprites';
+import { addSounds } from './lib/soundtrack.js';
+import { layer, pixelArt, artwork, gameHud, touchPad } from './lib/showcase.js';
 
 export const id = 'showcase_sidescroller';
 export const stage = false;
 export const description = 'Pixel Vale • An ambush on the flooded battlements.';
 export const views = { hero: { eye: [0, 0, 12], target: [0, 0, 0], fov: 38 } };
+export const pad = touchPad(views.hero, 8, ['dash','jump','strike']);
 
-export default function battlements({ playable = false } = {}) {
+// The same ledges place the bricks, the spawns and the landing tests.
+export function encounter({ seed = 73, gap = 64, foes = 9 } = {}) {
+  if (!Number.isInteger(foes) || foes < 7 || foes > 12 ||
+      !Number.isInteger(gap) || gap < 48 || gap > 92) throw new Error('Invalid encounter');
+  const r = rng(seed).child('battlements');
+  const edge = 298, far = edge + gap, rise = r.int(19, 30), floor = 256-rise;
+  const spawns = [
+    ['bat',212], ['bat',far+30], ['bat',516],
+    ['hound',144], ['hound',461], ['guard',far+17], ['guard',551],
+    ['guard',63], ['bat',109], ['hound',202], ['bat',581], ['guard',508],
+  ].slice(0, foes).map(([kind, cell], i) => {
+    const left = cell < edge, x = cell + r.int(-6,6);
+    const foot = left ? 256 : floor;
+    const y = foot - (kind === 'bat' ? r.int(81, 107) : kind === 'hound' ? 8 : 20);
+    return { kind, left, x, y, first: poses[kind], phase: i*1.4 + r.float(),
+      speed: r.range(.84, 1.12) * (kind === 'guard' ? 35 : kind === 'hound' ? 61 : 41) };
+  });
+  return { edge, far, floor, spawns };
+}
+
+export default function battlements({ playable = false, ...options } = {}) {
+  const plan = encounter(options);
+
   const b = builder(),
-    r = rng(73);
+    r = rng(options.seed ?? 73);
   const dark = '#100e24',
     ink = '#1f1634',
     steel = '#493355',
@@ -153,16 +178,16 @@ export default function battlements({ playable = false } = {}) {
     const water = g.createLinearGradient(0, 285, 0, 360);
     water.addColorStop(0, '#1b7596');
     water.addColorStop(1, '#130e33');
-    p(278, 285, 111, 75, water);
+    p(278, 285, plan.far-256, 75, water);
     const reflections = rng(81);
     for (let i = 0; i < 230; i++) {
-      const u = reflections.int(278, 368),
+      const u = reflections.int(278, plan.far+4),
         v = reflections.int(285, 359);
       p(u, v, reflections.int(1, 18), 1, reflections.pick(['#1c3f68', '#128cac', '#55ced0', '#23235c']));
     }
     for (const [x, y, w] of [
-      [-5, 259, 303],
-      [362, 235, 311],
+      [-5, 259, plan.edge+5],
+      [plan.far, plan.floor+3, 655-plan.far],
     ]) {
       masonry(x, y, w, 150);
       for (let i = 0; i < w; i++) {
@@ -180,7 +205,7 @@ export default function battlements({ playable = false } = {}) {
       for (let i = 0; i < w - 21; i += 23) p(x + i, y + 2, 21, 2, '#558590');
     }
     for (const x of [82, 550]) {
-      const y = x === 82 ? 205 : 182;
+      const y = x === 82 ? 205 : plan.floor - 51;
       p(x - 3, y, 6, 49, dark);
       p(x - 13, y, 26, 7, steel);
       for (let i = 0; i < 22; i++) {
@@ -191,233 +216,73 @@ export default function battlements({ playable = false } = {}) {
       glow(x, y - 10, 24, '#ffcc44');
     }
   });
-  plane(12, (g, p, poly, glow) => {
-    // Each row is a brush line on the 640 x 360 pixel grid. The same
-    // value ramp gives leather, plate and bone different reflected colours.
-    const palette = {
-      k: '#110e25',
-      v: '#282043',
-      b: '#3b3961',
-      l: '#716287',
-      s: '#acb6cc',
-      w: '#fffbd5',
-      t: '#29caca',
-      i: '#acffff',
-      d: '#681c44',
-      r: '#c02245',
-      f: '#ff4835',
-      o: '#ff9652',
-      y: '#ffd679',
-      m: '#884655',
-      a: '#51304a',
-    };
-    function sprite(x, y, rows, flip = false) {
-      rows.forEach((line, j) => {
-        for (let i = 0; i < line.length; i++) {
-          const color = palette[line[i]];
-          if (color) p(x + (flip ? -i : i), y + j, 1, 1, color);
+  const unit = (24 * Math.tan((views.hero.fov * Math.PI) / 360)) / 360;
+  function prop(id, x, y, depth, meta, build) {
+    return b.moving(id, [(x-320)*unit, (180-y)*unit, depth], meta, build);
+  }
+  const cloth = spriteMaterial(options);
+  const { columns, rows } = sheet;
+  for (const [i, foe] of plan.spawns.entries()) {
+    const actor = prop('enemy'+i, foe.x, foe.y, .002*i, {}, () => actorPanel(b, cloth, unit, foe.first));
+    if (foe.left) actor.rotation.y = Math.PI;
+  }
+  const ranger = prop('ranger', 260, 237, .03, playable ? {
+    script:'./scripts/sidescroller.ts', props: { pad, unit, columns, rows, ...plan, reach: (options.blade ?? 49)+21 },
+  } : {}, () => actorPanel(b, cloth, unit, 0));
+
+  function effect(id, x, y, width, height, draw, depth = .05) {
+    const map = artwork(width*2, height*2, g => {
+      g.scale(2,2);
+      draw((u,v,w,h,c) => { g.fillStyle = c; g.fillRect(Math.round(u),Math.round(v),Math.round(w),Math.round(h)); });
+    }, { cutout:true });
+    prop(id, x, y, depth, {}, () => {
+      const panel = b.panel(map,[0,0,0],width*unit,height*unit,{shadow:false});
+      const ix = Array.from(panel.geometry.index.array);
+      panel.geometry.setIndex(ix.concat(ix.slice().reverse()));
+    }).userData.previewHidden = playable;
+  }
+  effect('slash',314,207,96,94,p => {
+    for (let i=0; i<76; i++) {
+      const x = 76 - (i-40)**2 / 29;
+      p(x,9+i,1+i/15,1,'#eaffff');
+      if (i>10) p(x-i/7,9+i,1+i/7,1,'#44edff');
+      if (i%4===0) p(x-9,9+i,3,1,ice);
+    }
+    for (let i=0; i<45; i++) p(r.int(12,88),r.int(8,86),r.int(1,4),1,ice);
+  });
+  if (playable) {
+    effect('spark',0,0,60,60,p => {
+      for (let i=0; i<18; i++) {
+        const a=r.range(0,Math.PI*2), len=r.int(10,25);
+        for (let j=2; j<len; j++) p(30+Math.cos(a)*j,30+Math.sin(a)*j,2,1,j<9 ? '#fffaff' : gold);
+      }
+    },.08);
+    effect('heartGem',241,228,28,34,p => {
+      for (let i=0; i<14; i++) {
+        const h = i<4 ? 3-i : i-4;
+        const w = 10-Math.abs(i-5);
+        p(14-w,8+i,w*2,1,'#fa3150');
+        if (i<4) p(14-h,8+i,h*2,1,'#130e29');
+        if (i<7) p(14-w,8+i,2,1,'#ffceb3');
+      }
+      p(12,11,3,9,'#fff6d7'); p(9,14,9,3,'#fff6d7');
+      p(4,4,2,3,'#fff6d7'); p(19,24,2,4,gold);
+    });
+    effect('sealGate',600,plan.floor-31,52,62,p => {
+      for (let i=0; i<26; i++) {
+        const w = Math.floor((14-Math.abs(i-13))*.67);
+        for (const sign of [-1,1]) {
+          p(25+sign*w,18+i,2,2,ice);
+          p(25+sign*2*w,9+i*1.64,2,3,'#00c6d0');
         }
-      });
-    }
-    const ranger = [
-      '......................ss',
-      '....................swws..i',
-      '.................bswwis..si',
-      '................bswwssllsi',
-      '...............lswssbsswi',
-      '..............kbslbbbswws',
-      '..............kbbvvkkiiii',
-      '..............kvvkkkiwwi',
-      '..............kavvkkkiti',
-      '............drrfovvkkvs',
-      '..........drfffooyorrdk',
-      '.........dmrrrfrrrffrd',
-      '........abblllsmdrrdvv',
-      '.......ablswwslbvdvbls',
-      '......kbbslbblbvvkbsswb',
-      '......vvvbvvtvvbbkvbbsl...yy',
-      '.....kvvkvkvtbbtlskvkkbs.byw',
-      '....kbblkkkvvbbvsk.kvblssow',
-      '...kvlsvk.kvkvvbl..kkbbslmo',
-      '...kbbvk.kmmoyyyo...kvaamkv',
-      '..kavvk.kdddmmyyok.....kv',
-      '..kmmlkdrffddvvvbvk',
-      '..kkvkdrfrdkvbbblsvk',
-      '....drfrrdkvbbvvvbslk',
-      '..drfrddkkvbvvkkvvblsk',
-      '.drdddk.kbbvvk..kvbbllk',
-      'dddk...kbbvvk....kkvbbsk',
-      '......kbbvvk.......kbbsk',
-      '.....kvvvvk........kvblk',
-      '....kmomvk.........kvvlk',
-      '...kvbbvk..........kmmmk',
-      '..kvvlvk...........kbbsk',
-      '.kvbbvk............kbbvk',
-      'kvvvvk.............kvvvk',
-      'kkvvk..............kvvbvk',
-      'kbbvk..............kkbbblkk',
-      'kkkkk..............kkkkkkkkk',
-    ];
-    const guard = [
-      '...............mmrrfffooo',
-      '.............mooyyomrrfffoo',
-      '............moyyommd..drrrffo',
-      '...........kmmomdk.....ddrrffo',
-      '..........kbssslsk.......ddrff',
-      '.........kswysblbsk........drrf',
-      '........ksyoslbbbblk........ddrf',
-      '.......klymsllbvbbvk.........drf',
-      '......koyyyoslllvvvk..........dr',
-      '......kkkkkkvvbbvvkk..m',
-      '.......ffyoookkvkkk.kmo',
-      '.......kkrffkvkvdmmoyomk',
-      '.......klmvkvvramysolbsk',
-      '........kbbvddkoyslbvbbbk',
-      '.........kkrdkomlblbvvkklk',
-      '........klllkmlbvvvkkvamkd',
-      '.......kssllvkkkkkkkvvbbkdd',
-      '......kbbvkvblsllvkkvkvllkdr',
-      '.....kvvvkkvbbvvkkkavkbbbkdr',
-      '...kbllbkvkllsslllvakkvbbvkdr',
-      '..klslvkkkvvbbvvkkvdkkvvlvkdr',
-      '..kvvvkk.kvlsllbvvvdkkabblkdrr',
-      '...kkk..kmmamoyyommdkklssvk.ddr',
-      '.......kdddrdmmyomddkkbbvvk..ddr',
-      '......kddrdkvvbbvvdrrkkvkk....dr',
-      '.....kdrrdkvbbvvbvvdrdkk.......dr',
-      '....kdrddkvlbvvkvbbvdddk........d',
-      '...kdddkvslvvkkkvvbblvddk',
-      '...kdkvbsbvvkk..kvvbbvkdk',
-      '....kblslvvk.....kvbbvlkk',
-      '...klsllbvk.......kvvlblk',
-      '...kbvvvkk.........kvvbslk',
-      '...kvbbvk..........kvvbbvk',
-      '...kvllvk..........kvvbblk',
-      '...kvbbvk...........kvvbvk',
-      '..kvlbvvk...........kvvvvk',
-      '.klsbbvvk...........kvvbbvk',
-      'kbbvvkkk............kkvbbblkk',
-      'kkkkkkk.............kkkkkkkkk',
-    ];
-    const hound = [
-      '.............r....d....d...........m',
-      '....m........fr..dr...rd..........ro',
-      '....or......dfordfr.drfd....d....roy',
-      '....mor...drfoyfooyrffrdd..dr...dof',
-      '.....mrfmrfyyomorrrffrddrrrffrddrf',
-      '....klsyyomrmddavvvvammrrofomammd',
-      '...ksyomllbvvvalbblvkvvvmmlbvvvk',
-      '..klllvvkvvkkvblblbvkbbvkbbvvlbk',
-      '.kvyyfkvvkk.kvlvbvvkvvvk.kvlbvvk',
-      'klsbbvkvk...kvbbvkk.kkk..kvvbvk',
-      'kkkkmook....kvvvk.......kvbbvk',
-      '..kdwwk....kvllk.........kkvbvk',
-      '....k.....kblvk............kvvk',
-      '.........kvvk...............kvk',
-      '.......kllvk...............kbvk',
-      '......kkkkk...............kkkkk',
-    ];
-    const wing = [
-      '............mmooooy',
-      '.........mmoyommd',
-      '.......moyomdaak',
-      '.....mofrddakkk',
-      '....offrdaak..k',
-      '...mfrdakk',
-      '..mrddkvvk',
-      '..rdkvblvk',
-      '.ddkblkvk',
-      '.aklvk.k...k',
-      'kblk...k',
-      'kvk',
-    ];
-    function bat(x, y, tilt) {
-      sprite(x + 2, y - 10 + tilt, wing);
-      sprite(x - 2, y - 10 - tilt, wing, true);
-      sprite(x - 6, y - 6, [
-        'k..........k',
-        'vk........kv',
-        'bvk..ll..kvb',
-        'kbbklyylkbbk',
-        '.kllmssmlvk',
-        '.kvvkkkkvvk',
-        '..koywwyok',
-        '..kkfoofkk',
-        '...kvrrvk',
-        '....kllk',
-        '.....kk',
-      ]);
-      if (!playable) glow(x, y + 1, 12, '#ff5511');
-    }
-    // Lift painted regions into separate game objects before adding particles.
-    const unit = (24 * Math.tan((views.hero.fov * Math.PI) / 360)) / 360;
-    function lift(id, x, y, w, h, props) {
-      if (!playable) return;
-      const map = artwork(
-        w * 2,
-        h * 2,
-        (ctx) => {
-          ctx.imageSmoothingEnabled = false;
-          ctx.drawImage(g.canvas, x, y, w, h, 0, 0, w * 2, h * 2);
-        },
-        { cutout: true },
-      );
-      g.clearRect(x, y, w, h);
-      b.moving(id, [(x + w / 2 - 320) * unit, (180 - y - h / 2) * unit, 0], props || {}, () => {
-        const sprite = b.panel(map, [0, 0, 0], w * unit, h * unit, { shadow: false });
-        // The ranger and blade turn around their Y axis. Give the back the same UVs
-        // so the artwork mirrors when facing left, even with backface culling.
-        if (id === 'ranger' || id === 'slash') {
-          const indices = Array.from(sprite.geometry.index.array);
-          sprite.geometry.setIndex(indices.concat(indices.slice().reverse()));
-        }
-      });
-    }
-    bat(211, 161, 2);
-    bat(346, 146, -2);
-    bat(498, 132, 1);
-    sprite(160, 241, hound, true);
-    sprite(438, 217, hound);
-    sprite(378, 194, guard);
-    sprite(502, 194, guard);
-    for (const x of [378, 502]) {
-      poly(dark, x - 22, 211, x + 29, 219, x + 29, 222, x - 22, 214);
-      poly('#ff9b54', x - 33, 210, x - 15, 208, x - 20, 212, x - 16, 216);
-      p(x + 3, 213, 5, 2, '#bc7866');
-      if (!playable) glow(x + 10, 204, 10, '#ff3620');
-    }
-    lift('enemy0', 187, 145, 48, 28);
-    lift('enemy1', 322, 130, 48, 28);
-    lift('enemy2', 474, 116, 48, 28);
-    lift('enemy3', 120, 239, 44, 20);
-    lift('enemy4', 435, 214, 42, 22);
-    lift('enemy5', 342, 190, 72, 46);
-    lift('enemy6', 466, 190, 72, 46);
-    // The hero's scarf and a broken cold edge on the slash.
-    for (let i = 0; i < 63; i++) {
-      const y = 230 - 9 * Math.sin(i / 15) + 2 * Math.sin(i / 5);
-      p(264 - i, y, 1, 7 - i / 10, '#a20e39');
-      p(264 - i, y, 1, 4 - i / 17, '#ff2434');
-      if (i < 38) p(264 - i, y, 1, 1, '#ffac59');
-    }
-    sprite(246, 219, ranger);
-    for (let i = 0; i < 63; i++) {
-      const x = 274 + i,
-        y = 236 - i * 0.45;
-      p(x, y, 1, 4 - i / 17, '#26d3ec');
-      p(x, y, 1, 2 - i / 40, '#faffec');
-    }
-    lift('ranger', 198, 215, 124, 44, { script: './scripts/sidescroller.ts', props: { unit } });
-    for (let i = 0; i < 76; i++) {
-      const x = 338 - (i - 40) ** 2 / 29,
-        y = 170 + i;
-      p(x, y, 1 + i / 15, 1, '#eaffff');
-      if (i > 10) p(x - i / 7, y, 1 + i / 7, 1, '#44edff');
-      if (i % 4 === 0) p(x - 9, y, 3, 1, ice);
-    }
-    if (!playable) glow(319, 215, 35, '#38dfff');
-    for (let i = 0; i < 45; i++) p(r.int(285, 345), r.int(181, 248), r.int(1, 4), 1, ice);
-    lift('slash', 272, 160, 84, 94);
+      }
+      p(25,21,2,20,'#fff9df'); p(20,29,12,2,'#fff9df');
+    },-.026);
+    ranger.userData.threefold.props.sounds = addSounds(b.root,new URL('./sounds/sidescroller/',import.meta.url),{
+      wind:{loop:true,volume:.34},blade:.48,leap:.68,parry:.5,seal:.63,
+    });
+  }
+  plane(11.8, (g, p, poly, glow) => {
     for (let i = 0; i < 260; i++) {
       const x = r.int(0, 639),
         y = r.int(0, 345);
@@ -450,11 +315,31 @@ export default function battlements({ playable = false } = {}) {
       { transparent: true },
     ),
   );
-  if (playable)
-    gameHud(b, views.hero, 8, {
-      title: 'FOES VANQUISHED', count: 7, clear: 'VALE CLEARED',
-      accent: '#5affdf', ink: '#130e29',
-      controls: [['A D', 'MOVE'], ['W', 'JUMP'], ['E', 'STRIKE'], ['F', 'RESTART']],
+  if (playable) {
+    const card = gameHud(b, views.hero, 8, {
+      title: 'FOES VANQUISHED', count: plan.spawns.length, clear: 'VALE CLEARED',
+      pad, accent: '#5affdf', ink: '#130e29',
+      controller: [['LS','MOVE'],[0,'JUMP'],[2,'STRIKE'],[1,'DASH'],[3,'RESTART'],['START','PAUSE']],
+      controls: [['A D', 'MOVE'], ['W', 'JUMP'], ['E', 'STRIKE'], ['SHIFT','DASH'], ['F', 'RESTART']],
     });
+    card(null,1137,63,238,78,g => {
+      g.fillStyle='#130e29'; g.fillRect(0,0,238,78);
+      g.font='bold 20px monospace'; g.fillStyle='#ffeec6';
+      g.fillText('LIFE',20,34); g.fillText('DASH',150,34);
+      g.fillStyle='#513348'; g.fillRect(20,48,110,12); g.fillRect(150,48,66,12);
+    });
+    for (let i=0; i<4; i++) {
+      const dash=i===3, w=dash ? 66 : 34;
+      card(dash ? 'ready' : 'life'+i,dash ? 1199 : 1054+38*i,78,w,12,g => {
+        g.fillStyle = dash ? '#5affdf' : '#ff4766'; g.fillRect(0,0,w,12);
+      }, .006,true);
+    }
+    for (const [id,text] of [['cross','JUMP THE GAP  >'],['finish','REACH THE SEAL  >'],['returnHint','<  CLEAR THE LEFT BANK']])
+      card(id,640,65,300,48,g => {
+        g.fillStyle='#130e29'; g.fillRect(0,0,300,48);
+        g.font='bold 20px monospace'; g.textAlign='center'; g.fillStyle=ice;
+        g.fillText(text,150,31);
+      });
+  }
   return b.root;
 }

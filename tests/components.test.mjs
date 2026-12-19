@@ -155,8 +155,8 @@ test('component compatibility checks resolve symbols, including shadowed names',
     }`);
   build();
   assert.match(read('main.lua'), /today/);
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /main.ts\(5,.*TS99002/);
+  assert.deepEqual(warnings, []);
+  assert.match(read('main.lua'), /~= ""/);
 });
 
 test('post-processing only registers the selected effects and their samplers', t => {
@@ -229,4 +229,58 @@ test('nested components resolve the same optional math modules as script bundles
     assert.ok(read('gameplay/cab.lua').includes('require("threefold.stdlib.'+name+'")'));
     assert.ok(read('threefold/stdlib/'+name+'.lua').length>0);
   }
+});
+
+test('outdoor renderer stages exactly the deformation shadow passes in use', t => {
+  for (const skinned of [true,false]) for (const morph of [true,false]) {
+    const { project, read } = fixture(t);
+    fs.cpSync(path.join(ROOT,'preview/main/renderer'), path.join(project,'main/renderer'), {recursive:true});
+    const passes = {skinned,morph};
+    installPerspective({project, passes, effects:{bodycam:true}});
+    const script = read('main/renderer/preview.render_script');
+    const render = read('main/renderer/preview.render');
+    for (const [kind,enabled] of Object.entries(passes)) {
+      const name = 'threefold_' + kind + '_shadow';
+      assert.equal(render.includes(name), enabled);
+      assert.equal(script.includes(name), enabled);
+      if (enabled) assert.ok(script.includes('"' + name + '", self.' + kind + '_pred, self.' + kind + '_double_pred)'));
+    }
+    assert.match(script,/render\.draw\(front,[^]*disable_state\(graphics.STATE_CULL_FACE\)[^]*render\.draw\(double,[^]*enable_state\(graphics.STATE_CULL_FACE\)/);
+  }
+});
+
+test('check input names before handing the binding file to Bob', () => {
+  const mapping = inputBindings({
+    keys:{BACKSPACE:'erase', KP_9:'nine', F12:'open'},
+    mouse:{LEFT:'pick', WHEEL_UP:'in', WHEEL_DOWN:'out'},
+    gamepad:{RSHOULDER:'aim', LPAD_RIGHT:'choose', RSTICK_UP:'up'},
+  });
+  assert.match(mapping,/KEY_KP_9/);
+  assert.match(mapping,/MOUSE_BUTTON_LEFT/);
+  assert.match(mapping,/MOUSE_WHEEL_UP/);
+  assert.doesNotMatch(mapping,/MOUSE_BUTTON_WHEEL/);
+  for (const [group, code] of [['keys','RETURN'],['keys','F13'],['keys','KeyA'],
+    ['mouse','WHEEL_LEFT'],['mouse','9'],['gamepad','RIGHT_TRIGGER'],['gamepad','LPAD_CLICK']])
+    assert.throws(() => inputBindings({[group]:{[code]:'test'}}),new RegExp(code));
+});
+
+test('component entries warn on scene hook names without touching helper modules', t => {
+  const {source, project, write, read} = fixture(t);
+  write('game.ts', [
+    'export function init() {}',
+    'export function onInput() {}',
+    'export function onWindow() {}',
+    'export function onAnimation() {}',
+    'export function fixedUpdate() {}',
+  ].join('\n'));
+  write('helper.ts', 'export function onMessage() {}');
+  const warnings = [];
+  buildComponents({source, project, entries:{'game.script':'game.ts'}, onWarning:w=>warnings.push(w)});
+  assert.equal(warnings.length,4);
+  assert.match(warnings[0], /game.ts\(2,.*TS99004.*on_input/);
+  assert.match(warnings[1], /window.set_listener/);
+  assert.match(warnings[2], /onAnimation/);
+  assert.match(warnings[3], /fixed_update/);
+  assert.match(read('game.script'),/init = component.init/);
+  assert.doesNotMatch(read('game.script'),/onInput|onWindow|onAnimation|fixedUpdate/);
 });

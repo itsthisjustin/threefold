@@ -600,8 +600,6 @@ export function normalize(root, opts = {}) {
     const id = uniqueId(meta.id || (parentId ? `${parentId}.${obj.name || obj.type.toLowerCase()}` : obj.name || 'root'));
     const zone = meta.zone || inherited.zone || null;
     const behaviour = BEHAVIOUR_KEYS.some((k) => meta[k]);
-    if (!parentId && meta.script) diagnostics.push({ level: 'error', code: 'root-script', node: where,
-      message: 'A script needs a scene object. Return new THREE.Group().add(object) to place the scripted object below the root.' });
     // A translated ShaderMaterial reads position and normal in the mesh's own space, as
     // Three.js passes them: such a mesh keeps its transform (its own game object) rather
     // than being merged into its group's space, unless the material says its shader
@@ -770,6 +768,12 @@ export function normalize(root, opts = {}) {
     objId.set(obj, id); idObj.set(id, obj);
     for (const child of obj.children) {
       if (obj.isLight && child === obj.target) continue;
+      // The neutral presentation floor belongs to the world. Exclude it
+      // from the asset's interaction bounds and independently moving group.
+      if (obj === root && child.isThreeFoldStage && parentId) {
+        visit(child, parentId, inherited);
+        continue;
+      }
       visit(child, id, { zone, group: node.group, shadow: raw?.shadow ?? inherited.shadow, viewmodel: node.in_viewmodel, pass: inherited.pass });
     }
   }
@@ -799,7 +803,19 @@ export function normalize(root, opts = {}) {
       depth: t.depthTexture ? { sampled: true, type: t.depthTexture.type === THREE.UnsignedShortType ? 16 : t.depthTexture.type === THREE.FloatType ? 32 : 24 } : t.depthBuffer ? { sampled: false, type: 24 } : null });
   }
 
-  visit(root, null, { zone: null, group: null });
+  // The first motion group is the fixed Defold world. When the returned
+  // object itself has gameplay, give it an identity parent in the IR only.
+  // Keep the real hierarchy and animation bindings rooted at the source.
+  const rootMeta = root.userData?.threefold;
+  if (root.visible && BEHAVIOUR_KEYS.some(k => rootMeta?.[k])) {
+    const world = new THREE.Group();
+    world.name = 'threefold_world';
+    const ids = new Set();
+    root.traverse(o => { if (o.userData?.threefold?.id) ids.add(slug(o.userData.threefold.id)); });
+    while (ids.has(world.name)) world.name += '_0';
+    visit(world, null, { zone: null, group: null });
+    visit(root, world.name, { zone: null, group: world.name });
+  } else visit(root, null, { zone: null, group: null });
 
   // each declared pass: its scene's objects (or a full-screen quad for a material) as nodes of
   // that pass, its camera's matrices, its target, what it clears

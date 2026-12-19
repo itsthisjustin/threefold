@@ -42,6 +42,33 @@ function settings(base, overrides) {
     .join('\n');
 }
 
+// The renderer follows the physical canvas. Input keeps its logical units.
+function displaySettings(options = {}) {
+  if (!options || typeof options !== 'object' || Array.isArray(options)) throw Error('Expected display settings');
+  const { html5ScaleMode, highDpi, maxPixelRatio, ...unknown } = options;
+  if (Object.keys(unknown).length) throw Error('Unknown display setting: ' + Object.keys(unknown)[0]);
+  const map = {};
+  if (highDpi !== undefined) {
+    if (typeof highDpi !== 'boolean') throw Error('display.highDpi must be boolean');
+    map.display = { high_dpi: highDpi ? 1 : 0 };
+  }
+  if (html5ScaleMode !== undefined) {
+    if (!['fit', 'stretch', 'downscale_fit'].includes(html5ScaleMode))
+      throw Error('display.html5ScaleMode must be fit, stretch or downscale_fit');
+    map.html5 = { scale_mode: html5ScaleMode };
+  }
+  if (maxPixelRatio !== undefined) {
+    if (!(Number.isFinite(maxPixelRatio) && maxPixelRatio > 0)) throw Error('Expected a positive display.maxPixelRatio');
+    map.html5 ??= {};
+    map.html5.max_pixel_ratio = maxPixelRatio;
+  }
+  return map;
+}
+
+export function displayOverrides(options) {
+  return settings('', displaySettings(options));
+}
+
 export function writeProjectAssets(project, config) {
   const { title, hud, sounds, bindings, data, notices, bundleId, effects, limits = {} } = config;
   if (typeof title !== 'string' || !/^[\w][\w .-]*$/.test(title)) throw Error('Invalid project title');
@@ -52,10 +79,12 @@ export function writeProjectAssets(project, config) {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, value);
   }
+  const display = displaySettings(config.display);
   const settingsMap = {
+    ...display,
     project: { title },
     bootstrap: { main_collection: '/boot.collectionc' },
-    display: { samples: config.samples ?? (effects ? 1 : 4) },
+    display: { ...display.display, samples: config.samples ?? (effects ? 1 : 4) },
   };
   if (![1, 2, 4, 8].includes(settingsMap.display.samples)) throw Error('Invalid display samples');
   if (bundleId) settingsMap.osx = { bundle_identifier: bundleId };

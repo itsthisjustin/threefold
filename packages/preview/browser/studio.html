@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ThreeFold Studio</title>
+  <link rel="icon" href="/logo.webp">
+  <link rel="stylesheet" href="/packages/preview/browser/studio.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><a id="home" href="/studio"><img src="/logo.webp" width="32" height="32" alt="">ThreeFold</a><span>Studio</span></div>
+    <div class="tools">
+      <button id="link">Copy link</button>
+      <button id="recipe">Save recipe</button>
+      <button id="model" class="primary" title="Export the visible 3D art and animation clips">Export GLB ↓</button>
+    </div>
+  </header>
+  <main>
+    <aside>
+      <label for="library" class="kicker">Library</label>
+      <select id="library"></select>
+      <div id="description"></div>
+      <div class="row">
+        <h2>Parameters</h2><button id="reset" class="flat">Reset</button>
+      </div>
+      <form id="fields" autocomplete="off"></form>
+      <div class="tools actions">
+        <button id="roll" class="primary">New seed</button>
+        <button id="mix">Vary settings</button>
+      </div>
+      <button id="load" class="flat">Load recipe…</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+    </aside>
+    <section class="work">
+      <div class="row bar">
+        <div class="tools">
+          <select id="view" aria-label="Camera view"></select>
+          <button id="orbit" aria-pressed="false">Orbit</button>
+          <button id="wire" aria-pressed="false">Wireframe</button>
+        </div>
+        <div class="tools">
+          <button id="sheet" hidden>Sprite sheet</button>
+          <button id="png">Save PNG</button>
+          <button id="pin">＋ Keep variation</button>
+        </div>
+      </div>
+      <div id="viewport" aria-busy="true">
+        <div id="screen"></div>
+        <div id="loading" role="status">Building scene…</div>
+      </div>
+      <div class="row readout">
+        <span id="summary"></span><span id="stats"></span>
+      </div>
+      <div class="row variants">
+        <h2>Variations</h2>
+        <div class="tools">
+          <button id="undo" title="Undo">↶ Undo</button>
+          <button id="redo" title="Redo">↷ Redo</button>
+        </div>
+      </div>
+      <div id="tray"></div>
+      <div class="row command">
+        <code id="command"></code><button id="copy">Copy command</button>
+      </div>
+    </section>
+  </main>
+  <div id="message" role="status" hidden></div>
+  <script type="module" src="/packages/preview/browser/studio.mjs"></script>
+</body>
+</html>

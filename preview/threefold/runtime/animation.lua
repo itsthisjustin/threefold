@@ -17,7 +17,7 @@ local function floats(s)
 end
 
 function M.init(scene)
-    M.clips, M.players, M.rest = {}, {}, {}
+    M.clips, M.players, M.rest, M.order, M.pending = {}, {}, {}, {}, nil
     for _, c in ipairs(scene.animations or {}) do
         local clip = { name = c.name, duration = c.duration, rate = c.rate, tracks = {}, events = c.events or {} }
         for _, t in ipairs(c.tracks) do
@@ -81,11 +81,39 @@ local function clip_or_error(name)
     return clip
 end
 
--- named clip events: emitted when playback crosses their time, in (a, b]
--- (a < 0 includes an event at 0); seeking emits nothing
-local function crossed(name, clip, a, b)
-    for _, e in ipairs(clip.events) do
-        if e.time > a and e.time <= b then state.event({ type = "animation_event", clip = name, event = e.name, time = e.time }) end
+-- Never call game code while iterating the player table or applying a
+-- pose. A listener may safely start another clip, even on the same mesh.
+local function signal(name, time, marker, reversed)
+    local e = { type = marker and "animation_event" or "animation_finished", clip = name,
+        time = time, event = marker, reversed = reversed or nil }
+    state.event(e)
+    M.pending = M.pending or {}
+    M.pending[#M.pending + 1] = e
+end
+
+function M.take_events()
+    local pending = M.pending
+    M.pending = nil
+    return pending
+end
+
+-- Chronological within each clip, including reverse playback. Exclude the
+-- previous pose except when entering a clip or wrapping to the next cycle.
+local function crossed(name, clip, before, after, backwards, include_start)
+    local events = clip.events
+    if backwards then
+        for i = #events, 1, -1 do
+            local e = events[i]
+            if e.time >= after and (e.time < before or include_start and e.time == before) then
+                signal(name, e.time, e.name, true)
+            end
+        end
+    else
+        for _, e in ipairs(events) do
+            if e.time <= after and (e.time > before or include_start and e.time == before) then
+                signal(name, e.time, e.name, false)
+            end
+        end
     end
 end
 
@@ -95,10 +123,11 @@ function M.play(name, opts)
     opts = opts or {}
     local speed = opts.speed or 1
     -- played backwards, a clip starts from its end unless told otherwise
+    if not M.players[name] then M.order[#M.order + 1] = name end
     M.players[name] = { clip = clip, time = opts.from or (speed < 0 and clip.duration or 0), speed = speed, loop = opts.loop == true, playing = true }
     apply(clip, M.players[name].time)
     local t = M.players[name].time
-    crossed(name, clip, t - 1e-9, t)   -- an event at the start time
+    crossed(name, clip, t, t, speed < 0, true)
 end
 
 function M.stop(name)
@@ -109,6 +138,7 @@ end
 --- Put a clip at an exact time and hold it there (paused), or keep playing from it.
 function M.seek(name, time, keep_playing)
     local clip = clip_or_error(name)
+    if not M.players[name] then M.order[#M.order + 1] = name end
     local p = M.players[name] or { clip = clip, speed = 1, loop = false }
     p.time, p.playing = time, keep_playing == true
     M.players[name] = p
@@ -121,39 +151,32 @@ function M.time(name)
 end
 
 function M.update(dt)
-    for name, p in pairs(M.players) do
+    for _, name in ipairs(M.order) do
+        local p = M.players[name]
         if p.playing then
             local before = p.time
             p.time = p.time + dt * p.speed
             local d = p.clip.duration
-            if d <= 0 then p.time = 0
-            elseif p.speed < 0 then
-                -- reversed: events are crossed backwards, in [new, before)
-                local function back(a, b) for _, e in ipairs(p.clip.events) do if e.time >= a and e.time < b then state.event({ type = "animation_event", clip = name, event = e.name, time = e.time }) end end end
-                if p.time > 0 then back(p.time, before)
-                elseif p.loop then
-                    back(0, before)
-                    for _ = 2, math.floor(-p.time / d) + 1 do back(0, d) end
-                    p.time = p.time % d
-                    back(p.time, d)
+            local backwards = p.speed < 0
+            local first, last = backwards and d or 0, backwards and 0 or d
+            local remaining = backwards and p.time or d - p.time
+            if d <= 0 then
+                p.time = 0
+                if not p.loop then p.playing = false; signal(name, 0, nil, backwards) end
+            elseif remaining > 0 then
+                crossed(name, p.clip, before, p.time, backwards)
+            else
+                crossed(name, p.clip, before, last, backwards)
+                if p.loop then
+                    local past = -remaining
+                    for _ = 1, math.floor(past / d) do crossed(name, p.clip, first, last, backwards, true) end
+                    p.time = backwards and d - past % d or past % d
+                    crossed(name, p.clip, first, p.time, backwards, true)
                 else
-                    back(0, before)
-                    p.time, p.playing = 0, false
-                    state.event({ type = "animation_finished", clip = name, reversed = true })
+                    p.time, p.playing = last, false
+                    signal(name, last, nil, backwards)
                 end
-            elseif p.loop then
-                if p.time >= d then
-                    -- wrapped (possibly several times at a long frame): the rest of this cycle, whole cycles, then the new one
-                    crossed(name, p.clip, before, d)
-                    for _ = 2, math.floor(p.time / d) do crossed(name, p.clip, -1, d) end
-                    p.time = p.time % d
-                    crossed(name, p.clip, -1, p.time)
-                else crossed(name, p.clip, before, p.time) end
-            elseif p.time >= d then
-                crossed(name, p.clip, before, d)
-                p.time, p.playing = d, false
-                state.event({ type = "animation_finished", clip = name })
-            else crossed(name, p.clip, before, p.time) end
+            end
             apply(p.clip, p.time)
         end
     end
@@ -167,7 +190,7 @@ end
 
 --- Back to the rest pose, then autoplay again (the reset command).
 function M.reset()
-    M.players = {}
+    M.players, M.order, M.pending = {}, {}, nil
     morph.reset()
     for id, r in pairs(M.rest) do
         go.set_position(r.pos, id); go.set_rotation(r.rot, id); go.set_scale(r.scl, id)

@@ -10,6 +10,7 @@ out highp vec2 var_texcoord0;
 #include "/main/shaders/threefold_wind.glsl"
 uniform vs_uniforms
 {
+    highp vec4 uv_transform;  // scale.xy and offset.zw after the authored UV transform
     highp vec4 wind;
     highp mat4 mtx_world;
     highp mat4 mtx_light;
@@ -17,7 +18,7 @@ uniform vs_uniforms
 
 void main()
 {
-    var_texcoord0 = texcoord0;
+    var_texcoord0 = texcoord0 * uv_transform.xy + uv_transform.zw;
     vec4 world = mtx_world * vec4(position.xyz, 1.0);
     world.xyz += wind_offset(world.xyz, wind);
     gl_Position = mtx_light * world;

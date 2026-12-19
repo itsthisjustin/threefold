@@ -17,12 +17,17 @@ import { deriveLighting, autoViews } from '../compiler/lighting.mjs';
 import { writeDefold } from '../compiler/backends/defold.mjs';
 import { buildScripts, resolveScript, scriptInputs } from '../scripts/build.mjs';
 import { inputBindings } from '../scripts/resources.mjs';
+import { displayOverrides } from '../compiler/project-assets.mjs';
 import { findNativeBinary } from '../preview/automation/native.mjs';
 import { launch, open, serve, findIndex, BRIDGE_SHIM } from '../preview/automation/session.mjs';
-import { INPUT_SHIM, TRACE_EVERY, RECORDING_FORMAT, RECORDING_VERSION, validateRecording, firstDivergence, frameTiming } from '../playtest/input.mjs';
+import { setStandardPad } from '../preview/tours/gamepad.mjs';
+import { INPUT_SHIM, TRACE_EVERY, RECORDING_FORMAT, RECORDING_VERSION, validateRecording, compareReplay, frameTiming } from '../playtest/input.mjs';
 import os from 'node:os';
-import { runTour } from '../preview/tours/run.mjs';
+import { runTour, tourCoverage, validateTour } from '../preview/tours/run.mjs';
 import { writeReport } from '../preview/comparisons/report.mjs';
+import { quickstarts, builtInSource, studioEntries } from './starters.mjs';
+import { generators } from '../generators/catalog.mjs';
+import { parseParameters } from '../authoring/params.mjs';
 import { startPreviewServer } from '../preview/browser/server.mjs';
 import { stage, needsStage } from '../authoring/stage.mjs';
 import { listAssets, findAsset } from '../authoring/registry.mjs';
@@ -33,7 +38,7 @@ import { checkBatchEquivalence, checkBuffers } from '../compiler/equivalence.mjs
 import { bakeBatchesAO, bakeInteriorAO } from '../compiler/ao.mjs';
 import { runToolchainCommand, TOOLCHAIN_COMMANDS } from './doctor.mjs';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+const ROOT = path.resolve(import.meta.dirname, '../..');
 const PREVIEW = path.join(ROOT, 'preview');
 const CWD = process.env.THREEFOLD_CWD || process.cwd();
 const EXT_RE = /\.(m?js|ts|mts)$/;
@@ -48,10 +53,15 @@ function die(code, message, extra = {}) {
 }
 
 function parseArgs(argv) {
-  const pos = [], flags = {}, sets = {};
+  const pos = [], flags = Object.create(null), sets = Object.create(null);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--set') { const [k, ...v] = argv[++i].split('='); sets[k] = v.join('='); }
+    if (a === '--set') {
+      const pair = argv[++i];
+      if (!pair || pair.indexOf('=') <= 0) die(2, '--set takes key=value');
+      const [k, ...v] = pair.split('=');
+      sets[k] = v.join('=');
+    }
     else if (a.startsWith('--')) {
       const [k, v] = a.slice(2).split('=');
       if (v !== undefined) flags[k] = v;
@@ -63,23 +73,9 @@ function parseArgs(argv) {
 }
 
 // --- loading sources ------------------------------------------------------------
-function typedParams(schema = {}, sets = {}) {
-  const out = {};
-  for (const [k, s] of Object.entries(schema)) out[k] = s.default;
-  for (const [k, raw] of Object.entries(sets)) {
-    const s = schema[k];
-    if (!s) die(1, `unknown parameter '${k}'. Known: ${Object.keys(schema).join(', ') || '(none)'}`);
-    let v = raw;
-    if (s.type === 'integer' || s.type === 'number') {
-      v = Number(raw);
-      if (!Number.isFinite(v) || (s.type === 'integer' && !Number.isInteger(v))) die(1, `parameter ${k}: expected ${s.type}, got '${raw}'`);
-      if (s.min !== undefined && v < s.min) die(1, `parameter ${k}: ${v} is below the minimum ${s.min}`);
-      if (s.max !== undefined && v > s.max) die(1, `parameter ${k}: ${v} is above the maximum ${s.max}`);
-    } else if (s.type === 'boolean') v = raw === 'true' || raw === '1';
-    else if (s.values && !s.values.includes(v)) die(1, `parameter ${k}: '${v}' is not one of ${s.values.join(', ')}`);
-    out[k] = v;
-  }
-  return out;
+function typedParams(schema, sets) {
+  try { return parseParameters(schema, sets); }
+  catch (err) { die(1, err.message); }
 }
 
 /** Local import graph of a source file (for cache keys). */
@@ -94,7 +90,7 @@ function dependencies(file, seen = new Set()) {
 }
 
 export async function loadSource(src, sets = {}) {
-  let file = path.resolve(CWD, src);
+  let file = builtInSource(src) || path.resolve(CWD, src);
   if (!fs.existsSync(file)) {
     // a registered asset id (furniture.cabinet)
     const a = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/.test(src) && !EXT_RE.test(src) ? await findAsset(ROOT, src) : null;
@@ -124,13 +120,17 @@ export async function loadSource(src, sets = {}) {
     views: extra.views || mod.views || {},
     player: extra.player || mod.player || null,
     bindings: extra.bindings ?? mod.bindings,
+    display: extra.display ?? mod.display,
+    saveKey: extra.saveKey ?? mod.saveKey,
     lighting: extra.lighting || mod.lighting || {},
     // Tours can follow a generated layout. Resolve before caching, inspecting
     // or recording so every consumer sees ordinary, serializable steps.
     tours: Object.fromEntries(Object.entries(extra.tours || mod.tours || {}).map(([name, build]) => {
-      const steps = typeof build === 'function' ? build(params) : build;
-      if (!Array.isArray(steps)) die(1, 'Expected an array of steps for tour ' + name);
-      return [name, steps];
+      try {
+        const steps = typeof build === 'function' ? build(params) : build;
+        validateTour(steps);
+        return [name, steps];
+      } catch (error) { die(1, 'Invalid tour ' + name + ' — ' + error.message); }
     })),
     shadows: extra.shadows ?? mod.shadows,
     ao: extra.ao ?? mod.ao,
@@ -142,24 +142,41 @@ export async function loadSource(src, sets = {}) {
   };
 }
 
+const portable = file => file.split(path.sep).join('/');
+function inside(root, file) {
+  const rel = path.relative(root, file);
+  return !path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep);
+}
+
 function cacheKey(spec) {
   const h = crypto.createHash('sha256');
   h.update(COMPILER_VERSION);
   h.update(JSON.stringify(spec.params));
-  h.update(fs.readFileSync(path.join(PREVIEW, 'input/game.input_binding')));
+  // A runtime change invalidates both a cached game and earlier tour evidence.
+  const inputs = new Map();
+  const sdkFile = file => inputs.set('sdk/' + portable(file), path.join(ROOT, file));
+  for (const file of ['preview/input/game.input_binding', 'preview/game.project', 'preview/main/preview.script',
+      'preview/threefold.texture_profiles', 'stdlib/flashlight.mjs', 'stdlib/player-bridge.lua']) sdkFile(file);
   h.update(`visual:${spec.visual}`);
   h.update(`ao:${JSON.stringify(spec.ao ?? null)}:${process.env.THREEFOLD_NO_AO ? 0 : 1}`);
-  for (const f of spec.deps.sort()) h.update(f + fs.readFileSync(f));
-  // files the source read while building (texture(), loadGLTF())
-  for (const f of [...(globalThis.__threefold_files || [])].sort()) if (fs.existsSync(f)) h.update(f + fs.readFileSync(f));
-  // gameplay scripts: every .ts the scene's folder and the standard library hold
-  for (const name of ['flashlight.mjs', 'player-bridge.lua']) h.update(fs.readFileSync(path.join(ROOT, 'stdlib', name)));
-  for (const f of scriptInputs([spec.file])) h.update(f + fs.readFileSync(f));
-  for (const dir of ['packages/scene', 'packages/compiler', 'packages/authoring', 'packages/astrobotany', 'packages/generators', 'packages/scripts', 'main/shaders', 'main/materials']) {
+  // Use the same input names and order after moving a game or its SDK.
+  // Binary assets must contribute their exact bytes, even for invalid UTF-8.
+  const source = path.dirname(spec.file);
+  for (const file of [...spec.deps, ...scriptInputs([spec.file]), ...(globalThis.__threefold_files || [])]) {
+    if (!fs.existsSync(file)) continue;
+    if (inside(path.join(ROOT, 'stdlib'), file)) sdkFile(path.relative(ROOT, file));
+    else inputs.set('scene/' + portable(path.relative(source, file)), file);
+  }
+  for (const dir of ['packages/scene', 'packages/compiler', 'packages/authoring', 'packages/astrobotany', 'packages/generators', 'packages/scripts', 'main/shaders', 'main/materials',
+      'preview/main/renderer', 'preview/threefold/runtime']) {
     for (const f of fs.readdirSync(path.join(ROOT, dir), { recursive: true }).sort()) {
       const p = path.join(ROOT, dir, f);
-      if (fs.statSync(p).isFile()) h.update(f + fs.readFileSync(p));
+      if (fs.statSync(p).isFile()) sdkFile(path.join(dir, f));
     }
+  }
+  for (const name of [...inputs.keys()].sort()) {
+    const bytes = fs.readFileSync(inputs.get(name));
+    h.update(JSON.stringify([name, bytes.length])).update(bytes);
   }
   return h.digest('hex').slice(0, 16);
 }
@@ -191,9 +208,23 @@ export function compileSpec(spec) {
       persistent: Object.values(compiled.objects).some((o) => o.persistent) || undefined,
     };
   }
+  if (spec.saveKey !== undefined) {
+    try {
+      const key = typeof spec.saveKey === 'function' ? spec.saveKey(spec.params) : spec.saveKey;
+      if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{1,96}$/.test(key))
+        throw Error('saveKey must contain 1–96 letters (A–Z, a–z), digits, underscores or hyphens');
+      compiled.saveKey = key;
+    } catch (e) { diag('error', 'saveKey', spec.id, e.message); }
+  }
+  if (spec.display !== undefined) {
+    try { compiled.displayOverrides = displayOverrides(spec.display); }
+    catch (e) { diag('error', 'display', spec.id, e.message); }
+  }
   if (spec.bindings !== undefined) {
-    try { compiled.bindings = inputBindings(spec.bindings); }
-    catch (e) { diag('error', 'bindings', spec.id, e.message); }
+    try {
+      compiled.bindings = inputBindings(spec.bindings);
+      compiled.gamepadDisconnect = spec.bindings.gamepad?.DISCONNECTED;
+    } catch (e) { diag('error', 'bindings', spec.id, e.message); }
   }
   compiled.timing = { normalize_ms: Math.round(t1 - t0), compile_ms: Math.round(performance.now() - t1) };
   return compiled;
@@ -211,7 +242,7 @@ async function compileScripts(spec, compiled, out) {
     const r = resolveScript(o.script, spec.file);
     if (r.error) { diag('error', 'script', id, r.error); continue; }
     o.script = r.key;
-    wanted.push(r);
+    wanted.push({ ...r, attached:true });
   }
   if (compiled.diagnostics.some((d) => d.code === 'script' && d.level === 'error')) return null;
   const t = performance.now();
@@ -284,6 +315,9 @@ async function compileToDefold(spec, flags) {
     project: PREVIEW, views: compiled.views, lighting: compiled.lighting, defaultView: Object.keys(spec.views)[0] || 'three_quarter',
     player: spec.player ? { spawn: spec.player.spawn, fov: spec.player.fov } : null,
   });
+  // Bob reads the scene overrides without changing the checked-in project.
+  if (compiled.displayOverrides)
+    fs.writeFileSync(path.join(PREVIEW, 'main/generated/display.project'), compiled.displayOverrides);
   // gameplay scripts: one Lua module the runtime requires (main.generated.scripts)
   fs.copyFileSync(scriptsLua, path.join(PREVIEW, 'main/generated/scripts.lua'));
   addPlayer(PREVIEW, spec.player);
@@ -332,7 +366,9 @@ function bobBundle(platform = 'wasm-web') {
   fs.mkdirSync(path.join(PREVIEW, 'build'), { recursive: true });
   const log = path.join(PREVIEW, 'build/bob.log');
   const t = performance.now();
-  const r = spawnSync(findJava(), ['-jar', path.join(ROOT, 'tools/bob.jar'), '--platform', platform, '--architectures', platform, '--variant', 'debug', '--bundle-output', dist, 'resolve', 'build', 'bundle'], { cwd: PREVIEW, encoding: 'utf8', maxBuffer: 64 << 20 });
+  const settings = 'main/generated/display.project';
+  const overrides = fs.existsSync(path.join(PREVIEW, settings)) ? ['--settings', settings] : [];
+  const r = spawnSync(findJava(), ['-jar', path.join(ROOT, 'tools/bob.jar'), ...overrides, '--platform', platform, '--architectures', platform, '--variant', 'debug', '--bundle-output', dist, 'resolve', 'build', 'bundle'], { cwd: PREVIEW, encoding: 'utf8', maxBuffer: 64 << 20 });
   fs.writeFileSync(log, (r.stdout || '') + (r.stderr || ''));
   if (r.status !== 0) {
     const lines = ((r.stdout || '') + (r.stderr || '')).split('\n').filter((l) => /ERROR|Exception|error/.test(l)).slice(0, 20);
@@ -342,7 +378,7 @@ function bobBundle(platform = 'wasm-web') {
   let current = {};
   try { current = JSON.parse(fs.readFileSync(path.join(PREVIEW, 'main/generated/current.json'), 'utf8')); } catch { /* none */ }
   const bm = buildManifest(ROOT, [path.relative(ROOT, dist)], { kind: 'build', scene: current.scene, fingerprint: current.fingerprint, platform, variant: 'debug',
-    command: `java -jar tools/bob.jar --platform ${platform} --architectures ${platform} --variant debug --bundle-output ${path.relative(ROOT, dist)} resolve build bundle`, ms: Math.round(performance.now() - t) });
+    command: `java -jar tools/bob.jar ${overrides.length ? overrides.join(' ') + ' ' : ''}--platform ${platform} --architectures ${platform} --variant debug --bundle-output ${path.relative(ROOT, dist)} resolve build bundle`, ms: Math.round(performance.now() - t) });
   fs.writeFileSync(path.join(dist, 'manifest.json'), JSON.stringify(bm, null, 1));
   const mdir = path.join(ROOT, '.threefold/manifests');
   fs.mkdirSync(mdir, { recursive: true });
@@ -433,6 +469,7 @@ commands.inspect = async ({ pos, sets }) => {
   const c = compileSpec(spec);
   const out = {
     id: spec.id, source: spec.file, params: spec.params, stats: c.stats, timing: c.timing,
+    saveKey: Object.values(c.objects).some(o => o.persistent) ? c.saveKey ?? spec.id : undefined,
     zones: c.ir.zones, materials: Object.values(c.ir.materials).map((m) => ({ id: m.id, source: m.source })),
     motion_groups: [...c.groups.values()].map((g) => ({ id: g.id, parent: g.parent, zone: g.zone })),
     batches: c.batches.map((b) => ({ id: b.id, group: b.group, zone: b.zone, material: b.material, triangles: b.triangles, sources: b.sources.length })),
@@ -442,6 +479,7 @@ commands.inspect = async ({ pos, sets }) => {
   emit(out, () => {
     const s = c.stats;
     console.log(`${spec.id}: ${s.triangles} triangles, ${s.meshes} meshes -> ${s.batches} batches${s.unlit_batches ? ` + ${s.unlit_batches} unlit (points, lines, sprites)` : ''} = ${s.draw_calls} draw calls, ${s.motion_groups} motion groups, ${s.collision_shapes} collision shapes in ${s.collision_bodies} bodies, ${s.materials} materials, ${s.lights} lights, ${s.zones} zones`);
+    if (out.saveKey) console.log('Save key:', out.saveKey);
     console.log('zones:', Object.keys(c.ir.zones).join(', ') || '(none)');
     console.log('motion groups:'); for (const g of out.motion_groups) console.log(`  ${g.id}${g.parent ? ` (in ${g.parent})` : ''}`);
     console.log('batches:'); for (const b of out.batches) console.log(`  ${b.id}  group=${b.group} zone=${b.zone || '-'} ${b.triangles} tris from ${b.sources} objects`);
@@ -508,20 +546,25 @@ async function runTours(spec, names, flags, { quiet = false, dist, offline, preb
   if (!['defold', 'browser', 'native'].includes(target)) die(2, `--target must be defold, native or browser (got ${target})`);
   const platform = target === 'native' ? NATIVE_PLATFORM : 'wasm-web';
   if (target !== 'browser' && !prebuilt) { await compileToDefold(spec, flags); if (!flags['no-build']) bobBundle(platform); else checkStaleBuild(cacheKey(spec), platform); }
+  const nativeBindings = target === 'native' && flags['native-input'] === 'actions'
+    ? fs.readFileSync(path.join(PREVIEW, 'main/generated/game.input_binding'), 'utf8') : undefined;
   const say = JSON_OUT || quiet ? () => {} : (s) => console.log(s);
   const results = [];
   for (const name of names) {
-    const sub = `tour-${name}-${target}${flags.fps ? `-${flags.fps}fps` : ''}`;
-    const outDir = names.length > 1 && flags.output ? path.join(outputDir(flags, spec, sub), sub) : outputDir(flags, spec, sub);
+    const sub = `tour-${name}-${target}${flags.viewport ? '-' + flags.viewport : ''}${flags.fps ? `-${flags.fps}fps` : ''}`;
+    // verify-build sends both engines to the same report directory. Even a
+    // single selected tour needs separate HTML5 and native evidence.
+    const baseDir = outputDir(flags, spec, sub);
+    const outDir = flags.output && (names.length > 1 || prebuilt) ? path.join(baseDir, sub) : baseDir;
     if (names.length > 1) say(`tour ${name}:`);
     let result;
     try {
       // each tour runs in a fresh page (and browser context): a fresh game
-      result = await withTarget(target, spec, (browser, base) => runTour(browser, base, spec.tours[name], { target, outDir, fps: flags.fps ? Number(flags.fps) : undefined, log: say }), { dist, offline });
+      result = await withTarget(target, spec, (browser, base) => runTour(browser, base, spec.tours[name], { target, outDir, nativeBindings, viewport: flags.viewportSize, fps: flags.fps ? Number(flags.fps) : undefined, log: say }), { dist, offline });
     } catch (e) { die(3, `tour ${name} failed to run: ${e.message}\n${(e.log || []).slice(-15).join('\n')}`); }
     fs.mkdirSync(outDir, { recursive: true });
-    fs.writeFileSync(path.join(outDir, 'tour.json'), JSON.stringify({ tour: name, scene: spec.id, visual: spec.visual, fingerprint: target !== 'browser' ? cacheKey(spec) : undefined, created: new Date().toISOString(), ...result }, null, 1));
-    results.push({ tour: name, visual: spec.visual, ...result, output: outDir });
+    fs.writeFileSync(path.join(outDir, 'tour.json'), JSON.stringify({ tour: name, scene: spec.id, viewport: flags.viewportSize, visual: spec.visual, fingerprint: target !== 'browser' ? cacheKey(spec) : undefined, created: new Date().toISOString(), ...result }, null, 1));
+    results.push({ tour: name, viewport: flags.viewportSize, visual: spec.visual, ...result, output: outDir });
     const verdict = result.ok === null ? 'UNVERIFIED' : result.ok ? 'PASSED' : 'FAILED';
     const notes = result.unverified?.length ? `; unverified: ${result.unverified.length}` : '';
     if (!JSON_OUT && !quiet) console.log(`${verdict}: tour ${name} on ${target}${spec.visual ? ` (${spec.visual} visuals)` : ''}, ${result.steps.length} steps, ${result.failures.length} failures${notes} -> ${path.relative(CWD, outDir)}`);
@@ -536,8 +579,16 @@ function tourNames(spec, flag) {
   return names;
 }
 
+function checkNativeInput(flags, verify = false) {
+  if (!Object.hasOwn(flags, 'native-input')) return;
+  if (flags['native-input'] !== 'actions') die(2, '--native-input takes actions');
+  if (verify ? flags.native === 'none' : flags.target !== 'native')
+    die(2, verify ? 'Remove --native none to test native actions' : '--native-input actions requires --target native');
+}
+
 commands.tour = async ({ pos, flags, sets }) => {
-  const spec = await loadSource(pos[0] || die(2, 'usage: threefold tour <scene> [--target defold|browser] [--tour name|all] [--visual graybox|final] [--fps n]'), sets);
+  checkNativeInput(flags);
+  const spec = await loadSource(pos[0] || die(2, 'usage: threefold tour <scene> [--target defold|browser|native] [--native-input actions] [--tour name|all] [--visual graybox|final] [--fps n] [--viewport WxH]'), sets);
   const names = tourNames(spec, flags.tour);
   const results = await runTours(spec, names, flags);
   // an unverified tour (ok: null) is neither passed nor failed: it is reported
@@ -629,7 +680,7 @@ commands.compare = async ({ pos, flags, sets }) => {
 /** Serve the built game with the bridge and the input layer (record | replay) injected. */
 function servePlaytest(mode, { host, port, onRecording, dist = path.join(PREVIEW, 'dist') } = {}) {
   const dir = findIndex(dist);
-  const shim = `<script>(${BRIDGE_SHIM})();(${INPUT_SHIM})(${JSON.stringify(mode)});` +
+  const shim = `<script>(${BRIDGE_SHIM})();(${INPUT_SHIM})(${JSON.stringify(mode)}, ${setStandardPad});` +
     (mode === 'record' ? `window.threefold_recording_sink = (r) => fetch('/__threefold/recording', { method: 'POST', body: JSON.stringify(r) }).then(() => { document.title = 'recorded'; });` : '') + `</script>`;
   return serve([['/', dir]], async (req, res) => {
     const p = new URL(req.url, 'http://x').pathname;
@@ -650,7 +701,7 @@ function servePlaytest(mode, { host, port, onRecording, dist = path.join(PREVIEW
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-');
 
 commands.record = async ({ pos, flags, sets }) => {
-  const spec = await loadSource(pos[0] || die(2, 'usage: threefold record <scene> [--drive tour] [--fixed 60] [--host 0.0.0.0 --port 8080] [--output file.json]'), sets);
+  const spec = await loadSource(pos[0] || die(2, 'usage: threefold record <scene> [--drive tour] [--viewport WxH] [--fixed 60] [--host 0.0.0.0 --port 8080] [--output file.json]'), sets);
   const rate = Number(flags.fixed || 60);
   if (!(rate > 0 && Number.isFinite(rate))) die(2, '--fixed requires a positive frame rate');
   const r = await compileToDefold(spec, flags);
@@ -665,8 +716,8 @@ commands.record = async ({ pos, flags, sets }) => {
     const bad = steps.filter((st) => !['input', 'wait', 'until', 'screenshot', 'assert'].some((k) => k in st));
     if (bad.length) die(2, `--drive: a recording is made of real input only; tour '${flags.drive}' also uses ${[...new Set(bad.map((b) => Object.keys(b)[0]))].join(', ')} (bridge steps are not input)`);
     browser = await launch();
-    const outDir = outputDir(flags.output ? {} : flags, spec, `record-${flags.drive}`);
-    const t = await runTour(browser, url, steps, { target: 'defold', outDir, log: JSON_OUT ? () => {} : (x) => console.log(x), beforeClose: async (s) => { await s.page.evaluate(() => window.threefold_stop_recording()); } });
+    const outDir = outputDir(flags.output ? {} : flags, spec, `record-${flags.drive}${flags.viewport ? '-' + flags.viewport : ''}`);
+    const t = await runTour(browser, url, steps, { target: 'defold', outDir, viewport: flags.viewportSize, log: JSON_OUT ? () => {} : (x) => console.log(x), beforeClose: async (s) => { await s.page.evaluate(() => window.threefold_stop_recording()); } });
     if (!t.ok) die(1, `the driving tour failed: ${t.failures.map((f) => f.error).join('; ')}`);
   } else if (!JSON_OUT) {
     console.log(`Recording ${spec.id} (fixed ${rate} steps/s). Open ${url}${flags.host === '0.0.0.0' ? ' (on this machine\'s address)' : ''},\nplay the game, then press F9 to stop and save. Ctrl-C aborts.`);
@@ -674,13 +725,15 @@ commands.record = async ({ pos, flags, sets }) => {
   const rec = await got;
   await browser?.close();
   server.close();
+  const project = !inside(ROOT, spec.file) || (CWD !== ROOT && inside(CWD, spec.file) && !inside(CWD, ROOT));
   const out = {
     format: RECORDING_FORMAT, version: RECORDING_VERSION, created: new Date().toISOString(),
-    scene: spec.id, source: path.relative(ROOT, spec.file), params: spec.params, visual: spec.visual, fingerprint: r.key,
+    scene: spec.id, source: portable(path.relative(project ? CWD : ROOT, spec.file)), source_base: project ? 'project' : 'sdk',
+    params: spec.params, visual: spec.visual, fingerprint: r.key,
     toolchain: toolchain(ROOT), fixed_rate: rate, bindings: 'preview/main/generated/game.input_binding', trace_every: TRACE_EVERY,
     driven_by: flags.drive ? `tour ${flags.drive}` : 'person', ...rec,
   };
-  const file = flags.output ? path.resolve(CWD, flags.output) : path.join(ROOT, 'recordings', `${spec.id}-${flags.drive || 'live'}-${stamp()}.json`);
+  const file = flags.output ? path.resolve(CWD, flags.output) : path.join(CWD, 'recordings', `${spec.id}-${flags.drive || 'live'}-${stamp()}.json`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(out, null, 1));
   emit({ ok: true, recording: file, frames: out.frames, events: out.events.length }, () => console.log(`recorded ${out.events.length} input events over ${out.frames} frames (${(out.frames / rate).toFixed(1)} s) -> ${path.relative(CWD, file)}`));
@@ -692,12 +745,15 @@ async function replayOnce(rec, { dist, offline, video } = {}) {
   const browser = await launch({ offline });
   try {
     const [w, h] = rec.viewport || [1280, 720];
-    const s = await open(browser, `http://127.0.0.1:${server.address().port}/index.html?fixed=${rec.fixed_rate}`, { target: 'defold', width: w, height: h, video: video && path.dirname(video) });
-    const res = await s.page.evaluate(([ev, until]) => window.threefold_replay(ev, until), [rec.events, rec.frames]);
-    const final = await s.run({ cmd: 'state' });
+    const s = await open(browser, `http://127.0.0.1:${server.address().port}/index.html?fixed=${rec.fixed_rate}`, {
+      target: 'defold', width: w, height: h, video: video && path.dirname(video),
+      replay: { events:rec.events, frames:rec.frames },
+    });
+    const res = await s.page.evaluate(() => window.threefold_result);
+    if (s.errors.length) throw Object.assign(new Error(s.errors.join('\n')), { log:s.log });
     let videoFile;
     if (video) { const v = s.page.video(); await s.close(); fs.renameSync(await v.path(), video); videoFile = video; }
-    return { ...res, final_state: final, video: videoFile };
+    return { ...res, video: videoFile };
   } finally { await browser.close(); server.close(); }
 }
 
@@ -712,13 +768,10 @@ function readRecording(file) {
 async function replayAgainst(rec, { dist, offline, repeat = 1, fingerprint, video } = {}) {
   const notes = [];
   if (fingerprint && fingerprint !== rec.fingerprint) notes.push(`the content changed since the recording (fingerprint ${rec.fingerprint} -> ${fingerprint}); differences may be real changes`);
-  const asRun = (st) => ({ ok: true, failures: [], steps: [], final_state: st });
   const runs = [];
   for (let i = 0; i < repeat; i++) {
     const x = await replayOnce(rec, { dist, offline, video: i === 0 ? video : undefined });
-    const differences = diffBehaviour(behaviourOf(asRun(rec.final_state)), behaviourOf(asRun(x.final_state)));
-    const first = firstDivergence(rec.trace || [], x.trace || []);
-    runs.push({ run: i + 1, frames: x.frames, dispatched: x.dispatched, equivalent: differences.length === 0 && !first, differences, first_divergence: first, final_player: x.final_state.player?.position, late: x.late, timing: frameTiming(x.times || []), video: x.video && path.relative(ROOT, x.video), trace: x.trace });
+    runs.push({ run: i + 1, frames: x.frames, dispatched: x.dispatched, ...compareReplay(rec,x), final_player: x.final_state.player?.position, late: x.late, timing: frameTiming(x.times || []), video: x.video && path.relative(ROOT, x.video), trace: x.trace });
   }
   return { ok: runs.every((x) => x.equivalent), scene: rec.scene, fixed_rate: rec.fixed_rate, events: rec.events.length, frames: rec.frames, notes, runs };
 }
@@ -728,6 +781,8 @@ function printReplay(report, rec) {
   for (const x of report.runs) {
     const end = x.final_player ? `; player ends at [${x.final_player.map((v) => v.toFixed(3)).join(', ')}]` : '';
     console.log(`${x.equivalent ? 'MATCHES ' : 'DIVERGES'} replay ${x.run}: ${x.dispatched}/${rec.events.length} events over ${x.frames} frames${end}`);
+    if (x.audio.commands) console.log(`    compared ${x.audio.commands} frame-locked sound commands`);
+    if (!x.audio.same_events) console.log('    mixer events differed in wall time or order (see audio in replay.json)');
     if (x.timing) console.log(`    frame time (presented, headless SwiftShader): median ${x.timing.median_ms} ms, p95 ${x.timing.p95_ms}, p99 ${x.timing.p99_ms}, max ${x.timing.max_ms}; ${x.timing.average_fps} fps; ${x.timing.hitches.length} hitches`);
     if (x.video) console.log(`    uncut take: ${x.video}`);
     if (x.late) console.log(`    ${x.late} events were due before the replay could start (the game started late); they were sent at once`);
@@ -738,7 +793,7 @@ function printReplay(report, rec) {
 
 async function specOfRecording(rec) {
   setVisualMode(rec.visual || 'final');
-  return loadSource(path.join(ROOT, rec.source), Object.fromEntries(Object.entries(rec.params || {}).map(([k, v]) => [k, String(v)])));
+  return loadSource(path.resolve(rec.source_base === 'project' ? CWD : ROOT, rec.source), Object.fromEntries(Object.entries(rec.params || {}).map(([k, v]) => [k, String(v)])));
 }
 
 commands.replay = async ({ pos, flags }) => {
@@ -775,10 +830,17 @@ function workspaceLeaks(dir) {
   return out;
 }
 
-const recordingsFor = (id) => (fs.existsSync(path.join(ROOT, 'recordings')) ? fs.readdirSync(path.join(ROOT, 'recordings')).filter((f) => f.endsWith('.json')).map((f) => path.join(ROOT, 'recordings', f)).filter((f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')).scene === id; } catch { return false; } }) : []);
+function recordingsFor(id) {
+  const dir = path.join(CWD, 'recordings');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort().map(f => path.join(dir, f)).filter(file => {
+    try { return JSON.parse(fs.readFileSync(file, 'utf8')).scene === id; } catch { return false; }
+  });
+}
 
 commands['verify-build'] = async ({ pos, flags, sets }) => {
-  const spec = await loadSource(pos[0] || die(2, 'usage: threefold verify-build <scene> [--tour all|name] [--recording file|none] [--keep]'), sets);
+  checkNativeInput(flags, true);
+  const spec = await loadSource(pos[0] || die(2, 'usage: threefold verify-build <scene> [--tour all|name] [--recording file|none] [--native none|--native-input actions] [--keep]'), sets);
   const r = await compileToDefold(spec, flags);
   if (!flags['no-build']) bobBundle(); else checkStaleBuild(r.key);
   const bm = JSON.parse(fs.readFileSync(path.join(PREVIEW, 'dist/manifest.json'), 'utf8'));
@@ -799,7 +861,7 @@ commands['verify-build'] = async ({ pos, flags, sets }) => {
   const launchCmd = `npx http-server ${path.relative(ROOT, dist) || '.'} (any static web server), then open index.html`;
   // 3. the gameplay proofs, against the clean copy
   const names = flags.tour === 'none' ? [] : tourNames(spec, flags.tour || 'all');
-  const tours = names.length ? await runTours(spec, names, { ...flags, output: path.join(outputDir({}, spec, 'verify-build')) }, { quiet: true, dist, offline: true, prebuilt: true }) : [];
+  const tours = names.length ? await runTours(spec, names, { ...flags, target: 'defold', output: path.join(outputDir({}, spec, 'verify-build')) }, { quiet: true, dist, offline: true, prebuilt: true }) : [];
   for (const t of tours) check(`tour ${t.tour} (offline, clean copy)`, t.ok, t.ok ? `${t.steps.length} steps` : t.failures.map((f) => f.error).join('; '));
   if (!tours.length) unverified.push('no tours ran');
   const recFiles = flags.recording === 'none' ? [] : flags.recording ? [path.resolve(CWD, flags.recording)] : recordingsFor(spec.id);
@@ -811,9 +873,9 @@ commands['verify-build'] = async ({ pos, flags, sets }) => {
     replays.push({ recording: path.relative(ROOT, f), ...rep });
     check(`replay ${path.basename(f)} (offline, clean copy)`, rep.ok, rep.ok ? `${rec.events.length} input events, ${rec.frames} frames` : rep.runs.flatMap((x) => [...x.differences, ...(x.first_divergence ? [`first divergence at frame ${x.first_divergence.frame}`] : [])]).slice(0, 4).join('; '));
   }
-  if (!recFiles.length) unverified.push('no input recording for this scene (threefold record)');
-  const persistence = Object.entries(spec.tours).some(([, steps]) => steps.some((st) => 'reload' in st));
-  if (!persistence) unverified.push('persistence: no tour reloads the game');
+  if (!replays.length) unverified.push('no input recording replayed for this scene (threefold record)');
+  const coverage = tourCoverage(spec.tours, tours);
+  if (!coverage.persistence) unverified.push('persistence: no successful assertion after a reload in the selected tours');
 
   // 4. the native desktop bundle, the same way: clean copy, integrity, tours
   let native = null;
@@ -833,15 +895,15 @@ commands['verify-build'] = async ({ pos, flags, sets }) => {
       check(`native tour ${t.tour} (clean copy)`, t.ok, t.ok ? `${t.steps.length} steps` : t.failures.map((f) => f.error).join('; '));
       if (t.unverified?.length) unverified.push(...t.unverified.map((u) => `native tour ${t.tour}: ${u}`));
     }
-    if (recFiles.length) unverified.push('native replays: recordings are replayed as real input, which a native build cannot receive here (Accessibility permission)');
+    if (replays.length) unverified.push('native replays: recordings run through the HTML5 event listeners only');
     unverified.push('native: the network is not blocked for the native process (the HTML5 runs are offline)');
     native = { platform: NATIVE_PLATFORM, command: nbm.command, files: nbm.resources.length, bytes: nbm.resources.reduce((a, x) => a + x.bytes, 0), launch: `open the .app in ${path.relative(ROOT, distFor(NATIVE_PLATFORM))}`, tours: ntours.map((t) => ({ tour: t.tour, ok: t.ok, unverified: t.unverified, output: path.relative(ROOT, t.output) })) };
   }
-  unverified.push('console bundles (need Defold\'s licensed console SDKs)', 'fonts (ThreeFold draws no text; a game\'s own UI is its to verify)');
+  unverified.push('console bundles (need Defold\'s licensed console SDKs)', 'text legibility and font rendering on target devices');
   // sound (sound() in threefold/authoring): verified only by tours that assert what plays or what the mixer produced
   let sounds = 0;
   try { sounds = (JSON.parse(fs.readFileSync(path.join(ROOT, 'generated', spec.id, 'scene.ir.json'), 'utf8')).audio || []).length; } catch { /* no IR: nothing to say */ }
-  if (sounds && !/"(audio|sounds)"\s*:/.test(JSON.stringify(spec.tours || {}))) unverified.push(`audio: the scene has ${sounds} sound(s) but no tour asserts \`sounds\` or \`audio\` levels`);
+  if (sounds && !coverage.audio) unverified.push(`audio: the scene has ${sounds} sound(s) but no selected tour successfully asserts \`sounds\` or \`audio\` levels`);
   if (!flags.keep) fs.rmSync(clean, { recursive: true, force: true });
   const ok = checks.every((c) => c.status === 'passed');
   const report = { ok, created: new Date().toISOString(), scene: spec.id, fingerprint: r.key, build: { platform: bm.platform, variant: bm.variant, command: bm.command, files: bm.resources.length, bytes: bm.resources.reduce((a, x) => a + x.bytes, 0) }, toolchain: bm.toolchain, launch: launchCmd, clean_dir: flags.keep ? clean : '(removed)', offline: true, checks, tours: tours.map((t) => ({ tour: t.tour, ok: t.ok, output: path.relative(ROOT, t.output) })), replays, native, unverified };
@@ -1186,27 +1248,23 @@ commands.preview = async ({ pos, sets, flags }) => {
   console.log(`ThreeFold preview of ${spec.id}: http://127.0.0.1:${server.address().port}/  (edit the source and reload; Ctrl-C to stop)`);
 };
 
-// Each starter uses the same source in the SDK and in a standalone project.
-const quickstarts = {
-  bellwether: {
-    title: 'Bellwether', view: 'desk,bench,workshop',
-    controls: 'Walk with WASD, look with the mouse, and press E at the terminal to toggle its screen. F toggles the chest light.',
-    files: ['bellwether/interior.js', 'bellwether/station.js', 'bellwether/terminal.js', 'bellwether/textiles.js', 'scripts/terminal.ts'],
-  },
-  skate: {
-    title: 'After Hours', view: 'hero',
-    controls: 'Swipe up for an ollie, sideways for a flip or down for a shove-it. Tap when the deck levels out to catch it. Land all four tricks.',
-    files: ['lib/showcase.js', 'scripts/skate.ts'],
-  },
-  sidescroller: {
-    title: 'Pixel Vale', view: 'hero',
-    controls: 'Move with A/D, jump with W and strike with E. Clear the battlements. F restarts.',
-  },
-  wave_shooter: {
-    title: 'Last Stop', view: 'hero',
-    controls: 'Move with WASD and press E to fire at the nearest zombie. Survive the wave. F restarts.',
-  },
-  room: { title: 'Desk lamp and crate', view: 'overview,desk', controls: 'Walk with WASD, look with the mouse and press E to use the lamp or crate.' },
+commands.studio = async ({ pos, flags, sets }) => {
+  let selected = pos[0] || 'gen.deck';
+  if (Object.hasOwn(generators, selected)) selected = 'gen.' + selected;
+  if (Object.hasOwn(quickstarts, selected)) selected = 'starter.' + selected;
+  const custom = !builtInSource(selected);
+  const spec = await loadSource(selected, sets);
+  // Serve a custom project by itself, with exactly the same file roots as
+  // preview. No file paths can be chosen by the web client.
+  const entries = custom ? [{
+    id: 'project', name: spec.id, file: spec.file, sourceId: pos[0],
+    schema: (await import(pathToFileURL(spec.file).href)).params || {},
+  }] : await studioEntries();
+  if (custom) selected = 'project';
+  const studio = { selected, entries, initial: spec.params };
+  const server = await startPreviewServer({ root: ROOT, source: spec.file, studio, port: Number(flags.port || 0) });
+  const url = 'http://127.0.0.1:' + server.address().port + '/studio';
+  emit({ ok: true, url }, () => console.log('ThreeFold Studio at ' + url + ' (Ctrl-C to stop)'));
 };
 
 commands.play = async ({ pos, flags, sets }) => {
@@ -1220,13 +1278,19 @@ commands.play = async ({ pos, flags, sets }) => {
 };
 
 commands.list = async ({ pos }) => {
+  if (pos[0] === 'generators') {
+    const entries = Object.entries(generators).map(([key, value]) => ({ id: 'gen.' + key, ...value }));
+    return emit({ ok: true, generators: entries }, () => {
+      for (const entry of entries) console.log(entry.id.padEnd(22) + entry.name + ' (' + quickstarts[entry.starter].title + ')');
+    });
+  }
   if (pos[0] === 'quickstarts') {
-    const entries = Object.entries(quickstarts).map(([id, { title, controls }]) => ({ id, title, controls }));
+    const entries = Object.entries(quickstarts).map(([id, { title, controls, controller }]) => ({ id, title, controls, controller }));
     return emit({ ok: true, quickstarts: entries }, () => {
       for (const { id, title } of entries) console.log(id.padEnd(16) + title + (id === 'bellwether' ? ' (default)' : ''));
     });
   }
-  if ((pos[0] || 'assets') !== 'assets') die(2, 'usage: threefold list assets|quickstarts');
+  if ((pos[0] || 'assets') !== 'assets') die(2, 'usage: threefold list assets|quickstarts|generators');
   const assets = await listAssets(ROOT);
   emit({ ok: true, assets: assets.map((a) => ({ id: a.id, description: a.description, file: path.relative(ROOT, a.file) })) }, () => {
     for (const a of assets) console.log(`${a.id.padEnd(26)} ${a.description}`);
@@ -1246,10 +1310,18 @@ commands.describe = async ({ pos }) => {
   });
 };
 
-commands.init = async ({ pos, flags }) => {
+commands.init = async ({ pos, flags, sets }) => {
   const choice = Object.hasOwn(flags, 'quickstart') ? flags.quickstart : 'bellwether';
   if (!Object.hasOwn(quickstarts, choice)) die(2, 'choose --quickstart ' + Object.keys(quickstarts).join('|'));
   const starter = quickstarts[choice];
+  const custom = Object.keys(sets).length > 0;
+  let defaults;
+  if (custom) {
+    const file = builtInSource('starter.' + choice);
+    const schema = file ? (await import(pathToFileURL(file).href)).params : {};
+    const values = typedParams(schema, sets);
+    defaults = Object.fromEntries(Object.keys(sets).map(k => [k, values[k]]));
+  }
   const dirArg = pos[0] || '.';
   const targetDir = path.resolve(CWD, dirArg);
   const name = path.basename(targetDir).toLowerCase().replace(/[^a-z0-9-_]/g, '-') || 'my-threefold-game';
@@ -1282,6 +1354,7 @@ commands.init = async ({ pos, flags }) => {
       tour: 'threefold tour scenes/main.js --tour all',
       compare: 'threefold compare scenes/main.js --views ' + starter.view,
       preview: 'threefold preview scenes/main.js',
+      studio: 'threefold studio scenes/main.js',
     },
     dependencies: {
       three: '0.187.0',
@@ -1296,8 +1369,21 @@ commands.init = async ({ pos, flags }) => {
       ? fs.readdirSync(path.join(ROOT, 'scenes', soundDir)).filter(f => /\.(ogg|wav|md)$/i.test(f)).sort().map(f => soundDir + '/' + f)
       : [];
     for (const file of ['quickstart_' + choice + '.js', 'lib/soundtrack.js', ...files, ...audio]) {
-      const dest = file.startsWith('quickstart_') ? 'main.js' : file;
+      const dest = file.startsWith('quickstart_') ? (custom ? 'starter.js' : 'main.js') : file;
       created.push(write('scenes/' + dest, fs.readFileSync(path.join(ROOT, 'scenes', file))));
+    }
+    if (custom) {
+      created.push(write('scenes/main.js', `// Studio recipe. Edit the values here or override them with --set.
+import build, { params as schema } from './starter.js';
+export * from './starter.js';
+
+const recipe = ${JSON.stringify(defaults, null, 2)};
+export const params = Object.fromEntries(Object.entries(schema).map(([key, field]) =>
+  [key, { ...field, default: recipe[key] ?? field.default }]));
+export default function main(options = {}) {
+  return build({ ...recipe, ...options });
+}
+`));
     }
   } else {
   created.push(write('scenes/main.js', `import * as THREE from 'three';
@@ -1385,7 +1471,6 @@ export const tours = {
   created.push(write('scripts/lamp.ts', `import { defineScript, emit, setLight } from 'threefold/runtime';
 
 export default defineScript<{ light: string; intensity: number }, { on: boolean }>({
-  persist: ['on'],
   init(self) {
     self.state.on = false;
     setLight(self.props.light, 0);
@@ -1407,7 +1492,7 @@ export default defineScript<{ light: string; intensity: number }, { on: boolean 
 Run \`npm run build\` for the native release or \`npm run build -- --target html5\` for the web.
 Keep project resources in \`threefold.config.ts\`. See \`docs/components.md\` in the SDK checkout.
 Write gameplay, camera logic, UI and saves in TypeScript with \`defineScript\`
-from \`threefold/runtime\`. Follow the existing script binding in \`scenes/main.js\`.
+from \`threefold/runtime\`. Follow the existing script binding in \`scenes/main.js\` or its imported starter.
 Do not handwrite game Lua or Defold scripts, patch generated files or replace
 the SDK host. Report missing capabilities and implement reusable support in
 ThreeFold when SDK work is in scope. Check that \`npx threefold validate scenes/main.js --json\`
@@ -1415,7 +1500,7 @@ lists your entry points in \`scripts\` and prove behavior with a Defold tour.
 
 ## ${starter.title}
 
-Run \`npm run play\` and open the local URL. ${starter.controls}
+Run \`npm run play\` and open the local URL. ${starter.controls}${starter.controller ? '\n\n**Controller** — ' + starter.controller : ''}
 
 This game is built with **ThreeFold**: Three.js scenes in \`scenes/\` and
 TypeScript gameplay scripts in \`${choice === "room" ? "scripts" : "scenes/scripts"}/\`, compiled to native Defold and
@@ -1432,6 +1517,7 @@ npx threefold validate scenes/main.js               # compile & type-check
 npm run render                                      # screenshots -> artifacts/main/defold/
 npx threefold tour scenes/main.js --tour all        # verify gameplay in real Defold
 npx threefold compare scenes/main.js                # browser vs Defold visual diff
+npm run studio                                      # edit a variation and export art
 npx threefold preview scenes/main.js                # live Three.js preview
 npx threefold schema metadata                       # full userData.threefold schema
 npx threefold help                                  # all CLI commands
@@ -1495,15 +1581,16 @@ commands.help = async () => {
 usage: threefold <command> [args] [--json]
 
   <source> is a scene or asset file (.js .mjs .ts) or a registered asset id
-  (furniture.cabinet). Parameters: --set key=value (typed from its params).
+  (furniture.cabinet), generator (gen.deck) or game (starter.skate). Parameters: --set key=value (typed from its params).
 
 project & agents
-  init [dir] [--quickstart id] [--force]  scaffold a game (default: bellwether)
+  init [dir] [--quickstart id] [--set key=value] [--force]  scaffold a game (default: bellwether)
   list quickstarts                available starter games
   play <scene> [--host h] [--port n]         build and serve the playable Defold HTML5 bundle locally
   skill [show|install [dir]]      show or install the portable ThreeFold Agent Skill (--claude | --project)
 
 discover
+  list generators                 procedural source IDs and related starters
   list assets                     registered asset constructors (assets/)
   describe <asset-id>             parameters: type, default, limits, description
   schema metadata                 the userData.threefold schema (JSON)
@@ -1519,17 +1606,17 @@ build and look
   build <source>                  compile, then bundle with bob (HTML5)
   render <source> [--target defold|browser] [--views a,b|all|orbit] [--output dir|file.png] [--no-build]
                                   screenshots (artifacts/<id>/<target>/<view>.png)
-  tour <source> [--tour name|all] [--target defold|browser] [--visual graybox|final] [--fps n]
+  tour <source> [--tour name|all] [--target defold|browser|native] [--native-input actions] [--visual graybox|final] [--fps n] [--viewport WxH]
                                   scripted walkthrough: walk, look, use, assert, screenshot
   compare <source> [--views a,b]  browser vs Defold report (artifacts/<id>/comparison.html)
-  verify-build <scene> [--tour all|name|none] [--recording file|none] [--keep]
+  verify-build <scene> [--tour all|name|none] [--recording file|none] [--native none|--native-input actions] [--keep]
                                   copy the bundle to a clean directory, check hashes, launch it offline,
                                   run the tours and recordings against it
   evidence <scene> [--reviewed "note"]
                                   the unified evidence report (missing or stale evidence is not a pass)
   checkpoint save <scene> [--next "..." --accept "..."] | verify [latest|previous] | compare | restore [name]
                                   keep the last two verified playable builds with source, evidence, NEXT.md
-  record <scene> [--drive tour] [--fixed 60] [--host h --port n]
+  record <scene> [--drive tour] [--viewport WxH] [--fixed 60] [--host h --port n]
                                   record a person's input (F9 stops), or a tour made of real input
   replay <recording.json> [--repeat n] [--video]
                                   replay it through the game's input listeners; compare state and trace
@@ -1542,6 +1629,7 @@ build and look
                                   anchors, collision fit) and write a normalised copy; the original stays
   compare <source> --behavior [--tour name|all]
                                   art substitution: run the tours with graybox and final visuals, diff behaviour
+  studio [generator|starter|scene] interactive scene parameters, seed history and export
   preview <source> [--port n]     live browser preview (orbit, overlays, reload to see edits)
 
 toolchain
@@ -1575,8 +1663,18 @@ async function main() {
   const cmd = !cmd0 || cmd0 === '--help' || cmd0 === '-h' || rest.includes('--help') ? 'help' : cmd0;
   // the toolchain check and the material inventory
   if (TOOLCHAIN_COMMANDS.has(cmd)) return runToolchainCommand(cmd, rest);
+  JSON_OUT = rest.includes('--json'); // malformed --set must also report JSON
   const args = parseArgs(rest);
-  JSON_OUT = !!args.flags.json;
+  JSON_OUT ||= !!args.flags.json;
+  if (Object.hasOwn(args.flags, 'viewport')) {
+    if ((cmd !== 'tour' || args.flags.target && args.flags.target !== 'defold') &&
+        (cmd !== 'record' || !args.flags.drive))
+      die(2, '--viewport applies to HTML5 tours and record --drive');
+    const match = /^([1-9]\d*)x([1-9]\d*)$/.exec(args.flags.viewport);
+    if (!match || !Number.isSafeInteger(+match[1]) || !Number.isSafeInteger(+match[2]))
+      die(2, '--viewport takes width and height in pixels, for example 390x844');
+    args.flags.viewportSize = { width: +match[1], height: +match[2] };
+  }
   if (args.flags.visual) {
     try { setVisualMode(args.flags.visual); } catch (e) { die(2, e.message); }
   }

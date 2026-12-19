@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { stripTypeScriptTypes, createRequire } from 'node:module';
 import { serve } from '../automation/session.mjs';
 
-export async function startPreviewServer({ root, source, sets = {}, port = 0, visual = 'final' }) {
+export async function startPreviewServer({ root, source, sets = {}, port = 0, visual = 'final', studio }) {
   // A standalone quickstart keeps its imports beside the scene. Serve just
   // that directory under /src/ and keep the SDK packages under /packages/.
   const sourceRoot = path.relative(root, source).startsWith('..') ? path.dirname(source) : root;
@@ -29,12 +29,34 @@ export async function startPreviewServer({ root, source, sets = {}, port = 0, vi
   const handler = async (req, res) => {
     const url = new URL(req.url, 'http://x');
     const p = url.pathname;
+    const library = /^\/stdlib\/(atlas|heightfield|clearance|picking|arc-length)$/.exec(p);
+    if (library) {
+      res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' });
+      res.end(stripTypeScriptTypes(fs.readFileSync(path.join(root, 'stdlib', library[1] + '.ts'), 'utf8')));
+      return true;
+    }
     if (/^\/generators\/[\w-]+$/.test(p)) {
       res.writeHead(302, { Location: '/packages' + p + '.mjs' });
       res.end();
       return true;
     }
-    if (p === '/' || p === '/index.html') {
+    if (studio && p === '/logo.webp') {
+      res.writeHead(200, { 'Content-Type': 'image/webp' });
+      res.end(fs.readFileSync(path.join(root, 'site/images/logo.webp')));
+      return true;
+    }
+    if (studio && p === '/studio') {
+      res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+      res.end(fs.readFileSync(path.join(root, 'packages/preview/browser/studio.html')));
+      return true;
+    }
+    if (studio && p === '/api/studio.json') {
+      json(res, { ...studio, entries: studio.entries.map(({ file, ...entry }) => ({
+        ...entry, source: '/src/' + path.relative(sourceRoot, file).split(path.sep).join('/'),
+      })) });
+      return true;
+    }
+    if (p === '/' || p === '/index.html' || (studio && p === '/preview.html')) {
       res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
       res.end(fs.readFileSync(path.join(root, 'packages/preview/browser/index.html')));
       return true;
@@ -66,6 +88,7 @@ export async function startPreviewServer({ root, source, sets = {}, port = 0, vi
   };
   const server = await serve([
     ...optional,
+    ...(studio ? [['/fonts/', path.join(root, 'site/fonts')]] : []),
     ['/node_modules/', path.join(root, 'node_modules')],
     ['/packages/', path.join(root, 'packages')],
     ['/stdlib/', path.join(root, 'stdlib')],

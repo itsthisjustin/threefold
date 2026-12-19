@@ -173,3 +173,24 @@ export function deck({ seed = 194, width = .224, kick = .043, concave = .007, pr
   b.root.name = 'Maple deck';
   return b.root;
 }
+
+// Studio framing uses the same model you can place in your own scene.
+export const params = deckParams;
+export const id = 'deck';
+export const views = {
+  graphic: { eye: [.31, -.76, .72], target: [0, 0, 0], fov: 32 },
+  grip: { eye: [.29, .61, 1.08], target: [0, 0, 0], fov: 29 },
+  profile: { eye: [0, .06, 1.11], target: [0, -.01, 0], fov: 30 },
+};
+export const stage = false;
+export default function specimen(options) {
+  const root = new THREE.Scene();
+  root.background = new THREE.Color(0x20202a);
+  root.add(deck(options), new THREE.HemisphereLight(0xffedd0, 0xffdac7, 1.8));
+  const rim = new THREE.DirectionalLight(0xffedd0, 2.4);
+  rim.position.set(-2, -3, 1);
+  const top = new THREE.PointLight(0xbfdeff, 16, 6);
+  top.position.set(1, 3, -.2);
+  root.add(rim, top);
+  return root;
+}

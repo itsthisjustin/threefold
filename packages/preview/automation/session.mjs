@@ -11,8 +11,9 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { observeAudioOutput } from './audio.mjs';
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.ts': 'text/javascript', '.bin': 'application/octet-stream' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.md': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.ts': 'text/javascript', '.bin': 'application/octet-stream' };
 
 /** Serve files: routes is [[urlPrefix, dir], ...]; handler(req,res) for dynamic routes returns true if handled. */
 export function serve(routes, handler, { host = '127.0.0.1', port = 0 } = {}) {
@@ -62,7 +63,7 @@ export async function launch({ offline = false } = {}) {
 }
 
 /** Open a page and wait for readiness. target: 'defold' | 'browser'. */
-export async function open(browser, url, { target, width = 1280, height = 720, timeout = 90000, video } = {}) {
+export async function open(browser, url, { target, width = 1280, height = 720, timeout = 90000, video, audioOutput, controller, replay } = {}) {
   // video: a directory; the page is recorded uncut (webm) until it closes
   const page = await browser.newPage({ viewport: { width, height }, ...(video ? { recordVideo: { dir: video, size: { width, height } } } : {}) });
   const log = [], errors = [];
@@ -72,6 +73,9 @@ export async function open(browser, url, { target, width = 1280, height = 720, t
   });
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   if (target === 'defold') await page.addInitScript(BRIDGE_SHIM);
+  if (replay) await page.addInitScript(tape => { window.threefold_tape = tape; }, replay);
+  if (target === 'defold' && controller) await page.addInitScript(controller, null);
+  if (target === 'defold' && audioOutput) await page.addInitScript(observeAudioOutput);
   page.on('response', (r) => { if (r.status() >= 400) errors.push(`HTTP ${r.status()} ${r.url()}`); });
   page.on('requestfailed', (r) => errors.push(`request failed: ${r.url()} (${r.failure()?.errorText})`));
   await page.goto(url);
@@ -87,12 +91,20 @@ export async function open(browser, url, { target, width = 1280, height = 720, t
   return {
     page, log, errors,
     async run(cmd, ms = 60000) {
-      const r = await Promise.race([
-        page.evaluate((c) => window.threefold.run(c), cmd),
-        new Promise((_, rej) => setTimeout(() => rej(new Error(`command ${cmd.cmd} timed out after ${ms} ms`)), ms)),
-      ]);
-      if (errors.length) throw Object.assign(new Error(errors.join('\n')), { log });
-      return r;
+      let timer;
+      try {
+        const result = await Promise.race([
+          page.evaluate((c) => window.threefold.run(c), cmd),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`command ${cmd.cmd} timed out after ${ms} ms`)), ms);
+          }),
+        ]);
+        if (errors.length) throw Object.assign(new Error(errors.join('\n')), { log });
+        return result;
+      } finally {
+        // A long tour can issue thousands of short state queries.
+        clearTimeout(timer);
+      }
     },
     async screenshot(file) {
       fs.mkdirSync(path.dirname(file), { recursive: true });

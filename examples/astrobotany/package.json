@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "studio": "threefold studio greenhouse.js",
     "play": "threefold play greenhouse.js",
     "preview": "threefold preview greenhouse.js",
     "validate": "threefold validate greenhouse.js",

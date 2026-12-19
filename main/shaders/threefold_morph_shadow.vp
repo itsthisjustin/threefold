@@ -9,6 +9,7 @@ out highp vec2 var_texcoord0;
 
 uniform vs_uniforms
 {
+    highp vec4 uv_transform;  // scale.xy and offset.zw after the authored UV transform
     highp mat4 mtx_world;
     highp mat4 mtx_light;
     highp vec4 morph_info;
@@ -24,6 +25,6 @@ void main()
 {
     vec3 p = position.xyz, n = vec3(0.0, 1.0, 0.0);
     apply_morph(p, n);
-    var_texcoord0 = texcoord0;
+    var_texcoord0 = texcoord0 * uv_transform.xy + uv_transform.zw;
     gl_Position = mtx_light * (mtx_world * vec4(p, 1.0));
 }

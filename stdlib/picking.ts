@@ -53,6 +53,19 @@ export function screenRay(frame: PickingFrame, u: number, v: number) {
     : { origin: frame.origin, direction: unit(p.x,p.y,p.z) }
 }
 
+/** Inverse of projectPoint. Depth is measured along the camera's forward
+ * axis, so points at a common depth lie on a plane facing the camera. */
+export function screenPoint(frame: PickingFrame, u: number, v: number, depth: number) {
+  if (!(depth > 0 && depth < Infinity)) throw new Error('Expected a positive screen depth')
+  const scale = frame.ortho ? 1 : depth
+  const center = {
+    x: frame.origin.x + frame.forward.x * depth,
+    y: frame.origin.y + frame.forward.y * depth,
+    z: frame.origin.z + frame.forward.z * depth,
+  }
+  return offset(center, frame.right, frame.up, (u-.5)*frame.width*scale, (v-.5)*frame.height*scale)
+}
+
 /** Return unclamped screen coordinates and axial depth. Reject points on or behind the eye plane. */
 export function projectPoint(frame: PickingFrame, point: Point3) {
   const delta = { x: point.x-frame.origin.x, y: point.y-frame.origin.y, z: point.z-frame.origin.z }

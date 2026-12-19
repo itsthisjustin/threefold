@@ -112,11 +112,45 @@ export function furnish({ b, box, mat, detail }) {
     for (const s of [-1, 1]) metal([x + s * 0.092, y, z], [x + s * 0.092, y, z + 0.045], 0.011);
     metal([x - 0.097, y, z + 0.044], [x + 0.097, y, z + 0.044], 0.013);
   }
-  function pedestal(x, w, color) {
+  function pedestal(x, w, color, parts=false) {
     box(black, x, 0.071, 0.48, w - 0.05, 0.14, 0.72);
-    box(color, x, 0.467, 0.48, w, 0.72, 0.799, 0.012);
+    if (parts) {
+      // The top drawer has a hollow bay. All dimensions below are local to it.
+      box(color,x,.339,.48,w,.464,.799,.009);
+      for (const sign of [-1,1]) box(color,x+sign*(w/2-.01),.69,.48,.019,.237,.799,.004);
+      box(black,x,.69,.09,w-.04,.23,.022);
+    } else box(color, x, 0.467, 0.48, w, 0.72, 0.799, 0.012);
     for (let i = 0; i < 3; i++) {
       const y = 0.234 + i * 0.228;
+      if (parts && i===2) {
+        b.moving('partsTray',[x,y,.891],{
+          script:'./scripts/tray.ts', props:{axis:[0,0,1],distance:.392,duration:.41},
+          container:{capacity:1},
+        },()=>{
+          box(color,0,0,0,w-.026,.218,.032,.005);
+          box(iron,0,.058,.022,.173,.046,.009,.003);
+          const label=print(512,128,c=>{
+            c.fillStyle='#eeb961'; c.fillRect(0,0,512,128);
+            c.fillStyle='#462214'; c.font='bold 93px monospace'; c.fillText('FUSES',100,95);
+          });
+          b.panel(label,[0,.058,.027],.159,.039);
+          pull(0,-.013,.018);
+          box(iron,0,-.088,-.27,w-.055,.018,.518,.003);
+          for (const sign of [-1,1]) box(iron,sign*(w/2-.035),-.009,-.269,.012,.148,.502);
+          box(iron,0,-.009,-.514,w-.065,.148,.012);
+          box(khaki,0,-.074,-.187,.35,.011,.273,.003);
+          b.moving('spareFuse',[0,-.033,-.161],{script:'./scripts/fuse.ts'},()=>{
+            box(0xe23e29,0,0,0,.161,.059,.082,.008);
+            for (const sign of [-1,1]) {
+              box(chrome,.074*sign,0,0,.032,.065,.088,.004);
+              box(0xcaa156,.095*sign,0,0,.03,.014,.05);
+            }
+            box(cream,0,.03,0,.076,.002,.048);
+            box(red,0,.032,0,.056,.002,.008);
+          });
+        });
+        continue;
+      }
       box(color, x, y, 0.891, w - 0.026, 0.218, 0.032, 0.005);
       box(iron, x, y + 0.058, 0.913, 0.129, 0.042, 0.009, 0.003);
       box(cream, x, y + 0.058, 0.92, 0.116, 0.028, 0.005);
@@ -190,7 +224,7 @@ export function furnish({ b, box, mat, detail }) {
     box(0xb7ac97, -0.28, h - 0.043, 0.49, 1.61, 0.086, 0.976, 0.012);
     pedestal(-1.49, 0.52, olive);
     pedestal(-3.37, 0.58, olive);
-    pedestal(0.26, 0.46, 0x9f9788);
+    pedestal(0.26, 0.46, 0x9f9788, true);
     box(iron, -0.99, 0.423, 0.488, 0.076, 0.836, 0.822);
     caseBox(-2.15, 0.03, 0.61, 0.66, 0.6, 0x625e50);
     caseBox(-2.8, 0.03, 0.655, 0.554, 0.57, iron);

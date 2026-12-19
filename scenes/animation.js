@@ -52,7 +52,16 @@ function clips() {
   const raise = new THREE.AnimationClip('raise', 1.5, [
     new THREE.VectorKeyframeTrack('flag.position', [0, 1.5], [-1.6, 0.4, 1.2, -1.6, 1.5, 1.2]),
   ]);
-  return [turn, spin, bob, pulse, raise];
+  // A short stroke, then a latch whose position changes on its final key.
+  const stroke = new THREE.AnimationClip('stroke', .015, [
+    new THREE.VectorKeyframeTrack('flag.position', [0, .015], [-1.6, .4, 1.2, -1.6, .95, 1.2]),
+  ]);
+  const latch = new THREE.AnimationClip('latch', .125, [
+    new THREE.VectorKeyframeTrack('flag.position', [0, .125], [-1.6, .95, 1.2, -1.6, 1.5, 1.2], THREE.InterpolateDiscrete),
+  ]);
+  const cue = new THREE.AnimationClip('cue', .08, []);
+  cue.userData = {threefold:{events:[{name:'locked',time:.08}]}};
+  return [turn, spin, bob, pulse, raise, stroke, latch, cue];
 }
 
 export default function animationTest() {
@@ -165,6 +174,17 @@ export const tours = {
     { animation: { clip: 'raise', loop: false } },
     { wait: 2.2 },
     { assert: { animations: { raise: { playing: false } }, events: [{ type: 'animation_finished', clip: 'raise' }], objects: { flag: { position: [-1.6, 1.5, 1.2] } }, counts: { animation_finished: 1 } } },
+  ],
+  timing: [
+    { animation: { clip:'stroke', loop:false } }, { wait:.13 },
+    { assert: { objects:{ flag:{ position:[-1.6,.95,1.2] } }, animations:{ stroke:{playing:false} } } },
+    { animation: { clip:'latch', loop:false } }, { wait:.23 },
+    { assert: { objects:{ flag:{ position:[-1.6,1.5,1.2] } }, animations:{ latch:{playing:false} } } },
+    { animation: { clip:'cue', loop:false } }, { wait:.18 },
+    { assert: { events:[
+      {type:'animation_finished',clip:'stroke'}, {type:'animation_finished',clip:'latch'},
+      {type:'animation_event',clip:'cue',event:'locked'}, {type:'animation_finished',clip:'cue'},
+    ], counts:{ animation_finished:3, animation_event:1 } } },
   ],
   // reset: rest pose, autoplay again
   reset: [

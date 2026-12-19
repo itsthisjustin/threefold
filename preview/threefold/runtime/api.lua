@@ -41,7 +41,11 @@ function M.send(id, message, data, from)
     if o.script and o.script.onMessage then return o.script.onMessage(o, message, data, from and from.id or nil) end
 end
 
+function M.captureInput(owner) M.host.capture(owner) end
+function M.inputFocus() return M.host.focus end
+
 function M.setEnabled(obj, enabled)
+    if not enabled and obj == M.host.focus then M.host.capture(nil) end
     obj.disabled = not enabled
     msg.post(obj.go, enabled and "enable" or "disable")
 end
@@ -55,9 +59,30 @@ function M.seekAnimation(name, time, keep_playing) animation.seek(name, time, ke
 function M.animationTime(name) return animation.time(name) end
 
 -- sound emitters (sound() in threefold/authoring)
-function M.playSound(id, opts) audio.play(id, opts) end
-function M.setSoundVolume(id, value) audio.volume(id, value) end
-function M.stopSound(id) audio.stop(id) end
+-- In a frame-locked recording, keep the game's requests on its own
+-- clock. The physical mixer can finish a voice between any two ticks.
+local function sound_command(op, id, volume, speed)
+    local commands = state.audio_commands
+    if commands then
+        commands[#commands + 1] = { f = state.frame, op = op, id = id, volume = volume, speed = speed }
+    end
+end
+function M.playSound(id, opts)
+    audio.play(id, opts)
+    sound_command("play", id, opts and opts.volume, opts and opts.speed or 1)
+end
+function M.setSoundVolume(id, value)
+    audio.volume(id, value)
+    sound_command("volume", id, value)
+end
+function M.pauseSound(id, paused)
+    audio.pause(id, paused ~= false)
+    sound_command(paused == false and "resume" or "pause", id)
+end
+function M.stopSound(id)
+    audio.stop(id)
+    sound_command("stop", id)
+end
 
 M.scene = nil          -- the compiled scene (set by the host)
 M.lights_dirty = false -- the renderer re-applies point lights when set
@@ -108,7 +133,7 @@ end
 function M.player()
     local P = state.player
     if not P then return nil end
-    return { position = P.position, yaw = math.deg(P.yaw), pitch = math.deg(P.pitch) }
+    return { position = P.position, yaw = math.deg(P.yaw), pitch = math.deg(P.pitch), eye = P.eye, direction = P.dir }
 end
 
 local function view_dir(yaw, pitch)

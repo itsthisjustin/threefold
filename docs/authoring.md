@@ -22,12 +22,17 @@ A source file default-exports `(params) => THREE.Object3D` (or an `Object3D` dir
 - `views`: named cameras `{ name: { eye, target, fov } }`.
 - `player`: first-person player config `{ spawn: { position, yaw }, fov, flashlight, script, props }`.
 - `lighting`: optional lighting overrides.
-- `tours`: scripted playtest tours `{ name: [ ...steps ] }`.
+- `bindings` maps keys, mouse, wheel, touch and gamepad inputs to [named actions](scripting.md#scene-input-bindings).
+- `display` controls HTML5 scaling and [responsive layouts](components.md#responsive-layouts).
+- `saveKey` names the [save file](scripting.md#saving-progress) for persistent objects. Supply a string or a function of the resolved parameters.
+- `tours` maps each walkthrough name to its steps or to a function of the resolved parameters that returns the steps.
 - `animations` / `autoplay`: `THREE.AnimationClip[]` and clips to start on launch.
 - `stage`: set `false` to disable automatic studio ground/sky staging on unlit assets.
 - `passes`: declared render passes (shadow maps, render targets, post-processing); see [Custom shaders and render passes](#custom-shaders-and-render-passes).
 
-The default function may also return `{ root, ...exports }` to supply any of these from the code that builds the scene.
+The build function can also return `{ root, views, lighting, ... }` for settings that depend on the generated world. Export the parameter schema on the module so the CLI can validate the inputs before calling the function.
+
+For a single interactive asset, attach a stable `id` and `script` or `interaction` directly to the returned Three.js object. ThreeFold gives that object its own Defold transform. The automatic display floor stays fixed and outside the object's picking bounds.
 
 ## Builder helpers (`threefold/authoring`)
 
@@ -100,7 +105,7 @@ References: `scenes/shaders.js`, `scenes/passes.js` (a shadow map, an HDR target
 ## glTF, animation, rigs, skinning, and morphs
 
 - **glTF/GLB:** load with `await loadGLTF(new URL('./model.glb', import.meta.url))` (PNG/JPEG textures; no WebP/KTX2/Draco/meshopt). Validate and normalize third-party models with `threefold normalize model.glb --width 1.0 --pivot bottom-center`.
-- **Animation clips:** attach `THREE.AnimationClip[]` to `root.animations` or export `animations`. Clips are sampled at 30 Hz via Three.js's `AnimationMixer` at build time and played natively with linear/slerp interpolation.
+- **Animation clips:** attach `THREE.AnimationClip[]` to `root.animations` or export `animations`. ThreeFold samples each clip with Three.js’s `AnimationMixer` at build time. Samples are spaced at most 1/30 second apart and include the exact endpoint. Defold interpolates between samples with linear interpolation and quaternion slerp. Use unique clip names and [animation events](scripting.md#animation-events) for gameplay cues. A clip can carry markers even without any transform tracks.
 - **Rigs:** `rig('drone')` creates named joints with stable IDs and `rig.bake(name, duration, update, { rate, loop, events })` bakes procedural motion into clips with runtime `animation_event` callbacks.
 - **Skinned meshes:** `THREE.SkinnedMesh` skins on the GPU (up to 64 bones, 4 weights/vertex; opaque only).
 - **Morph targets:** GPU delta-texture blending for up to 64 targets per mesh (works before skinning too; opaque only).
@@ -110,6 +115,12 @@ References: `scenes/shaders.js`, `scenes/passes.js` (a shadow map, an HDR target
 
 - **Viewmodels:** mark a top-level camera-space group (`-Z` forward, `+Y` up) with `userData.threefold.viewmodel = { fov, near }`. Rendered after the world with depth cleared so it never clips into walls; lights inside it illuminate the world.
 - **Sound:** place `.wav` (16-bit PCM) or `.ogg` (Vorbis) emitters with `sound(url, { id, loop, autoplay, volume, refDistance, distanceModel, positional })`. Positional sounds attenuate and pan from the camera each frame.
+
+## Reusable generators
+
+Import a generator in scene code and pass ordinary Three.js objects to your builder. The [Studio and generators guide](generators.md) covers deterministic plans, parameter editing, GLB export and an optional [AstrobotanyJS](generators.md#optional-astrobotanyjs-integration) adapter for static and animated plants.
+
+A scripted object can set `object.userData.previewHidden = true` to hide an initially inactive effect or alternate HUD in the Three.js preview. The compiler still emits it for Defold. Use `setEnabled` from the TypeScript script to set its actual initial state.
 
 ## Functional contracts (graybox-first)
 

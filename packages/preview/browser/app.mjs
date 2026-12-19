@@ -9,6 +9,7 @@
 // the same interface the Defold runtime exposes (see packages/preview/automation).
 
 import * as THREE from 'three';
+import { previewClips } from './clips.mjs';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { applyBoxUVs, applyWorldUVs, uvModeFor } from '/packages/scene/uv.mjs';
 import { autoViews } from '/packages/compiler/lighting.mjs';
@@ -17,7 +18,17 @@ import { stage, needsStage } from '/packages/authoring/stage.mjs';
 const hud = document.getElementById('hud');
 const q = new URLSearchParams(location.search);
 
-const cfg = await (await fetch('/api/config')).json();
+const studio = q.has('item');
+const cfg = studio ? await studioConfig(q) : await (await fetch('/api/config')).json();
+
+async function studioConfig(query) {
+  const { parseParameters } = await import('../../authoring/params.mjs');
+  const { entries } = await (await fetch('/api/studio.json')).json();
+  const entry = entries.find(e => e.id === query.get('item'));
+  if (!entry) throw new Error('Unknown Studio item');
+  const params = parseParameters(entry.schema, JSON.parse(query.get('params') || '{}'));
+  return { source: entry.source, params, bundled: entry.id !== 'project' };
+}
 // the visual representation of functional objects (graybox | final), as the CLI's --visual
 { const { setVisualMode } = await import('/packages/authoring/functional.mjs'); setVisualMode(cfg.visual || 'final'); }
 let mod;
@@ -200,7 +211,9 @@ const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.03, 3
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enabled = false;
 let viewmodelShown = false;
+let redraw = true;
 function setView(v) {
+  redraw = true;
   viewmodelShown = !!v.viewmodel;
   camera.position.set(...(v.eye || v.position));
   camera.fov = v.fov || 50; camera.near = v.near ?? 0.03; camera.far = v.far ?? 300; camera.updateProjectionMatrix();   // as the Defold side (preview.script)
@@ -260,6 +273,7 @@ scene.traverse((o) => {
 });
 const inventory = {};
 function activate(id) {
+  redraw = true;
   const r = objects[id];
   if (!r) return { ok: false, error: `no interactive object '${id}'` };
   if (r.collected) return { ok: false, error: `${id} was already collected` };
@@ -292,6 +306,7 @@ function animate(dt) {
 const overlays = new THREE.Group(); scene.add(overlays);
 let wire = false, showBounds = false, showCollision = false, showZones = false;
 async function rebuildOverlays() {
+  redraw = true;
   overlays.clear();
   if (showBounds) scene.traverse((o) => { if (o.isMesh && o.visible) overlays.add(new THREE.Box3Helper(new THREE.Box3().setFromObject(o), 0xffff00)); });
   if (showCollision) {
@@ -315,9 +330,10 @@ async function rebuildOverlays() {
     scene.traverse((o) => { const z = o.userData?.threefold?.zone; if (z && !zones.includes(z)) { zones.push(z); overlays.add(new THREE.Box3Helper(new THREE.Box3().setFromObject(o), palette[zones.length % palette.length])); } });
   }
 }
-function setWire(on) { scene.traverse((o) => { if (o.isMesh && o.parent !== overlays) for (const m of [].concat(o.material)) m.wireframe = on; }); }
+function setWire(on) { redraw = true; scene.traverse((o) => { if (o.isMesh && o.parent !== overlays) for (const m of [].concat(o.material)) m.wireframe = on; }); }
 
 addEventListener('keydown', (e) => {
+  redraw = true;
   const k = e.key.toLowerCase();
   const names = Object.keys(views);
   if (/^[1-9]$/.test(k) && names[+k - 1]) { controls.enabled = false; setView(views[names[+k - 1]]); }
@@ -329,7 +345,7 @@ addEventListener('keydown', (e) => {
   if (k === 'h') hud.classList.toggle('hidden');
   if (k === 'f') flashlight.visible = !flashlight.visible;
 });
-addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+addEventListener('resize', () => { redraw = true; renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
 renderer.domElement.addEventListener('click', (e) => {
   const ray = new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
@@ -348,25 +364,12 @@ window.threefold = {
     switch (cmd.cmd) {
       case 'ping': return { ok: true, target: 'browser' };
       case 'animation': {
-        if (!mixer) return { ok: false, error: 'this scene has no animation clips' };
-        try {
-          const act = clipAction(cmd.clip);
-          if (cmd.stop) act.paused = true;
-          else if (cmd.time !== undefined) {
-            // advance this action alone to the time, the way playback does (a paused
-            // action with .time set skips the looping end conditions of smooth tracks)
-            const others = Object.values(clipActions).filter((x) => x !== act).map((x) => [x, x.paused]);
-            for (const [x] of others) x.paused = true;
-            // the end of the clip is its last pose (a looping action would wrap to 0)
-            const t = Math.min(cmd.time, act.getClip().duration - 1e-9), step = Math.min(t, 1e-3);
-            act.reset(); act.play(); act.time = t - step; mixer.update(step);
-            for (const [x, p] of others) x.paused = p;
-            act.paused = !cmd.play;
-          }
-          else { act.reset(); act.setLoop(cmd.loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); act.clampWhenFinished = true; act.timeScale = cmd.speed ?? 1; act.play(); }
-        } catch (e) { return { ok: false, error: e.message }; }
+        try { playback.command(cmd); }
+        catch (e) { return { ok: false, error:e.message }; }
+        redraw = true;
         await frame(); await frame();
-        return { ok: true, clip: cmd.clip, time: clipActions[cmd.clip]?.time };
+        const { animations } = playback.state();
+        return { ok:true, clip:cmd.clip, time:animations[cmd.clip]?.time, animations };
       }
       case 'view': if (!views[cmd.name]) return { ok: false, error: `unknown view '${cmd.name}'` }; setView(views[cmd.name]); await frame(); await frame(); return { ok: true, view: cmd.name };
       case 'camera': setView({ eye: cmd.eye || cmd.position, target: cmd.target || cmd.lookAt, fov: cmd.fov, viewmodel: cmd.viewmodel }); await frame(); await frame(); return { ok: true };
@@ -379,18 +382,21 @@ window.threefold = {
       case 'state': {
         // every object with an id publishes its world position (as the game does), so
         // pose assertions (animation, skinning) check Three.js itself on this target
-        const out = {};
+        const out = {}, morphs = {};
         scene.updateMatrixWorld(true);
-        scene.traverse((o) => { const id = o.userData?.threefold?.id; if (id) out[id] = { position: o.getWorldPosition(new THREE.Vector3()).toArray() }; });
+        scene.traverse((o) => {
+          const id = o.userData?.threefold?.id;
+          if (!id) return;
+          out[id] = { position: o.getWorldPosition(new THREE.Vector3()).toArray() };
+          if (o.morphTargetInfluences) morphs[id] = o.morphTargetInfluences.slice();
+        });
         for (const [k, r] of Object.entries(objects)) Object.assign(out[k] ||= {}, { open: r.open, t: r.t, collected: r.collected });
-        const anim = {};
-        for (const [k, a] of Object.entries(clipActions)) anim[k] = { time: a.time, playing: a.isRunning(), loop: a.loop === THREE.LoopRepeat };
-        return { ok: true, player: null, inventory, objects: out, animations: anim };
+        return { ok:true, player:null, inventory, objects:out, morphs, ...playback.state() };
       }
       case 'lights': { const out = []; scene.traverse((o) => { if (o.isLight) out.push({ type: o.type, name: o.name, intensity: o.intensity, position: o.getWorldPosition(new THREE.Vector3()).toArray(), target: o.target?.getWorldPosition(new THREE.Vector3()).toArray(), castShadow: o.castShadow, shadowCam: o.shadow?.camera?.isOrthographicCamera ? [o.shadow.camera.left, o.shadow.camera.right, o.shadow.camera.near, o.shadow.camera.far] : undefined }); }); let casters = 0, receivers = 0; scene.traverse((o) => { if (o.isMesh) { casters += o.castShadow ? 1 : 0; receivers += o.receiveShadow ? 1 : 0; } }); return { ok: true, lights: out, casters, receivers }; }
       case 'stats': renderer.render(scene, camera); return { ok: true, draw_calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries };
       case 'overlay': showBounds = !!cmd.bounds; showCollision = !!cmd.collision; showZones = !!cmd.zones; setWire(!!cmd.wireframe); await rebuildOverlays(); await frame(); return { ok: true };
-      default: return { ok: false, error: `unknown command '${cmd.cmd}' (browser preview: view, camera, activate, settle, flashlight, state, stats, overlay)` };
+      default: return { ok: false, error: `unknown command '${cmd.cmd}' (browser preview: view, camera, animation, activate, settle, flashlight, state, stats, overlay)` };
     }
   },
 };
@@ -399,28 +405,14 @@ let last = performance.now(), frames = 0;
 // Three.js animation clips, played by Three.js itself (the reference the
 // compiler samples): autoplay as in the game; tours hold clips at exact times
 const clips = extra.animations || mod.animations || root.animations || [];
-const mixer = clips.length ? new THREE.AnimationMixer(root) : null;
-const clipActions = {};
-function clipAction(name) {
-  const clip = clips.find((c) => c.name === name);
-  if (!clip) throw new Error(`no animation clip '${name}' (clips: ${clips.map((c) => c.name).join(', ') || 'none'})`);
-  return (clipActions[name] ||= mixer.clipAction(clip));
-}
-{
-  const ap = extra.autoplay ?? mod.autoplay ?? root.userData?.threefold?.autoplay ?? [];
-  for (const a of (Array.isArray(ap) ? ap : [ap])) {
-    const { clip, loop = true, speed = 1 } = typeof a === 'string' ? { clip: a } : a;
-    const act = clipAction(clip);
-    act.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); act.clampWhenFinished = true; act.timeScale = speed; act.play();
-  }
-}
+const playback = previewClips(root, clips, extra.autoplay ?? mod.autoplay ?? root.userData?.threefold?.autoplay);
 
 // sound() emitters play as THREE.PositionalAudio / THREE.Audio (the browser may
 // hold them until the first click: autoplay policy)
 {
   const emitters = [];
   scene.traverse((o) => { const a = o.userData?.threefold?.audio; if (a) emitters.push([o, a]); });
-  if (emitters.length) {
+  if (!studio && emitters.length) {
     const listener = new THREE.AudioListener();
     camera.add(listener);
     const loader = new THREE.AudioLoader();
@@ -435,11 +427,25 @@ function clipAction(name) {
   }
 }
 
+// Optimize scenery around moving parts in bundled Studio previews. Comparison
+// renders and external projects keep their authored draw order and callbacks.
+const bundledPreview = studio && cfg.bundled && !declaredPasses.length;
+if (bundledPreview) {
+  const { batchScenery } = await import('./batch.mjs');
+  batchScenery(root, scene, clips);
+  controls.addEventListener('change', () => { redraw = true; });
+}
+let rendered;
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  if (mixer) mixer.update(dt);
-  animate(dt);
+  const playing = playback.update(dt);
+  const moving = animate(dt) || playing;
   if (controls.enabled) controls.update();
+  if (bundledPreview && frames >= 3 && !moving && !redraw) {
+    requestAnimationFrame(loop);
+    return;
+  }
+  redraw = moving;
   if (flashlight.visible) {
     const dir = new THREE.Vector3(); camera.getWorldDirection(dir);
     if (fl?.mount === 'chest') {
@@ -456,6 +462,7 @@ function loop(now) {
   if (viewmodels.length) placeViewmodels();
   if (declaredPasses.length) runPasses();
   else renderer.render(scene, camera);
+  rendered = { ...renderer.info.render };
   if (viewmodelShown && viewmodels.length) {
     const vm = viewmodels[0].userData.threefold.viewmodel;
     vmCamera.position.copy(camera.position); vmCamera.quaternion.copy(camera.quaternion);
@@ -465,14 +472,31 @@ function loop(now) {
     renderer.autoClear = false; renderer.shadowMap.autoUpdate = false; scene.background = null;
     renderer.clearDepth();
     renderer.render(scene, vmCamera);
+    for (const key of ['calls', 'triangles', 'points', 'lines']) rendered[key] += renderer.info.render[key];
     renderer.autoClear = auto; renderer.shadowMap.autoUpdate = shadows; scene.background = bg;
   }
   if (!hud.classList.contains('hidden')) {
-    const i = renderer.info.render;
+    const i = rendered;
     hud.textContent = `${mod.id || 'scene'} · view ${viewName}\n${i.calls} draw calls · ${i.triangles} triangles\n1-9 views · O orbit · W wire · B bounds · C collision · Z zones · F flashlight · H hide`;
   }
   if (++frames === 3) window.threefold_ready = viewName;
   requestAnimationFrame(loop);
+}
+if (studio) {
+  controls.enabled = q.has('orbit');
+  window.studio = {
+    spriteSheet: mod.spriteSheet && (() => mod.spriteSheet(params)),
+    views: Object.keys(views0).length ? Object.keys(views0) : Object.keys(views),
+    view(name) { if (Object.hasOwn(views, name)) setView(views[name]); },
+    orbit(on) { controls.enabled = on; },
+    wire(on) { setWire((wire = on)); },
+    stats() { return { ...rendered }; },
+    async glb() {
+      const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
+      const data = await new GLTFExporter().parseAsync(root, { binary: true, animations: clips, onlyVisible: true });
+      return new Blob([data], { type: 'model/gltf-binary' });
+    },
+  };
 }
 if (q.get('hud') !== '1') hud.classList.add('hidden');
 requestAnimationFrame(loop);

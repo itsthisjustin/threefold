@@ -133,6 +133,17 @@ local function draw_tf(self, blend, opts)
     render.set_cull_face(graphics.FACE_TYPE_BACK)
 end
 
+-- The perspective installer omits a call when the scene doesn't use that
+-- override. Keep culling changes inside the shared function.
+local function draw_deformed_depth(self, material, front, double)
+    render.enable_material(material)
+    render.draw(front, { constants = self.shadow_constants })
+    render.disable_state(graphics.STATE_CULL_FACE)
+    render.draw(double, { constants = self.shadow_constants })
+    render.enable_state(graphics.STATE_CULL_FACE)
+    render.disable_material()
+end
+
 local function draw_depth(self, target, size, mtx_light)
     render.set_render_target(target)
     render.set_viewport(0, 0, size, size)
@@ -155,18 +166,8 @@ local function draw_depth(self, target, size, mtx_light)
     render.set_view(vmath.matrix4())
     render.set_projection(self.shadow_constants.mtx_light)
     draw_tf(self, "depth", { frustum = mtx_light, constants = self.shadow_constants })
-    render.enable_material("threefold_skinned_shadow")
-    render.draw(self.skinned_pred, { constants = self.shadow_constants })
-    render.disable_state(graphics.STATE_CULL_FACE)
-    render.draw(self.skinned_double_pred, { constants = self.shadow_constants })
-    render.enable_state(graphics.STATE_CULL_FACE)
-    render.disable_material()
-    render.enable_material("threefold_morph_shadow")
-    render.draw(self.morph_pred, { constants = self.shadow_constants })
-    render.disable_state(graphics.STATE_CULL_FACE)
-    render.draw(self.morph_double_pred, { constants = self.shadow_constants })
-    render.enable_state(graphics.STATE_CULL_FACE)
-    render.disable_material()
+    draw_deformed_depth(self, "threefold_skinned_shadow", self.skinned_pred, self.skinned_double_pred)
+    draw_deformed_depth(self, "threefold_morph_shadow", self.morph_pred, self.morph_double_pred)
     render.set_render_target(render.RENDER_TARGET_DEFAULT)
 
 end

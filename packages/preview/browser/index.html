@@ -15,6 +15,7 @@
   "three/addons/": "/node_modules/three/examples/jsm/",
   "threefold/authoring": "/packages/authoring/index.mjs",
   "threefold/astrobotany": "/packages/astrobotany/index.mjs",
+  "threefold/stdlib/": "/stdlib/",
   "threefold/generators/": "/generators/",
   "astrobotanyjs": "/astrobotany/index.js",
   "astrobotanyjs/three/export": "/astrobotany/three/export.js",
@@ -24,6 +25,12 @@
 </head>
 <body>
 <div id="hud"></div>
-<script type="module" src="/packages/preview/browser/app.mjs"></script>
+<script type="module">
+  import('/packages/preview/browser/app.mjs').catch(error => {
+    window.threefold_error = error.message;
+    document.getElementById('hud').textContent = error.message;
+    console.error(error);
+  });
+</script>
 </body>
 </html>

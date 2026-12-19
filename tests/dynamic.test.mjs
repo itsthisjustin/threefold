@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildComponents } from 'threefold/components';
 import { buildScripts } from '../packages/scripts/build.mjs';
-import { coloredVertices, copyVertices, createMesh, replaceMesh, rgba8, setBounds } from 'threefold/stdlib/dynamic';
+import { coloredVertices, litVertices, copyVertices, createMesh, replaceMesh, rgba8, setBounds } from 'threefold/stdlib/dynamic';
 
 test('dynamic streams, offsets, ownership, bounds and texture reuse', t => {
   const calls = [];
@@ -35,6 +35,12 @@ test('dynamic streams, offsets, ownership, bounds and texture reuse', t => {
     globalThis[key] = value;
   }
   for (const n of [-1,0,.5,NaN,Infinity]) assert.throws(()=>coloredVertices(n), /size/);
+  const lit=litVertices(6);
+  assert.deepEqual(Object.keys(lit.data), ['position','normal','texcoord0','color','ao','texcoord1']);
+  assert.deepEqual([lit.position.length,lit.normal.length,lit.color.length],[18,18,24]);
+  assert.deepEqual([...lit.ao], Array(6).fill(1));
+  assert.deepEqual([...lit.uv,...lit.uv1], Array(24).fill(0));
+  assert.throws(()=>litVertices(0));
   const src=coloredVertices(3), dst=coloredVertices(6);
   assert.deepEqual([src.position.length,src.normal.length,src.color.length],[9,9,12]);
   assert.equal(copyVertices(dst,2,src,1),4);

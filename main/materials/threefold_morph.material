@@ -4,6 +4,11 @@ vertex_program: "/main/shaders/threefold_morph.vp"
 fragment_program: "/main/shaders/threefold.fp"
 vertex_space: VERTEX_SPACE_LOCAL
 vertex_constants {
+  name: "uv_transform"
+  type: CONSTANT_TYPE_USER
+  value { x: 1.0 y: 1.0 z: 0.0 w: 0.0 }
+}
+vertex_constants {
   name: "mtx_world"
   type: CONSTANT_TYPE_WORLD
 }

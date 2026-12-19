@@ -24,7 +24,7 @@ test('RGBA PNG writer: signature, size, decodes to the same pixels', () => {
 });
 
 test('no tooling Lua remains referenced by the CLI', () => {
-  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const root = path.resolve(import.meta.dirname, '..');
   const bin = fs.readFileSync(path.join(root, 'bin/threefold'), 'utf8');
   assert.doesNotMatch(bin, /\blua\b/i);
 });

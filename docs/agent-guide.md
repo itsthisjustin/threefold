@@ -48,6 +48,10 @@ When you run `threefold init my-game`, ThreeFold writes:
 
 Run `cd my-game && npm install`. Keep the linked SDK checkout in place. Edit `scenes/main.js` and scripts under `scenes/scripts/` (`scripts/` in the room quickstart). Use `npm run render` and `npm run tour` to capture and check the result.
 
+The [starter guide](starters.md) pairs each game with its source files, controls and tests. In the SDK checkout, run `npm run arcade` for a local menu of all five HTML5 releases. Use the [arcade checks](verification.md#testing-a-shared-arcade) on a shared build. All five games have a [controller tour](verification.md#testing-controller-input). Test interruption while a control is held and verify release, pause or recovery in the script.
+
+To reproduce a variation, keep the chosen `--set` values with the project. Run `threefold list generators` for source IDs and `threefold studio scenes/main.js` to inspect the current project. Check [generator limits](generators.md) and test the authored scene in Defold.
+
 ### 2. Global Agent Skill (`threefold skill install`)
 
 If you want your coding agent to know ThreeFold across *all* workspaces (even before running `threefold init`), install the portable Agent Skill (`skills/threefold/SKILL.md`):
@@ -62,7 +66,7 @@ The skill follows the open Agent Skills format (`SKILL.md` with YAML frontmatter
 
 ### 3. Machine-readable web docs (`llms.txt`)
 
-When hosting the documentation website (`site/`), `site/llms.txt` provides a clean, LLM-optimized index and quick reference so agents given only the website URL can read the workflow and API directly.
+Run `npm run site:build` from the SDK checkout and serve `.cache/site-dist/` at the website root. The build includes Studio and HTML guides alongside the original Markdown files. The `/llms.txt` index links to those text files so agents can read the workflow, examples and API directly.
 
 ## Machine-friendly CLI design
 

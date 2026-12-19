@@ -65,7 +65,7 @@ Nothing that the tools write is committed: `generated/`, `artifacts/`,
 `preview/` build output, `.threefold/` (checkpoints, `NEXT.md`) and `.cache/`
 are all reproducible and git-ignored.
 
-Start with the Bellwether depot quickstart. The original room remains a regression fixture.
+Start with the Bellwether depot quickstart. The [starter guide](docs/starters.md) maps all five games to their source files, generators and tours. Run `npm run arcade` to build a local menu of release games. Check those files with `npm run arcade:check` (browser controls and save continuity) and `npm run arcade:tours` (all starter tours). The original room remains a regression fixture.
 
 ```bash
 bin/threefold render scenes/quickstart_bellwether.js --views desk,bench
@@ -109,10 +109,11 @@ Use `--json` with commands such as `validate`, `inspect`, and `tour`. Help and p
 | Command | What it does |
 |---|---|
 | `play <scene> [--host h] [--port n]` | Build and serve the Defold game locally. |
-| `init [dir] [--quickstart id] [--force]` | Defaults to Bellwether. Use `list quickstarts` for choices.  Scaffolds a standalone ThreeFold game project (`package.json`, starter scene, TypeScript script, `AGENTS.md`, `CLAUDE.md`, and `.agents/skills/threefold/SKILL.md`). |
+| `init [dir] [--quickstart id] [--set key=value] [--force]` | Defaults to Bellwether. Use `list quickstarts` for choices.  Scaffolds a standalone ThreeFold game project (`package.json`, starter scene, TypeScript script, `AGENTS.md`, `CLAUDE.md`, and `.agents/skills/threefold/SKILL.md`). |
 | `skill [show\|install [dir]]` | Prints or installs the portable ThreeFold Agent Skill (`--claude` for `~/.claude/skills/threefold`, `--project` for `.agents/skills/threefold`, default `~/.agents/skills/threefold`). |
 | `doctor` | Checks Java (Defold's JDK), `tools/bob.jar`, Node, three, playwright-core, headless Chromium and the preview project. |
-| `list quickstarts` | Show starter IDs and the default. Add `--json` for controls. |
+| `list quickstarts`, `list generators` | Installed games and parameterized authoring tools. Use `--json` for controls and IDs. |
+| `studio [name or source] [--port n]` | Local parameter editor, variations, JSON recipes, PNG and GLB export. See [Studio](docs/generators.md). |
 | `list assets` | Registered asset constructors (`assets/**`, plus folders in `THREEFOLD_ASSETS`). |
 | `describe <asset-id>` | Parameter schema: type, default, min, max, allowed values, description. |
 | `schema metadata` | The `userData.threefold` metadata schema, as JSON. |
@@ -123,13 +124,13 @@ Use `--json` with commands such as `validate`, `inspect`, and `tour`. Help and p
 | `build [--target native\|html5] [--variant release\|debug] [--output dir]` | Build the game in `threefold.config.ts`. Defaults to native release. |
 | `build <source>` | Compile, then bundle the Defold project for HTML5 with bob. |
 | `render <source> [--target defold\|browser] [--views a,b\|all\|orbit] [--output dir\|file.png] [--no-build]` | Screenshots: `artifacts/<id>/<target>/<view>.png`. Default target `defold`. |
-| `tour <source> [--tour name\|all] [--target defold\|native\|browser]` | Runs scripted walkthroughs (see Tours), each in a fresh game; writes screenshots and `tour.json`; exit 1 if a step fails. `defold` = the HTML5 build in headless Chromium; `native` = the desktop bundle for this machine (see Native builds). |
+| `tour <source> [--tour name\|all] [--target defold\|native\|browser] [--native-input actions] [--viewport WxH]` | Runs scripted walkthroughs (see Tours), each in a fresh game; writes screenshots and `tour.json`; exit 1 if a step fails. `defold` = the HTML5 build in headless Chromium; `native` = the desktop bundle for this machine (see Native builds). |
 | `compare <source> [--views a,b \| --tour name] [--max m --max-changed c]` | Renders both targets and writes `artifacts/<id>/comparison.html` (slider, difference image, stats, diagnostics). With `--tour`, writes the report under `artifacts/<id>/compare-<tour>/`, runs that tour on both targets and compares its same-named screenshots (poses held by `animation` steps). `--max` (mean difference) and `--max-changed` (share of pixels off by more than 10%), fractions 0–1, make either form a check (exit 1). |
 | `preview <source> [--port n]` | Live browser preview (reload after editing the source). |
 | `compare <source> --behavior` | Runs every tour with graybox and with final visuals and diffs outcome, inventory, object states, positions and the event sequence; `artifacts/<id>/behavior.json`. |
-| `record <scene> [--drive tour] [--fixed 60] [--host h --port n]` | Records a person playing (open the printed URL, F9 saves) or a real-input-only tour, frame-locked; `recordings/<scene>-….json` (versioned format). |
+| `record <scene> [--drive tour] [--viewport WxH] [--fixed 60] [--host h --port n]` | Records a person playing (open the printed URL, F9 saves) or a real-input-only tour, frame-locked; `recordings/<scene>-….json` (versioned format). |
 | `replay <recording> [--repeat n]` | Replays the input through the game's own listeners at the same frames; compares final state and the game's trace, names the first diverging frame; reports frame times. |
-| `verify-build <scene> [--tour …] [--recording file\|none] [--native none] [--keep]` | Copies the bundle outside the workspace, checks SHA-256, scans for workspace paths, serves it statically with the network blocked, runs all tours and recordings; then checks the native desktop bundle (copy, SHA-256, leak scan, tours with unrestricted network access); `verify-build.json` with what was not verified. |
+| `verify-build <scene> [--tour …] [--recording file\|none] [--native none\|--native-input actions] [--keep]` | Copies the bundle outside the workspace, checks SHA-256, scans for workspace paths, serves it statically with the network blocked, runs all tours and recordings; then checks the native desktop bundle (copy, SHA-256, leak scan, tours with unrestricted network access); `verify-build.json` with what was not verified. |
 | `evidence <scene> [--reviewed "note"]` | The unified evidence report (`artifacts/<id>/evidence.json`): structural, resources, visual, behaviour per tour class, art substitution, replays, frame times, clean launch, known defects (`.threefold/defects.json`), unverified. Inspect missing and stale results separately. The exit status checks structure, behavior including art substitution, and clean launch. |
 | `checkpoint save <scene> [--next … --accept …] \| verify [latest\|previous] \| compare \| restore [name] [--to dir]` | Keeps the last two verified builds with the exact source (revision, patch, untracked files), recordings, tours, evidence and screenshots in `.threefold/checkpoints/`; writes `.threefold/NEXT.md`. Restore never touches the working tree. |
 | `verify-resources [source]`, `verify-geometry <source>` | SHA-256 manifests of compiled and bundled files (missing, truncated, corrupted, mismatched, unlisted); lossless batching, triangle by triangle, and `.buffer` round trip. |
@@ -164,7 +165,7 @@ Views: `three_quarter`, `front`, `back`, `left`, `right`, `top`, `orbit_0` …
 
 A source module default-exports a function `(params) => THREE.Object3D` (or an
 Object3D), and may export `id`, `description`, `params` (schema), `views`,
-`player`, `lighting`, `tours`, `stage`. Ordinary Three.js works; the helpers
+`player`, `lighting`, `tours`, `stage`, `bindings`, `display` and `saveKey`. Ordinary Three.js works; the helpers
 in `threefold/authoring` are optional.
 
 ```js
@@ -241,7 +242,7 @@ The main fields:
   `switch` (`threefold:switch`), any other type (`threefold:button`);
   `collectible: { item }` (`threefold:collectible`), `inspectable: { title, text }`
   (`threefold:inspectable`); `lock` goes to the script as `props.lock`.
-  `container: { capacity }` is metadata only.
+  `container: { capacity }` marks the parent of items with `reachInside`. They cannot be picked while the container is moving or its `state.open` is `false`. Enforce capacity in the game script.
 - `uv` (on a material or mesh, for textures authored in meters): `box`
   (meters, U along each piece's long side, so grain follows boards), `world`
   (world space, V up, courses level and continuous across pieces: brick,
@@ -415,7 +416,8 @@ cache key. The reference: `scenes/gltf.js` (`.glb` and `.gltf` written by
 **Animation clips** (`THREE.AnimationClip`) are translated: put them on
 `root.animations` (the Three.js convention; what GLTFLoader gives you) or
 export `animations`. Each clip is evaluated by Three.js's own
-`AnimationMixer` at 30 Hz at build time (linear, discrete and smooth
+`AnimationMixer` at build time, at least 30 samples per second including
+both endpoints (linear, discrete and smooth
 tracks, quaternion slerp, all as Three.js plays them) and played natively
 (linear/slerp between samples). Animated objects become their own game
 objects automatically; nesting works (a rotor inside a turning head).
@@ -428,7 +430,10 @@ properties, visibility) are warned and skipped.
   emits `animation_finished` `{ clip }`. A negative `speed` plays it
   backwards from its end (`animation_finished` then carries `reversed: true`).
   Clip events (`clip.userData.threefold.events`, set by `rig.bake`) emit
-  `animation_event` `{ clip, event, time }`.
+  `animation_event` `{ clip, event, time }`. Enabled scene scripts can
+  [handle these events](docs/scripting.md#animation-events) in `onAnimation`
+  before `update`. Filter by `event.clip` and `event.type`. Seeking and
+  stopping emit neither event.
 - In tours: `{ animation: { clip, time } }` holds a clip at an exact time
   (both targets), `{ animation: { clip, loop } }` plays it, `{ animation: { clip, stop: true } }`;
   assert `animations: { clip: { playing, loop } }`. Number arrays in asserts
@@ -489,8 +494,9 @@ hum.position.set(0, 0.6, 0.25); root.add(hum);
 In the game each is a Defold sound component; positional ones are
 attenuated with PositionalAudio's distance model (inverse, linear,
 exponential) and panned from the camera every frame. Formats: `.wav` (16-bit
-PCM) and `.ogg` (Vorbis). Scripts: `playSound(id, { volume })`,
-`stopSound(id)`; events `sound_started`, `sound_finished`, `sound_stopped`
+PCM) and `.ogg` (Vorbis). Use `playSound(id, { volume, speed })`, `setSoundVolume(id, gain)`,
+`pauseSound(id)` to pause, `pauseSound(id, false)` to resume and `stopSound(id)`.
+Events include `sound_started`, `sound_finished`, `sound_stopped`, `sound_paused` and `sound_resumed`
 (`{ sound }`). Tours assert `sounds: { id: { playing } }` and what the mixer
 actually produced, `audio: { level|left|right: [min, max] }` (RMS over the
 last 0.1 s; works headless and natively). The browser preview plays them as
@@ -613,6 +619,8 @@ It holds the inventory (`stdlib/inventory.ts`). `player: { script: './scripts/my
 replaces it; tours drive whichever script it is through the messages `pose`,
 `walk` and `use` (see the top of `stdlib/player.ts`).
 
+You can also [extend the first-person controller](docs/scripting.md#extending-the-first-person-controller). Import its default script and `moveLocal`, `turn` and `use` from `threefold/stdlib/player`. See `scenes/scripts/depot.ts` for a touch stick and off-center picking. The Bellwether `touch` tour drives a complete assignment with taps and drags.
+
 ```js
 export const player = { spawn: { position: [0.8, 0.01, 1.05], yaw: 10 }, fov: 70,
   flashlight: { intensity: 25, angle: 24, range: 10 } };
@@ -626,23 +634,33 @@ use while it moves reverses it. Static world geometry hides what's behind it
 from `use`; an object whose script is `reachInside` (a collectible) inside a
 container is reachable only through the open container.
 
+### Generated scenes and controls
+
+Use `threefold/generators/<name>` and `threefold/astrobotany` in authoring code. Each generator returns ordinary Three.js geometry, a texture or a plan that can also supply gameplay props. See [examples and limits](docs/generators.md). A tour may be a function of validated parameters that returns steps. Use `until` to wait for matching Defold state and `input.touch` to drive a swipe. See [tour steps](docs/verification.md#testing-generated-layouts).
+
+An exported scene `bindings` map replaces the first-person defaults. Use named actions for keys, mouse, gamepad and touch as described in [scripting](docs/scripting.md#scene-input-bindings).
+Use `captureInput(self)` to give a script exclusive control and `captureInput()` to release it. Use `inputFocus()` to read the owner. In `onInputFocus(self, active)` clear held controls on loss. Use `onWindow(self, event, data)` for Defold window focus and resize. Follow the starter `pause` tours to [check audio output](docs/verification.md#checking-sound-and-silence). Bellwether's radio shows how to use `player()?.eye` and `player()?.direction` to return to the player's view.
+For sprite animation use [setFrame](docs/scripting.md#sprite-atlases). For editable terrain use `heightfieldVertices` and `litVertices`. Both patterns run in the games' TypeScript scripts.
+
 ### Gameplay scripts (TypeScript, compiled to Lua)
 
 Behaviour is code you write; nothing is limited to a built-in list. Name a
 script on any object, with properties:
 
 ```js
-b.moving('lamp', [0, 1.4, 0], { script: './scripts/lamp.ts', props: { light: 'lamp_light', intensity: 9 } }, () => { ... });
+b.moving('lamp', [0, 1.4, 0], { script: './scripts/lamp.ts', persistent: true, props: { light: 'lamp_light', intensity: 9 } }, () => { ... });
 ```
 
 ```ts
 // scripts/lamp.ts — paths are relative to the scene file
-import { defineScript, emit, object, setLight } from 'threefold/runtime';
+import { defineScript, emit, save, setLight } from 'threefold/runtime';
 export default defineScript<{ light: string; intensity: number }, { on: boolean }>({
   persist: ['on'],                                  // saved when the object is persistent
   init(self) { self.state.on = false; setLight(self.props.light, 0); },
+  onLoad(self) { setLight(self.props.light, self.state.on ? self.props.intensity : 0); },
   onUse(self) {
     self.state.on = !self.state.on;
+    save();
     setLight(self.props.light, self.state.on ? self.props.intensity : 0);
     emit(self, self.state.on ? 'lamp_on' : 'lamp_off');   // tours assert on events
     return self.state.on ? 'on' : 'off';                   // the `use` result
@@ -656,11 +674,14 @@ export default defineScript<{ light: string; intensity: number }, { on: boolean 
   `validate`/`compile`. Type errors fail the build with `file:line:col`.
   Vector maths: `a.add(b)`, `a.sub(b)`, `v.mul(2)`, `q.mul(r)` compile to Lua
   operators. Scripts may import other `.ts` files; npm packages are not supported.
+- Call `save()` at a checkpoint to write each persistent object's `persist` fields. Restore derived visuals in `onLoad`. A scene can export `saveKey` as a string or a function of its parameters to separate generated levels. Otherwise saves use the scene ID. See [saving progress](docs/scripting.md#saving-progress).
 - Hooks: `init` (start and after reset; emit nothing here), `onLoad` (saved
   state was restored into `self.state`), `update(self, dt)`, `onUse`,
+  `onAnimation(self, event)` (scene clip markers and completion),
   `onMessage(self, message, data, from)` (its return value is `send`'s),
-  `onInput(self, actionId, action)` (Defold input, to every script with the
-  hook), `onDefoldMessage(self, messageId, message)` (engine messages such as
+  `onInput(self, actionId, action)` (Defold input, exclusive when captured),
+  `onInputFocus(self, active)` (capture changes), `onWindow(self, event, data)`
+  (window changes), `onDefoldMessage(self, messageId, message)` (engine messages such as
   physics contacts, for game objects with `/threefold/runtime/relay.script`). `self`: `id`, `go`, `props`,
   `state` (published: tours assert `objects: { id: { field } }`), `meta`
   (target box, parent, anchors, custom), `base_pos`/`base_rot`, `moving` and
@@ -680,7 +701,7 @@ export default defineScript<{ light: string; intensity: number }, { on: boolean 
   `player`, `hinge`, `slider`, `collectible`, `switch`, `button`,
   `inspectable`, plus modules to import from a game's scripts as
   `threefold/stdlib/<name>`: `inventory` (`inventory.add|remove|count`),
-  `lock`, `moving`, `clearance`, `grid-ray`, `grid`, `picking`, `arc-length`, `stick`, and the
+  `lock`, `moving`, `clearance`, `grid-ray`, `grid`, `picking`, `arc-length`, `stick`, `heightfield`, `dynamic`, `atlas`, `pointer`, and the
   optional perspective post-processing pipeline in `stdlib/postfx/` (see
   `stdlib/postfx/README.md`). They are ordinary scripts: read them as
   examples, copy and change them.
@@ -698,11 +719,12 @@ export default defineScript<{ light: string; intensity: number }, { on: boolean 
 `tour --target native` and `verify-build` build the desktop bundle for this
 machine with bob (`preview/dist-arm64-macos/` on Apple Silicon) and drive
 it over the bridge's TCP transport (enabled only by the automation's
-`THREEFOLD_BRIDGE_PORT`; each run gets its own save folder). Without OS
-permissions for the automating process, a native run cannot send real
-keyboard/mouse input (Accessibility) or capture pixels (Screen Recording):
-tours with `input` steps are reported **UNVERIFIED** (not passed), and
-native screenshots are listed as unverified. Everything else (walk through
+`THREEFOLD_BRIDGE_PORT`; each run gets its own save folder). Desktop tours with `input` steps are
+**unverified** by default. Pass `--native-input actions` to `tour --target native`
+or `verify-build` to drive the script host through its generated bindings.
+This leaves operating-system input and physical device mappings unverified.
+Use the HTML5 target for browser input events. Native screenshots require
+Screen Recording permission on macOS. Everything else (walk through
 physics, look, use, settle, reload, reset, assertions) runs natively.
 
 ### Functional contracts (`functional` from `threefold/authoring`)
@@ -754,14 +776,23 @@ collect: [
 ```
 
 Steps: `screenshot`, `view`, `camera`, `player`, `walk`, `look`, `use`,
-`input`, `reset`, `reload`, `fps`, `interact`, `settle`, `flashlight`, `wait`,
+`input`, `until`, `reset`, `reload`, `fps`, `interact`, `settle`, `flashlight`, `wait`,
 `assert`. A failed `use` reports what the ray hit.
 
 - `{ input: { press: 'e' } }`, `{ input: { hold: 'w' | ['w', 'a'], seconds } }`
   (game seconds), `{ input: { mouse: [dx, dy], steps } }` send **real key and
-  mouse events**: they go through Defold's own input system and the player's
-  `on_input`, exactly like a person's.
+  mouse events** in HTML5 via Defold's own input system. For state-driven holds,
+  replace `seconds` with `until: { objects: { ranger: { crossed: true } } }` and an optional `timeout`.
+  The driver releases the keys on success or timeout.
 - `{ input: { touch: [[0.5,0.7],[0.2,0.6]] } }` sends a touchscreen swipe in HTML5 Defold tours. Coordinates are fractions of the canvas from its top left. One point sends a tap. Fixed-camera scenes can receive input without a first-person player.
+- Every playable starter has a [controller tour](docs/verification.md#testing-controller-input). Use `{ input: { gamepad: { left: [.7,0], buttons: ['RPAD_DOWN'] }, seconds: .2 } }`. The HTML5 driver simulates a standard browser gamepad. Use `disconnect: true` in `gamepad` to test losing a held control. Bind `DISCONNECTED` and clear held actions. [stickInput](docs/scripting.md#reading-analog-sticks) reads signed axes per update.
+- Use `player` bounds or `near` with `within` in `until`, `input.until` and `assert`. The Bellwether touch tour uses `z_min` to reach the radio. Its controller tour uses `yaw_max` and `pitch_min` in degrees to stop a turn.
+- Bind `mouse.WHEEL_UP` and `mouse.WHEEL_DOWN` for scrolling. Test one step with `{ input: { wheel: 'up' } }` or `'down'`. See Bellwether's `dispatch` tour.
+- Use `--viewport 390x844` on HTML5 tours or `record --drive` to check [responsive layouts](docs/components.md#responsive-layouts). After Hours uses `display.html5ScaleMode`, `window.get_size()` and `screenPoint` for the game and its controls.
+- All five starters use [inputMethod](docs/scripting.md#switching-control-prompts) from `threefold/stdlib/input`. Feed it actions for one player and read once per update to switch prompts. Bind `DISCONNECTED` to a distinct action and reset the method and held controls there.
+- Use `input.fingers` for [multi-touch gestures](docs/verification.md#multi-touch-gestures). Hold the last frame with `until` or `seconds`. Use [pointerInput](docs/scripting.md#mouse-and-touch-together) for fast taps and duplicate mouse events.
+- `{ input: { click: [0.5,0.5] } }` clicks the center of the canvas. Use `point` to move the pointer without clicking.
+- `{ until: { objects: { deck: { catchable: true } } }, timeout: 2 }` waits for matching Defold state. The default timeout is five game seconds.
 - `{ wait: seconds }` waits game seconds (the game's own clock, so a slow
   frame can't shorten it; wall seconds in the browser preview).
 - `{ settle: true }` waits until moving parts arrive; a part the player blocks
@@ -828,14 +859,14 @@ confirm the tours fail before trusting them.
 
 ## Not implemented yet
 
-Don't call or invent these: clearcoat, sheen and transmission maps, glTF
-export, WebP/KTX2 images and Draco/meshopt in glTF, the
+Don't call or invent these: clearcoat, sheen and transmission maps, round-trip Defold project export to glTF (Studio can save scene art as GLB),
+WebP/KTX2 images and Draco/meshopt in glTF, the
 architecture API (rooms, buildings, portals), transparent morph or skinned
 meshes (drawn opaque), lightmap baking (authored light maps are translated), Three.js's GPU (WebGPU) probe-grid bake (use `bakeProbes()`), reflection probes, lighting states,
 reverb and audio effects (sound() is distance and pan only), THREE.Audio
 objects themselves (use sound()), console bundles (they need
-Defold's licensed console SDKs), native input and screenshots without OS
-permissions, native replays, Windows/Linux desktop verification (only the
+Defold's licensed console SDKs), native OS input injection, native screenshots without Screen Recording
+permission on macOS, native replays, Windows/Linux desktop verification (only the
 host's platform is built), matched-revision benchmarks on reference
 hardware (replay frame times are headless SwiftShader), the asset gallery,
 running scripts in the browser preview, functional contract helpers other

@@ -1,5 +1,19 @@
 # TypeScript game and GUI components
 
+## Callback names
+
+Use the names for the code that will call your TypeScript. The greenhouse and the five starters use the scene host. Bellwether’s full game supplies its own main component.
+
+| Action | Scene object with `defineScript` | Custom main component |
+| --- | --- | --- |
+| Initialize and update | `init`, `update` on the default object | Named exports `init`, `update` |
+| Read player input | `onInput` | `on_input` after acquiring input focus |
+| Receive engine messages | `onDefoldMessage` with a relay | `on_message` |
+| Receive `send()` calls | `onMessage` | Provide your own dispatch |
+| React to window changes | [`onWindow`](scripting.md#window-events) | Register `window.set_listener` in `init` |
+
+`threefold validate <scene>` checks attached scripts. `threefold build` also checks your configured component entries. Common name mix-ups such as `on_input` on a scene object and `fixedUpdate` in a component produce warnings. A warning leaves the name unchanged. Rename it and exercise it in a tour. Helper modules can export their own names.
+
 ## Building a game
 
 Run `npm run build` in a quickstart, or run `threefold build` in a game directory containing `threefold.config.ts`. The smallest configuration uses the standard player and object script dispatch when the scene declares them.
@@ -64,6 +78,23 @@ The renderer supports one dynamic spotlight in addition to the authored light gr
 
 Run `node tools/test-minimal.mjs` in the SDK to build two HTML5 games, check their bundled dependencies and verify the rendered frames with and without grading.
 
+## Responsive layouts
+
+By default the HTML5 canvas fits the window at 16∶9. To make it fill the window, export `display` from a scene. A `display` block in `threefold.config.ts` takes precedence for standalone project builds. `threefold play` and `tour` read the scene export. The following settings are used in [After Hours](starters.md#after-hours).
+
+```js
+export const display = {
+  html5ScaleMode: 'stretch',
+  highDpi: true,
+  maxPixelRatio: 2,
+};
+```
+
+- `html5ScaleMode` accepts `fit`, `downscale_fit` and `stretch`. The first two preserve the canvas aspect ratio. The second scales down only. With `stretch`, the Defold renderer uses the new aspect ratio for the projection. Your script controls the field of view and the positions of labels and other game objects.
+- `highDpi` enables high-resolution drawing. `maxPixelRatio` caps the HTML5 pixel ratio when high DPI is on. These map to [Defold project settings](https://defold.com/manuals/project-settings/#scale-mode).
+- In TypeScript, read `const [width, height] = window.get_size()`. Recompute the camera and controls when the aspect changes. Skip zero-sized windows. Input `x` and `y` still use the logical 1280 × 720 coordinates. Divide by 1280 and 720 to get the normalized point. Correct for aspect when comparing drag distances on different axes.
+- See `scenes/scripts/skate.ts` for an example that repositions the trick cards, keeps the board framed and clears a gesture that was interrupted by rotation. Run the [phone-sized test](verification.md#testing-a-phone-viewport) to check the result in Defold.
+
 ## Camera picking and grid traversal
 
 Both utilities compile only when imported. Use the same eye, target and explicit vertical field of view or orthographic span you pass to `setCamera`. Build one frame per pose or viewport change, including intermediate poses during a camera transition. Coordinates start at the lower left of the active viewport. Remove any letterbox offsets before normalizing.
@@ -88,7 +119,7 @@ export function pick(eye: vmath.vector3, target: vmath.vector3, aspect: number,
 }
 ```
 
-`screenRay` returns a unit direction. Orthographic rays have distinct origins on the eye plane. `projectPoint(frame, point)` returns unclamped `{u,v,depth}` or undefined for points on or behind that plane. Depth is measured along camera forward. Check clipping planes and screen bounds separately. Both functions use the undistorted viewport. For a warped image apply the game's inverse lens mapping first.
+`screenRay` returns a unit direction. Orthographic rays have distinct origins on the eye plane. `projectPoint(frame, point)` returns unclamped `{u,v,depth}` or undefined for points on or behind that plane. Depth is measured along camera forward. Use `screenPoint(frame, u, v, depth)` to reverse the projection with a positive depth in meters. At a shared depth the points lie on a plane facing the camera. Check clipping planes and screen bounds separately. All three functions use the undistorted viewport. For a warped image apply the game's inverse lens mapping first.
 
 `walkGrid` calls the visitor with cell indices and the entry and exit times of each positive-length interval. Scale both position and velocity to cell units to retain distance in metres. A stationary axis uses the cell containing its starting coordinate, rounded down. Edge and corner crossings advance all tied axes together. Return true to stop. The function returns false on exhaustion, nonfinite inputs or a nonpositive limit. For slopes, arches or partially filled cells, test the actual surface within the interval. The game owns occupancy, edits and persistence.
 
@@ -99,7 +130,11 @@ export function pick(eye: vmath.vector3, target: vmath.vector3, aspect: number,
 
 ## Editing mesh and texture resources at runtime
 
-Import `threefold/stdlib/dynamic` from gameplay TypeScript. The module uses Defold's native buffers. For example, this replaces a triangle in a matching, precompiled mesh buffer.
+Use `heightfieldVertices(heights, columns, write?)` from `threefold/stdlib/heightfield` with row-major, nonnegative integer heights. Call it without a writer to get the vertex count for the top and exposed sides. It leaves the bottom open. The writer receives `(x, y, z, nx, ny, nz, columnIndex, layer)` per vertex, in triangle order. Positions are in cells, with +Y up. Multiply by the cell size to get metres. A zero count means there is nothing to draw. Hide the mesh until the next edit.
+
+Orchard Line uses that writer twice. Its scene creates a Three.js buffer geometry, then the gameplay script edits the same height data and replaces the mesh buffer. Use `litVertices(count)` for a standard lit ThreeFold mesh. It returns the position, normal and color streams plus `uv`, `uv1` and `ao`. Both UV sets start at zero and AO starts at one. Write sRGB values and linear alpha in the 0–1 range to `color`. Three.js vertex colors supplied at authoring time are linear and the compiler encodes them for the native shader.
+
+Use `coloredVertices(count)` for a matching custom three-stream layout. Import `threefold/stdlib/dynamic` from gameplay TypeScript. The module uses Defold's native buffers. For example, this replaces a triangle in a matching, precompiled mesh buffer.
 
 ```ts
 import { coloredVertices, replaceMesh } from 'threefold/stdlib/dynamic'
@@ -132,11 +167,12 @@ ThreeFold runs the scene builder in Node. That code may import Three.js, read fi
 | TypeScript modules, classes, arrays and maps | Compile through TypeScriptToLua. Test the emitted behavior in Defold. |
 | DOM, browser animation loops and Node APIs in gameplay | The host APIs are unavailable in Defold. Supply input and updates through script callbacks. |
 | JavaScript `Date` and `JSON` globals | ThreeFold reports TS99001 before writing a new gameplay bundle. Use elapsed time or `os.time`, and check the Defold `json` API for compatible data. |
-| Numeric or string `value \|\| fallback` | TS99002 warns when the inferred left type can include zero or an empty string. Use `??` to preserve those values or compare explicitly to replace them. |
+| Conditions and logical operators | ThreeFold checks for zero, `NaN` and empty strings in addition to Lua's `false` and `nil`. See [conditions and defaults](scripting.md#conditions-and-defaults). |
+| Logical assignments | `\|\|=`, `&&=` and `??=` read the variable, field or item once. ThreeFold reports TS99002 for a target that has no writable Lua equivalent. |
 | Regular expression literals | TypeScriptToLua rejects them. Lua string patterns use different syntax. |
 | Native resources and external modules | Supply source assets and runtime implementations for external modules. A declared type alone cannot supply a runtime implementation. |
 
-The checks cover selected cases. In particular, `any`, ambient declarations, callbacks with misspelled names, and differences in JavaScript truthiness can still pass compilation. Component entries bind recognized named exports. A component with only a default export has no lifecycle callbacks. A project with its own host must wire scene script dispatch if it wants both paths.
+The checks cover selected cases. In particular, `any`, ambient declarations, callbacks with misspelled names and sparse arrays can still pass compilation. Component entries bind recognized named exports. A component with only a default export fails to build because it has no named lifecycle callbacks. A project with its own host must wire scene script dispatch if it wants both paths.
 
 For a new game, first compile and run one interaction that spans input, a scene object, HUD state and save/load. Exercise zero, empty strings and missing values. Validate both the HTML5 and native builds before migrating the rest.
 

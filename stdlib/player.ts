@@ -11,11 +11,11 @@
 // the use result). A game may replace it with its own script answering them.
 import { InputAction, defineScript, publishPlayer, pick, rayHits, setFlashlight, flashlight, useObject } from 'threefold/runtime';
 
-interface Props {
+export interface PlayerProps {
   spawn?: { position?: [number, number, number]; yaw?: number; pitch?: number };
   eye_height?: number; speed?: number; reach?: number; radius?: number; height?: number;
 }
-interface State { inventory?: { [item: string]: number } }
+export interface PlayerState { inventory?: { [item: string]: number } }
 
 const GRAVITY = -9.81;
 const WORLD = hash('world');
@@ -29,18 +29,34 @@ const P = {
   forward: 0, right: 0, running: false, auto: undefined as vmath.vector3 | undefined, mouseSeen: false,
 };
 
-const eyeHeight = (self: { props: Props }) => self.props.eye_height ?? 1.62;
+const eyeHeight = (self: { props: PlayerProps }) => self.props.eye_height ?? 1.62;
 const viewDir = () => vmath.vector3(-math.sin(P.yaw) * math.cos(P.pitch), math.sin(P.pitch), -math.cos(P.yaw) * math.cos(P.pitch));
 
-function publish(self: { go: hash; props: Props }) {
+function publish(self: { go: hash; props: PlayerProps }) {
   publishPlayer({ position: go.get_position(self.go), yaw: P.yaw, pitch: P.pitch, eyeHeight: eyeHeight(self),
     radius: self.props.radius ?? 0.24, height: self.props.height ?? 1.8 });
 }
 
-function use(self: { go: hash; props: Props }) {
+/** Local analog axes for the next update. The controller limits the
+ * combined vector to unit length before applying speed and collision. */
+export function moveLocal(right: number, forward: number) {
+  P.right = right;
+  P.forward = forward;
+}
+
+/** Add yaw and pitch in radians, using the standard pitch limits. */
+export function turn(yaw: number, pitch: number) {
+  P.yaw += yaw;
+  P.pitch = math.max(-1.45, math.min(1.45, P.pitch + pitch));
+}
+
+/** Cast from the player's eye with the standard reach and occlusion
+ * rules. Supply a world-space direction to pick away from screen centre. */
+export function use(self: { go: hash; props: PlayerProps }, direction?: vmath.vector3) {
   const reach = self.props.reach ?? 2.0;
   const eye = go.get_position(self.go).add(vmath.vector3(0, eyeHeight(self), 0));
-  const to = eye.add(viewDir().mul(reach));
+  if (direction && !(vmath.length_sqr(direction) > 0)) return { ok:false, error:'Empty use direction' };
+  const to = eye.add((direction ? vmath.normalize(direction) : viewDir()).mul(reach));
   const hit = pick(eye, to);
   if (!hit) {
     // report what the ray did hit, so a failed use is diagnosable
@@ -52,7 +68,7 @@ function use(self: { go: hash; props: Props }) {
   return r;
 }
 
-export default defineScript<Props, State>({
+export default defineScript<PlayerProps, PlayerState>({
   persist: ['inventory'],
   init(self) {
     // reset puts the game object back at spawn (its base position); the view and motion reset here
@@ -60,7 +76,7 @@ export default defineScript<Props, State>({
     P.yaw = math.rad(self.props.spawn?.yaw ?? 0);
     P.pitch = math.rad(self.props.spawn?.pitch ?? 0);
     P.velocity = vmath.vector3(); P.correction = vmath.vector3();
-    P.grounded = false; P.forward = 0; P.right = 0; P.auto = undefined;
+    P.grounded = P.mouseSeen = P.running = false; moveLocal(0,0); P.auto = undefined;
     publish(self);
   },
   update(self, dt) {
@@ -80,7 +96,7 @@ export default defineScript<Props, State>({
     P.velocity.y = P.grounded ? -0.5 : math.max(P.velocity.y + GRAVITY * dt, -20);
     go.set_position(go.get_position(self.go).add(P.velocity.mul(dt)), self.go);
     P.grounded = false;
-    P.forward = 0; P.right = 0;
+    moveLocal(0,0);
     publish(self);
   },
   onDefoldMessage(self, messageId, message) {
@@ -102,6 +118,11 @@ export default defineScript<Props, State>({
       if (P.velocity.y < 0) P.velocity.y = 0;
     }
   },
+  onInputFocus(self, active) {
+    P.forward = P.right = 0;
+    P.running = P.mouseSeen = false;
+    if (!active) P.auto = undefined;
+  },
   onInput(self, actionId, action: InputAction) {
     if (actionId === undefined) {
       // the first movement only sets the reference point (Defold measures from
@@ -112,8 +133,7 @@ export default defineScript<Props, State>({
       const dx = action.dx, dy = action.dy ?? 0;
       if (math.abs(dx) > 200 || math.abs(dy) > 200) return;
       if (dx !== 0 || dy !== 0) {
-        P.yaw -= dx * 0.004;
-        P.pitch = math.max(-1.45, math.min(1.45, P.pitch + dy * 0.004));
+        turn(-dx * 0.004, dy * 0.004);
       }
       return;
     }

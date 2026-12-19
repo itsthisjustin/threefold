@@ -35,6 +35,10 @@ export function stage(root, opts = {}) {
 
   const g = new THREE.Group();
   g.name = 'stage';
+  g.isThreeFoldStage = true;
+  // Framing, floor and lights below are defined in world coordinates.
+  g.matrixAutoUpdate = false;
+  g.matrix.copy(root.matrixWorld).invert();
   g.userData.threefold = { id: 'stage', zone: 'stage' };
   if (opts.ground !== false) {
     const side = Math.max(4, r * 12);

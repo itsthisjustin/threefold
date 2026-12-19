@@ -95,9 +95,12 @@ export default function morphScene() {
 
 export const tours = {
   poses: [
-    { view: 'close' }, { screenshot: 'rest' },
-    { animation: { clip: 'breathe', time: 1 } }, { animation: { clip: 'flex', time: 1 } }, { screenshot: 'full' },
-    { animation: { clip: 'breathe', time: 0.5 } }, { animation: { clip: 'flex', time: 0.5 } }, { screenshot: 'half' },
+    { view: 'close' }, { assert: { morphs: { blob: [0.3, 0], arm: [0] } } },
+    { screenshot: 'rest' },
+    { animation: { clip: 'breathe', time: 1 } }, { animation: { clip: 'flex', time: 1 } }, { assert: { morphs: { blob: [0.3, 1], arm: [1] } } },
+    { screenshot: 'full' },
+    { animation: { clip: 'breathe', time: 0.5 } }, { animation: { clip: 'flex', time: 0.5 } }, { assert: { morphs: { blob: [0.3, 0.5], arm: [0.5] } } },
+    { screenshot: 'half' },
   ],
   script: [
     { look: { object: 'button' } },

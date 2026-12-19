@@ -13,7 +13,8 @@
 // bundling; only require("threefold.runtime.api") (the runtime's Lua side of
 // 'threefold/runtime') stays visible to it.
 
-import { runtimeDiagnostics } from './compatibility.mjs';
+import { runtimeCompatibility } from './compatibility.mjs';
+import { entryDiagnostics } from './entries.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -92,7 +93,8 @@ export function scriptInputs(files) {
 }
 
 /**
- * Compile scripts ({ key, file }[]) into one Lua module at `out`.
+ * Compile scripts ({ key, file, attached? }[]) into one Lua module at `out`.
+ * Only entries attached to scene objects must implement the Script interface.
  * Returns { ok, diagnostics: [{ level, file, line, col, message }], lua_bytes, keys }.
  */
 export async function buildScripts(scripts, out, { cacheDir = path.join(ROOT, '.cache/scripts') } = {}) {
@@ -120,7 +122,7 @@ export async function buildScripts(scripts, out, { cacheDir = path.join(ROOT, '.
   const bundle = path.join(work, 'scripts.lua');
   const options = {
     target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
-    lib: ['lib.esnext.d.ts'], strict: true, noEmitOnError: true, skipLibCheck: true,
+    lib: ['lib.esnext.d.ts'], strict: true, skipLibCheck: true,
     types: ['@ts-defold/types'], typeRoots: [path.join(ROOT, 'node_modules'), path.join(ROOT, 'node_modules/@types')],
     rootDir, outDir: work, sourceMap: true,
     // HTML5 uses Lua 5.1. LuaJIT also accepts this portable subset.
@@ -131,9 +133,15 @@ export async function buildScripts(scripts, out, { cacheDir = path.join(ROOT, '.
     baseUrl: ROOT, ignoreDeprecations: '6.0', paths: { 'threefold/stdlib/*': ['stdlib/*'] },
   };
   const program = ts.createProgram([entry, RUNTIME_TYPES, flat], options);
-  const checks = [...ts.getPreEmitDiagnostics(program), ...runtimeDiagnostics(ts, program)];
+  const { diagnostics: runtime, plugins } = runtimeCompatibility(ts, tstl, program);
+  const checks = [...ts.getPreEmitDiagnostics(program), ...runtime];
+  const attached = scripts.filter(s => s.attached).map(s => s.file);
+  if (attached.length) checks.push(...entryDiagnostics(ts, program, attached));
+  // With noEmitOnError TSTL also discards every module on a warning, but
+  // can still write an empty bundle. Check errors before and after emit
+  // ourselves and publish only the verified output from the work folder.
   const result = checks.some(d => d.category === ts.DiagnosticCategory.Error)
-    ? { diagnostics: [] } : new tstl.Transpiler().emit({ program });
+    ? { diagnostics: [] } : new tstl.Transpiler().emit({ program, plugins });
   result.diagnostics = ts.sortAndDeduplicateDiagnostics([...checks, ...result.diagnostics]);
   const diagnostics = result.diagnostics.map((d) => {
     const pos = d.file && d.start !== undefined ? d.file.getLineAndCharacterOfPosition(d.start) : null;

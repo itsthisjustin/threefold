@@ -28,6 +28,7 @@ out highp vec4 var_light_pos;
 
 uniform vs_uniforms
 {
+    highp vec4 uv_transform;  // scale.xy and offset.zw after the authored UV transform
     highp mat4 mtx_view;
     highp mat4 mtx_proj;
     highp mat4 mtx_light;
@@ -62,7 +63,7 @@ void main()
     vec4 world = vec4((skin * vec4(p, 1.0)).xyz, 1.0);
     var_position = world;
     var_normal = normalize(mat3(skin) * n);
-    var_texcoord0 = texcoord0;
+    var_texcoord0 = texcoord0 * uv_transform.xy + uv_transform.zw;
     var_texcoord1 = texcoord1;
     var_color = color;
     var_ao = ao;

@@ -17,9 +17,16 @@ The website bundles Three.js r187 in `site/vendor/three.core.js` and
 `site/vendor/three.module.js`. The [MIT license](site/vendor/three.LICENSE)
 accompanies both files.
 
+## Marked
+
+[Marked](https://github.com/markedjs/marked) converts the SDK guides to HTML
+during the website build. The parser stays in the development toolchain.
+Copyright © 2018+ MarkedJS and © 2011–2018 Christopher Jeffrey.
+See its [license and bundled notices](https://github.com/markedjs/marked/blob/v18.4.2/LICENSE).
+
 ## Mulberry32
 
-The [seeded random number generator](packages/authoring/index.mjs) uses
+The [seeded random number generator](packages/authoring/rng.mjs) uses
 [Tommy Ettinger’s Mulberry32 algorithm](https://gist.github.com/tommyettinger/46a874533244883189143505d203312c)
 and follows [bryc’s JavaScript implementation](https://github.com/bryc/code/blob/master/jshash/PRNGs.md#mulberry32).
 Ettinger dedicated the original implementation to the public domain under

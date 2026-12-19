@@ -9,6 +9,7 @@
 -- those are standard-library scripts (stdlib/*.ts) like any other.
 local state = require("threefold.runtime.state")
 local api = require("threefold.runtime.api")
+local animation = require("threefold.runtime.animation")
 
 local M = {}
 
@@ -31,10 +32,14 @@ end
 M.call = call
 
 function M.init(objects, save_key, scripts, scene)
+    M.focus = nil
+    M.disconnect = scene.gamepad_disconnect and hash(scene.gamepad_disconnect)
+    M.disconnected = nil
     M.save_key = save_key
     api.scene = scene
     api.host = M
     M.by_go = {}
+    M.animation_listeners = {}
     api.registry = {}
     api.save_hook = M.save
     scripts = scripts or {}
@@ -52,26 +57,94 @@ function M.init(objects, save_key, scripts, scene)
                 state.event({ type = "script_error", object = id, message = "missing script " .. tostring(o.script) })
             end
         end
+        if rec.script and rec.script.onAnimation then
+            M.animation_listeners[#M.animation_listeners + 1] = rec
+        end
         state.objects[id] = rec
         api.registry[id] = rec
         -- physics reports absolute ids ("/drawer_1"); scene.lua has relative ones
         M.by_go[gid] = rec
+    end
+    table.sort(M.animation_listeners, function(a, b) return a.id < b.id end)
+    -- Defold provides one listener for the whole window. Only claim it
+    -- when requested, so scenes using window.set_listener directly keep it.
+    for _, rec in pairs(state.objects) do
+        if rec.script and rec.script.onWindow then
+            window.set_listener(function(_, event, data)
+                for _, obj in pairs(state.objects) do
+                    if obj.script and obj.script.onWindow and not obj.disabled then
+                        call(obj, "onWindow", event, data or {})
+                    end
+                end
+            end)
+            break
+        end
     end
     for _, rec in pairs(state.objects) do call(rec, "init") end
     M.load()
 end
 
 function M.update(dt)
+    M.disconnected = nil
+    local pending = animation.take_events()
+    if pending then
+        for _, e in ipairs(pending) do
+            for _, rec in ipairs(M.animation_listeners) do
+                -- Keep the tour log and subsequent listeners isolated from mutations.
+                if not rec.disabled then call(rec, "onAnimation", {
+                    type = e.type, clip = e.clip, time = e.time, event = e.event, reversed = e.reversed or false
+                }) end
+            end
+        end
+    end
     for _, rec in pairs(state.objects) do
         if rec.script and rec.script.update and not rec.disabled then call(rec, "update", dt) end
     end
 end
 
---- Defold input, forwarded by the host script (which holds input focus) to
--- every script with an onInput hook.
-function M.input(action_id, action)
+-- A modal interaction owns input until release, disable or reset. Inform
+-- scripts losing input so they can clear held movement and buffered actions.
+function M.capture(owner)
+    if owner ~= nil then
+        assert(api.registry[owner.id] == owner and not owner.disabled and owner.script and owner.script.onInput,
+            "captureInput needs an enabled object with an onInput hook")
+    end
+    local before = M.focus
+    if before == owner then return end
+    assert(not M.notifying, "Cannot change input focus inside onInputFocus")
+    M.focus = owner
+    M.notifying = true
     for _, rec in pairs(state.objects) do
-        if rec.script and rec.script.onInput and not rec.disabled then call(rec, "onInput", action_id, action) end
+        local was, now = not before or rec == before, not owner or rec == owner
+        if was ~= now and rec.script and rec.script.onInputFocus and not rec.disabled then
+            call(rec, "onInputFocus", now)
+        end
+    end
+    M.notifying = false
+end
+
+function M.input(action_id, action)
+    -- Defold HTML5 can send one last set of held buttons/axes *after*
+    -- DISCONNECTED. Keep that event authoritative for this slot until
+    -- update. Keyboard, touch and other controllers still get through.
+    local slot = action.gamepad
+    if slot ~= nil and M.disconnect then
+        if M.disconnected and M.disconnected[slot] then return end
+        if action_id == M.disconnect then
+            M.disconnected = M.disconnected or {}
+            M.disconnected[slot] = true
+        end
+    end
+    if M.focus then
+        call(M.focus, "onInput", action_id, action)
+        return
+    end
+    for _, rec in pairs(state.objects) do
+        if rec.script and rec.script.onInput and not rec.disabled then
+            call(rec, "onInput", action_id, action)
+            -- Never send the key that opened a panel straight back to it.
+            if M.focus then return end
+        end
     end
 end
 
@@ -127,15 +200,20 @@ end
 local WORLD = hash("world")
 local INTERACT = hash("interact")
 
--- is rec carried by (inside) container? (compiled parent chain)
-local function inside(rec, container)
-    local p = rec.meta.parent
-    while p do
-        if p == container.id then return true end
-        local r = state.objects[p]
-        p = r and r.meta.parent
+-- A content hit can precede its parent's box or follow it, depending on
+-- ray angle. Check every enclosing container either way. Static containers
+-- with no open state (a basket, for example) remain accessible.
+local function reachable_inside(rec, through)
+    local nested = through == nil
+    local id = rec.meta.parent
+    while id do
+        local parent = state.objects[id]
+        if not parent then break end
+        if parent.meta.container and (parent.state.open == false or parent.moving) then return false end
+        if parent == through then nested = true end
+        id = parent.meta.parent
     end
-    return false
+    return nested
 end
 
 --- What the player is looking at: the nearest interact target along the ray.
@@ -155,11 +233,10 @@ function M.pick(from, to)
         if h.group == WORLD then
             if not rec then break end                      -- static geometry occludes
         elseif rec and not rec.disabled then
-            if not first then
-                if rec.script and rec.script.reachInside then return rec, h end
+            if rec.script and rec.script.reachInside then
+                if reachable_inside(rec, first and first[1]) then return rec, h end
+            elseif not first then
                 first = { rec, h }
-            elseif rec.script and rec.script.reachInside and inside(rec, first[1]) then
-                return rec, h
             end
         end
     end
@@ -231,16 +308,20 @@ end
 function M.load()
     if not M.save_key then return end
     local data = sys.load(save_file())
-    if not data or not data.objects then return end
+    if type(data) ~= "table" or type(data.objects) ~= "table" then return end
+    -- Restore the full snapshot before onLoad can observe other objects or
+    -- save again. Table iteration order must not decide which fields survive.
+    local loaded = {}
     for id, s in pairs(data.objects) do
         local rec = state.objects[id]
-        if rec and rec.meta.persistent and rec.script and rec.script.persist then
+        if type(s) == "table" and rec and rec.meta.persistent and rec.script and rec.script.persist then
             for _, k in ipairs(rec.script.persist) do
                 if s[k] ~= nil then rec.state[k] = s[k] end
             end
-            call(rec, "onLoad")
+            loaded[#loaded + 1] = rec
         end
     end
+    for _, rec in ipairs(loaded) do call(rec, "onLoad") end
 end
 
 function M.reset()
@@ -251,6 +332,7 @@ end
 -- script's init), empty the
 -- event log, and forget saved state (the "reset" command).
 function M.reset_all()
+    M.focus = nil
     -- clear the log first, so anything the restore emitted would show up
     for i = #state.events, 1, -1 do state.events[i] = nil end
     for _, rec in pairs(state.objects) do

@@ -75,3 +75,26 @@ code {color:#d4d7dc;line-height:1.62;overflow-wrap:anywhere}
 #assignments:not([hidden]) {border-block:1px solid var(--edge);padding-block:12px;gap:8px}
 #assignments label {display:grid;grid-template-columns:1fr 1.4fr;align-items:center;gap:6px;font-size:12px}
 #assignments select {font-size:12px;min-width:0;padding-inline:6px}
+
+.silver #film-title {font-size:19px;letter-spacing:-.4px}
+.silver #credit {margin-top:3px}
+.silver-fields,.silver-defold {display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.silver-defold {border-top:1px solid var(--edge);padding-top:20px;gap:11px}
+.silver-defold code {user-select:all;white-space:normal}
+.silver-defold #film-command {padding:10px;border-radius:7px;background:var(--bg)}
+.silver-fields p {margin:0;font-size:13px;line-height:1.6;color:var(--muted)}
+.silver-transport {margin:16px 0}
+.silver-transport input {flex:1}
+#timecode {font:var(--mono);white-space:nowrap}
+#shots {flex-wrap:wrap;margin-bottom:22px}
+#shots button {flex:1}
+#play {min-width:65px}
+@media(min-width:751px) {
+  .silver {width:min(100%,max(440px,calc((100dvh - 270px) * 16 / 9 + 6vw)));justify-self:center}
+}
+@media(max-width:750px) {
+  .silver #shots {margin-bottom:0}
+  .silver #credit {font-size:12px}
+  .silver-transport {flex-wrap:wrap}
+  .silver-transport input {min-width:90px}
+}

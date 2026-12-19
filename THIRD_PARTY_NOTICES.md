@@ -1,5 +1,19 @@
 # Third-party notices
 
+## Silverscreen
+
+[Silverscreen](https://github.com/gokayfem/silverscreen) is by Gökay Aydoğan
+(@gokayfem). Studio loads the original engine and scenes on demand from
+[the author's site](https://gokayfem.github.io/silverscreen/). The Studio
+bundle contains the integration only. See the project's
+[third-party notices](https://github.com/gokayfem/silverscreen/tree/main/licenses).
+
+The optional local importer reads [revision 276bd9c](https://github.com/gokayfem/silverscreen/tree/276bd9c2fb7b8c3c2cb52f57c4482f10ab22a9e6)
+and preserves the upstream notices in `.cache/silverscreen-port/`, including
+the Ultra Water and ProcThreeTree notices. Defold builds of this scene embed
+adapted shaders and assets. This revision has no project-wide license file.
+Confirm permission with the author before redistributing those builds.
+
 ## Geist and Geist Mono
 
 Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)

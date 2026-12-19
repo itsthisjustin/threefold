@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Keep upstream's relative shader and texture requests on its own host. -->
+<base href="https://gokayfem.github.io/silverscreen/">
+<style>body{margin:0;background:#0b0c0e}canvas{display:block;width:100vw;height:100vh}</style>
+<canvas></canvas>
+<script type="module">
+  if (location.search === '?local') document.querySelector('base').href = new URL('/silverscreen/', location.href);
+  // Studio creates a fresh opaque origin and a private channel for each scene.
+  window.addEventListener('message', async ({ source, ports: [port], data: film }) => {
+    if (!port || source !== parent || parent === window || self.origin !== 'null') return;
+    const canvas = document.querySelector('canvas');
+    const fail = error => port.postMessage({ error: String(error.message || error).slice(0, 250) });
+    canvas.addEventListener('webglcontextlost', () => fail('Graphics context lost. Reload the scene.'));
+    try {
+      const { engine } = await import(new URL('./build/engine.js', document.baseURI));
+      const renderer = await engine(canvas);
+      await renderer.load(film);
+      port.onmessage = ({ data: { time, width, save } }) => {
+        try {
+          renderer.draw(time, width, width * 9 / 16, save ? 4 : 1);
+          if (save) canvas.toBlob(blob => blob ? port.postMessage({ blob }) : fail('PNG export failed.'));
+          else port.postMessage({ time, width });
+        } catch (error) { fail(error); }
+      };
+      port.postMessage({ ready: true });
+    } catch (error) { fail(error); }
+  }, { once: true });
+</script>

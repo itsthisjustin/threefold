@@ -33,6 +33,7 @@ The visual preview runs in Three.js. Stop it with Ctrl-C, then run `npm run play
 
 | Source | Import | What changes | Starter |
 |---|---|---|---|
+| `gen.landscape` | `threefold/generators/landscape` | Terrain, water, foliage and light | Standalone landscape |
 | `gen.deck` | `threefold/generators/deck` | Width, concave, kick, truck width, grip wear and three screen prints | `skate` |
 | `gen.skyline` | `threefold/generators/skyline` | Three layers of buildings, roof profiles, palettes and lit windows | `skate` |
 | `gen.street` | `threefold/generators/street` | Signs, boarded windows, parked cars, tree colors and lighting | `wave_shooter` |
@@ -52,6 +53,33 @@ threefold render gen.street --views street,storefront --set shop=pharmacy --set 
 threefold studio starter.skate --set sky=ember
 threefold tour starter.skate --tour ollie --set seed=17
 ```
+
+## Render a Silverscreen scene
+
+[Open Silverscreen in Studio](https://threefold.build/studio?silverscreen=ocean&t=3) or run `bin/threefold studio silverscreen`. Studio loads [Gökay Aydoğan’s Silverscreen](https://github.com/gokayfem/silverscreen) engine, shaders and textures from the [original site](https://gokayfem.github.io/silverscreen/) in an isolated frame. The hosted Studio requires an internet connection. Both modes require WebGL 2 with floating-point textures for the preview. Some scenes contain flashing light.
+
+Select a scene and a shot, then use the timeline to choose a frame. The counter shows seconds and frames at 24 fps. **Copy link** records the current scene and time. **Save PNG** renders a 1920 × 1080 still regardless of preview resolution. **Open original** opens the author's player with sound controls.
+
+### Run the same film in Defold
+
+In the SDK checkout, import the pinned upstream revision once. This keeps the original code and artwork in the ignored local cache. Reload local Studio after importing to use the offline engine. The hosted Studio continues to use the author's live version.
+
+```sh
+node tools/import-silverscreen.mjs
+bin/threefold studio silverscreen --set film=karst --set time=8
+```
+
+Choose **Silverscreen · Live shaders**. In the Defold section, choose **Still frame** or **Playable deck**. **Copy command** includes the film and playhead. Run the command from the SDK root, or try these examples.
+
+```sh
+bin/threefold render scenes/silverscreen.js --set film=karst --set time=8 --set live=false --views shot
+bin/threefold play scenes/silverscreen.js --set film=ocean --set pier=true
+bin/threefold tour scenes/silverscreen.js --set film=ocean --set pier=true --tour deck --target native
+```
+
+The scene runs the original procedural shaders, ocean FFT and lens response in declared passes. A TypeScript clock loops the four shots over 30 seconds. On the optional deck, use the brass button to hold the second shot and use it again to resume. The deck and rails have collision. The film uses its own camera and stays fixed on screen as you turn. For editable terrain, height data or GLB export, choose **Landscapes**.
+
+The Defold adapter renders a single sample at 640 × 360. It packs the 3D mist into a 2D texture and builds mipmaps for the ocean and lens effects. Fine water detail can differ from the author's player because the adapter omits temporal foam history. The score is available in the original player only. See [third-party notices](https://github.com/itsthisjustin/threefold/blob/release/THIRD_PARTY_NOTICES.md#silverscreen) before distributing a build.
 
 ## Generate a landscape
 

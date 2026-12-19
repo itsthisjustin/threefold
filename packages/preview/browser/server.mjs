@@ -18,6 +18,7 @@ export async function startPreviewServer({ root, source, sets = {}, port = 0, vi
   // that directory under /src/ and keep the SDK packages under /packages/.
   const sourceRoot = path.relative(root, source).startsWith('..') ? path.dirname(source) : root;
   const rel = path.relative(sourceRoot, source);
+  const silver = path.join(root, '.cache/silverscreen-port/web');
   const optional = [];
   // Resolve the plant library next to the game. The SDK itself has no
   // dependency on its WebGPU renderer, studio, or dev tools.
@@ -50,8 +51,17 @@ export async function startPreviewServer({ root, source, sets = {}, port = 0, vi
       res.end(fs.readFileSync(path.join(root, 'packages/preview/browser/studio.html')));
       return true;
     }
+    // The sandbox has an opaque origin. Only expose these imported public files to it.
+    if (studio && /^\/silverscreen\/(build\/(engine|common)\.js|src\/films\.json|films\/[a-z0-9_-]+\.glsl|assets\/((geology|evergreen|deciduous)\.png|mist\.bin))$/.test(p)) {
+      const file = path.join(silver, p.slice('/silverscreen/'.length));
+      if (!fs.existsSync(file)) return false;
+      res.writeHead(200, { 'Access-Control-Allow-Origin': '*',
+        'Content-Type': p.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' });
+      fs.createReadStream(file).pipe(res);
+      return true;
+    }
     if (studio && p === '/api/studio.json') {
-      json(res, { ...studio, entries: studio.entries.map(({ file, ...entry }) => ({
+      json(res, { ...studio, localSilver: fs.existsSync(path.join(silver, 'src/films.json')), entries: studio.entries.map(({ file, ...entry }) => ({
         ...entry, source: '/src/' + path.relative(sourceRoot, file).split(path.sep).join('/'),
       })) });
       return true;

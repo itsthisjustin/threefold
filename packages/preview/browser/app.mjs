@@ -586,7 +586,7 @@ function runPasses() {
       renderer.render(quadScenes.get(p), quadCamera);
     } else if (p.scene === 'main' || !p.scene) {
       const bg = scene.background;
-      if (p.clear?.color) scene.background = null;     // the pass cleared already
+      if (p.clear && Object.hasOwn(p.clear, 'color')) scene.background = null;  // explicit null preserves earlier passes
       renderer.render(scene, camera);
       scene.background = bg;
     } else {

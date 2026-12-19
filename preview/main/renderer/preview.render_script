@@ -251,6 +251,14 @@ end
 
 local function draw_pass_meshes(self, i, kind, opts)
     local preds = self.pass_preds[i]
+    -- A long FFT chain would exhaust the command buffer drawing eight empty predicates per quad.
+    local side = PASSES.passes[i].opaque_quad_side
+    if side then
+        render.disable_state(graphics.STATE_BLEND)
+        render.disable_state(graphics.STATE_CULL_FACE)
+        render.draw(preds["opaque_" .. side], opts)
+        return
+    end
     for _, b in ipairs({ "opaque", "blend", "add" }) do
         if b == "opaque" then render.disable_state(graphics.STATE_BLEND)
         else

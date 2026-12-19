@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { translate, packValue } from '../packages/compiler/glsl.mjs';
 import { normalize } from '../packages/scene/index.mjs';
 import { compile, subtreeBounds } from '../packages/compiler/compile.mjs';
+import { passesData } from '../packages/compiler/backends/defold.mjs';
 import { shaderMaterialText, shaderTag } from '../packages/compiler/backends/defold_shader.mjs';
 
 const VS = 'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
@@ -403,6 +404,9 @@ test('declared passes: targets, pass scenes with their own camera and tags, dept
   assert.deepEqual(quad.shader.samplers.find((s) => s.name === 'film').target, { target: 1, attachment: 0 });
   // pass geometry stays out of the scene's bounds (lighting, framing)
   const c = compile(ir);
+  assert.deepEqual(passesData(ir, c.batches, []).passes.map(p => p.opaque_quad_side), [undefined, undefined, 'front']);
+  quad.shader.state.blending = 'additive';
+  assert.equal(passesData(ir, c.batches, []).passes[2].opaque_quad_side, undefined);
   assert.ok(c.batches.some((b) => b.pass === 0) && c.batches.some((b) => b.pass === 2));
 });
 

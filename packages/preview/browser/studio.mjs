@@ -300,7 +300,13 @@ for (const [prefix, name] of [['gen.', 'Generators'], ['starter.', 'Starters'], 
   for (const entry of data.entries) if (entry.id.startsWith(prefix)) group.append(new Option(entry.name, entry.id));
   if (group.childElementCount) $('library').append(group);
 }
-$('library').onchange = () => select(recipe($('library').value, {}));
+const silver = 'silverscreen';
+if (entries.has('gen.landscape'))
+  $('library').querySelector('option[value="gen.landscape"]').after(new Option('Silverscreen · Live shaders', silver));
+$('library').onchange = () => {
+  if ($('library').value === silver) location.href = location.pathname + '?silverscreen=frost';
+  else select(recipe($('library').value, {}));
+};
 $('fields').onsubmit = e => e.preventDefault();
 $('reset').onclick = () => select(recipe(current.id, defaults(item())));
 $('roll').onclick = () => vary(false);
@@ -354,5 +360,10 @@ function openRecipe() {
     select(recipe(data.selected, data.initial));
   }
 }
-window.addEventListener('hashchange', openRecipe);
-openRecipe();
+if (entries.has('gen.landscape') && new URLSearchParams(location.search).has(silver)) {
+  const { silverscreen } = await import('./silverscreen.mjs');
+  await silverscreen(copy, data.localSilver);
+} else {
+  window.addEventListener('hashchange', openRecipe);
+  openRecipe();
+}

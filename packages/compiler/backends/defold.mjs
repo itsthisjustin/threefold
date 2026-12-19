@@ -64,7 +64,7 @@ function luaLiteral(v, ind = '') {
 // The declared passes for the render script: targets (sizes, attachments) and, per pass, its
 // camera, target, clears, the target textures its materials sample (bound by sampler name),
 // and the polygon offset of its depth materials.
-function passesData(ir, batches, warnings) {
+export function passesData(ir, batches, warnings) {
   if (!ir.passes?.length) return { targets: [], passes: [] };
   const inputs = (pick) => {
     const seen = new Map();
@@ -83,12 +83,14 @@ function passesData(ir, batches, warnings) {
   const passes = ir.passes.map((p, i) => {
     const mine = (b) => (p.scene === 'main' ? b.pass === undefined : b.pass === i);
     const own = batches.filter((b) => b.pass === i);
+    const quadState = p.quad && own.length === 1 ? ir.materials[own[0].material]?.shader?.state : undefined;
     const offset = own.map((b) => ir.materials[b.material]?.shader?.state.polygon_offset).find(Boolean);
     const t = p.target !== null ? ir.targets[p.target] : null;
     // Three.js counts polygon offset units in steps of the target's depth format; Defold's depth buffer is 24-bit
     const units = offset ? offset[1] * 2 ** (24 - (t?.depth?.type === 16 ? 16 : 24)) : undefined;
     const cam = typeof p.camera === 'object' ? { view: p.camera.view, projection: p.camera.projection } : p.camera;
     return { name: p.name, kind: p.scene === 'main' ? 'main' : p.quad ? 'quad' : 'scene', camera: cam, target: p.target !== null ? p.target + 1 : undefined,
+      opaque_quad_side: quadState?.blending === 'none' ? quadState.side : undefined,
       once: p.once || undefined, sample_offset: p.sampleOffset, clear_color: p.clear.color || undefined, clear_depth: p.clear.depth, inputs: inputs(mine),
       polygon_offset: offset ? { factor: offset[0], units } : undefined };
   });

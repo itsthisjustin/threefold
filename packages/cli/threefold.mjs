@@ -1250,10 +1250,22 @@ commands.preview = async ({ pos, sets, flags }) => {
 
 commands.studio = async ({ pos, flags, sets }) => {
   let selected = pos[0] || 'gen.deck';
+  // The film player has its own catalog. It also works from a fresh checkout
+  // before the optional local import, so opening it never loads scene assets.
+  let query = '';
+  if (selected === 'silverscreen') {
+    const { film, time } = typedParams({
+      film: { type: 'string', default: 'frost' },
+      time: { type: 'number', default: 3, min: 0, max: 30 },
+    }, sets);
+    if (!/^[a-z0-9_-]+$/.test(film)) die(2, 'Expected a Silverscreen film id.');
+    query = '?' + new URLSearchParams({ silverscreen: film, t: String(time) });
+    selected = 'gen.landscape';
+  }
   if (Object.hasOwn(generators, selected)) selected = 'gen.' + selected;
   if (Object.hasOwn(quickstarts, selected)) selected = 'starter.' + selected;
   const custom = !builtInSource(selected);
-  const spec = await loadSource(selected, sets);
+  const spec = query ? { file: builtInSource(selected), params: {} } : await loadSource(selected, sets);
   // Serve a custom project by itself, with exactly the same file roots as
   // preview. No file paths can be chosen by the web client.
   const entries = custom ? [{
@@ -1263,7 +1275,7 @@ commands.studio = async ({ pos, flags, sets }) => {
   if (custom) selected = 'project';
   const studio = { selected, entries, initial: spec.params };
   const server = await startPreviewServer({ root: ROOT, source: spec.file, studio, port: Number(flags.port || 0) });
-  const url = 'http://127.0.0.1:' + server.address().port + '/studio';
+  const url = 'http://127.0.0.1:' + server.address().port + '/studio' + query;
   emit({ ok: true, url }, () => console.log('ThreeFold Studio at ' + url + ' (Ctrl-C to stop)'));
 };
 
@@ -1630,6 +1642,7 @@ build and look
   compare <source> --behavior [--tour name|all]
                                   art substitution: run the tours with graybox and final visuals, diff behaviour
   studio [generator|starter|scene] interactive scene parameters, seed history and export
+  studio silverscreen             procedural films (--set film=ocean --set time=3)
   preview <source> [--port n]     live browser preview (orbit, overlays, reload to see edits)
 
 toolchain

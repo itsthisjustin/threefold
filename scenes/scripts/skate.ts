@@ -1,7 +1,8 @@
-import { defineScript, object, setEnabled, Obj } from 'threefold/runtime';
+import { defineScript, object, setEnabled, playSound, Obj } from 'threefold/runtime';
 const tricks = ['ollie', 'kickflip', 'heelflip', 'shove'];
-const prompts = ['ready', 'air', 'catch_now', 'caught', 'miss', 'land', 'complete'];
-type Deck = Obj<{}, { air: boolean; trick: string; landed: boolean; score: number }>;
+const prompts = ['ready', 'air', 'catch_now', 'caught', 'miss', 'land', 'complete', 'start_line', 'broken', 'done', 'perfect'];
+type Deck = Obj<{ line: number[] },
+  { challenge: boolean; progress: number; breaks: number; catchable: boolean; perfect: boolean; air: boolean; trick: string; landed: boolean; score: number }>;
 let startX = 0,
   startY = 0,
   tracking = false,
@@ -15,7 +16,15 @@ const stamps: boolean[] = [];
 function prompt(id: string) {
   for (const name of prompts) setEnabled(object(name)!, name === id);
 }
+function goals(self: Deck) {
+  for (let i = 0; i < 4; i++) {
+    setEnabled(object('goal' + i)!, self.state.challenge && i === self.state.progress);
+    setEnabled(object('stamp' + i)!, stamps[i]);
+  }
+}
 function reset(self: Deck) {
+  self.state.progress = self.state.breaks = 0;
+  self.state.challenge = self.state.catchable = self.state.perfect = false;
   self.state.air = false;
   self.state.trick = '';
   self.state.score = 0;
@@ -29,28 +38,58 @@ function reset(self: Deck) {
   go.set_scale(1, object('contact')!.go);
   for (let i = 0; i < 4; i++) {
     stamps[i] = false;
-    setEnabled(object('stamp' + i)!, false);
   }
+  goals(self);
   prompt('ready');
+}
+function launch(self: Deck, trick: number) {
+  tracking = false;
+  index = trick;
+  const s = self.state;
+  s.trick = tricks[index];
+  s.air = true;
+  s.catchable = s.perfect = s.landed = false;
+  time = landing = 0;
+  caught = false;
+  playSound('pop', { speed: 1 + index * .025 });
+  prompt('air');
 }
 const duration = 1.55;
 export default defineScript<Deck['props'], Deck['state']>({
   init: reset,
   onInput(self, key, action) {
-    if (key !== hash('use')) return;
     const s = self.state;
-    const x = action.x ?? 0,
-      y = action.y ?? 0;
-    if (action.pressed) {
+    if (key === hash('restart') && action.pressed) return reset(self);
+    if (action.pressed && (key === hash('use') || key === hash('catch'))) {
       if (s.air) {
-        if (time >= 0.55 * duration && !caught) {
+        if (s.catchable) {
+          s.catchable = false;
           caught = true;
           catchTime = time;
-          prompt('caught');
+          s.perfect = math.abs(time / duration - .72) < .077;
+          playSound('catch', { speed: s.perfect ? 1.19 : 1 });
+          prompt(s.perfect ? 'perfect' : 'caught');
         }
         return;
       }
-      if (s.score === 4) return reset(self);
+      if (s.progress === 4) return reset(self);
+      if (s.score === 4 && !s.challenge) {
+        s.challenge = true;
+        for (let i = 0; i < 4; i++) stamps[i] = false;
+        goals(self);
+        prompt('start_line');
+        return;
+      }
+    }
+    if (s.air || (s.score === 4 && !s.challenge) || s.progress === 4) return;
+    if (key !== hash('use')) {
+      if (action.pressed)
+        for (let i = 0; i < tricks.length; i++)
+          if (key === hash(tricks[i])) { lean = .16; launch(self, i); return; }
+      return;
+    }
+    const x = action.x ?? 0, y = action.y ?? 0;
+    if (action.pressed) {
       landing = lean = 0;
       startX = x;
       startY = y;
@@ -72,13 +111,7 @@ export default defineScript<Deck['props'], Deck['state']>({
       go.set_rotation(self.base_rot, self.go);
       return;
     }
-    index = math.abs(dx) > math.abs(dy) ? (dx < 0 ? 1 : 2) : dy > 0 ? 0 : 3;
-    s.trick = tricks[index];
-    s.air = true;
-    s.landed = false;
-    time = 0;
-    caught = false;
-    prompt('air');
+    launch(self, math.abs(dx) > math.abs(dy) ? (dx < 0 ? 1 : 2) : dy > 0 ? 0 : 3);
   },
   update(self, dt) {
     const s = self.state;
@@ -96,7 +129,10 @@ export default defineScript<Deck['props'], Deck['state']>({
     const previous = time;
     time += dt;
     const t = math.min(1, time / duration);
-    if (previous < 0.55 * duration && t >= 0.55) prompt('catch_now');
+    if (previous < 0.55 * duration && t >= 0.55) {
+      s.catchable = true;
+      prompt('catch_now');
+    }
     // Carry angular velocity through the apex and ease into the grip-side catch.
     const phase = math.min(1, t / 0.71);
     const turn = phase * phase * (3 - 2 * phase) * math.pi * 2;
@@ -125,6 +161,22 @@ export default defineScript<Deck['props'], Deck['state']>({
     s.air = false;
     landing = 0.32;
     s.landed = caught;
+    s.catchable = false;
+    playSound(caught ? 'wheels' : 'bail', { speed: s.perfect ? 1.1 : 1 });
+    if (s.challenge) {
+      const correct = caught && index === self.props.line[s.progress];
+      if (correct) {
+        stamps[index] = true;
+        s.progress++;
+      } else {
+        s.breaks++;
+        s.progress = 0;
+        for (let i = 0; i < 4; i++) stamps[i] = false;
+      }
+      goals(self);
+      prompt(s.progress === 4 ? 'done' : correct ? 'land' : 'broken');
+      return;
+    }
     if (caught && !stamps[index]) {
       stamps[index] = true;
       s.score++;

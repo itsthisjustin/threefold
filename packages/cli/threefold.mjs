@@ -125,7 +125,13 @@ export async function loadSource(src, sets = {}) {
     player: extra.player || mod.player || null,
     bindings: extra.bindings ?? mod.bindings,
     lighting: extra.lighting || mod.lighting || {},
-    tours: extra.tours || mod.tours || {},
+    // Tours can follow a generated layout. Resolve before caching, inspecting
+    // or recording so every consumer sees ordinary, serializable steps.
+    tours: Object.fromEntries(Object.entries(extra.tours || mod.tours || {}).map(([name, build]) => {
+      const steps = typeof build === 'function' ? build(params) : build;
+      if (!Array.isArray(steps)) die(1, 'Expected an array of steps for tour ' + name);
+      return [name, steps];
+    })),
     shadows: extra.shadows ?? mod.shadows,
     ao: extra.ao ?? mod.ao,
     animations: extra.animations || mod.animations,
@@ -149,7 +155,7 @@ function cacheKey(spec) {
   // gameplay scripts: every .ts the scene's folder and the standard library hold
   for (const name of ['flashlight.mjs', 'player-bridge.lua']) h.update(fs.readFileSync(path.join(ROOT, 'stdlib', name)));
   for (const f of scriptInputs([spec.file])) h.update(f + fs.readFileSync(f));
-  for (const dir of ['packages/scene', 'packages/compiler', 'packages/authoring', 'packages/scripts', 'main/shaders', 'main/materials']) {
+  for (const dir of ['packages/scene', 'packages/compiler', 'packages/authoring', 'packages/astrobotany', 'packages/generators', 'packages/scripts', 'main/shaders', 'main/materials']) {
     for (const f of fs.readdirSync(path.join(ROOT, dir), { recursive: true }).sort()) {
       const p = path.join(ROOT, dir, f);
       if (fs.statSync(p).isFile()) h.update(f + fs.readFileSync(p));
@@ -656,7 +662,7 @@ commands.record = async ({ pos, flags, sets }) => {
   if (flags.drive) {
     // automated recording: a tour made only of real input (keys, mouse, waits)
     const steps = spec.tours[flags.drive] || die(2, `no tour '${flags.drive}'`);
-    const bad = steps.filter((st) => !['input', 'wait', 'screenshot', 'assert'].some((k) => k in st));
+    const bad = steps.filter((st) => !['input', 'wait', 'until', 'screenshot', 'assert'].some((k) => k in st));
     if (bad.length) die(2, `--drive: a recording is made of real input only; tour '${flags.drive}' also uses ${[...new Set(bad.map((b) => Object.keys(b)[0]))].join(', ')} (bridge steps are not input)`);
     browser = await launch();
     const outDir = outputDir(flags.output ? {} : flags, spec, `record-${flags.drive}`);
@@ -1289,7 +1295,7 @@ commands.init = async ({ pos, flags }) => {
     const audio = fs.existsSync(path.join(ROOT, 'scenes', soundDir))
       ? fs.readdirSync(path.join(ROOT, 'scenes', soundDir)).filter(f => /\.(ogg|wav|md)$/i.test(f)).sort().map(f => soundDir + '/' + f)
       : [];
-    for (const file of ['quickstart_' + choice + '.js', ...files, ...audio]) {
+    for (const file of ['quickstart_' + choice + '.js', 'lib/soundtrack.js', ...files, ...audio]) {
       const dest = file.startsWith('quickstart_') ? 'main.js' : file;
       created.push(write('scenes/' + dest, fs.readFileSync(path.join(ROOT, 'scenes', file))));
     }

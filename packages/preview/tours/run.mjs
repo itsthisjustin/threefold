@@ -12,6 +12,7 @@
 //   { input: { hold: 'w', seconds: 1.5 } }       input system: the same path as a player's keys);
 //                                                hold lasts `seconds` of game time
 //   { input: { hold: ['w', 'a'], seconds } }
+//   { until: { objects: { gate: { open: true } } }, timeout: 4 } // in-game seconds
 //   { input: { mouse: [dx, dy], steps: 10 } }  real mouse movement over the game (mouse look)
 //   { reset: true }                            back to the initial state (objects, inventory,
 //                                                events, player at spawn)
@@ -98,7 +99,7 @@ async function input(s, spec) {
 }
 
 function kindOf(step) {
-  for (const k of ['screenshot', 'view', 'camera', 'player', 'walk', 'look', 'use', 'input', 'reset', 'fps', 'reload', 'interact', 'activate', 'settle', 'flashlight', 'wait', 'animation', 'assert', 'lighting']) if (k in step) return k;
+  for (const k of ['screenshot', 'view', 'camera', 'player', 'walk', 'look', 'use', 'input', 'reset', 'fps', 'reload', 'interact', 'activate', 'settle', 'flashlight', 'wait', 'until', 'animation', 'assert', 'lighting']) if (k in step) return k;
   return null;
 }
 
@@ -196,6 +197,23 @@ export async function runTour(browser, url, steps, { target, outDir, fps, log = 
               t = (await clock()) ?? Infinity;
             }
             res = { waited: +(t - t0).toFixed(3) };
+            break;
+          }
+          case 'until': {
+            if (!engine) throw new Error('until requires game state from a Defold target');
+            const timeout = step.timeout ?? 5;
+            if (!Number.isFinite(timeout) || timeout <= 0 || !step.until || !Object.keys(step.until).length)
+              throw new Error('until requires a state pattern and a positive timeout in seconds');
+            let start;
+            while (true) {
+              const st = await s.run({ cmd: 'state' });
+              start ??= st.clock;
+              const errors = match(step.until, st, 'state', []);
+              if (!errors.length) { res = { waited: +(st.clock - start).toFixed(3) }; break; }
+              if (!Number.isFinite(st.clock) || st.clock - start >= timeout || Date.now() - started > Math.max(60000, timeout * 10000))
+                throw new Error('Timed out waiting for ' + errors.join(', '));
+              await sleep(.012);
+            }
             break;
           }
           case 'animation': res = await s.run({ cmd: 'animation', ...step.animation }); break;

@@ -46,11 +46,14 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = root.isScene ? root : new THREE.Scene();
 if (!root.isScene) scene.add(root);
+// Scripts pick the active HUD and effects when the game starts. Preview
+// the same initial frame in Three.js, where gameplay scripts do not run.
+root.traverse(o => { if (o.userData.previewHidden) o.visible = false; });
 const bg = lightingOpt.background || [0.16, 0.17, 0.19];
 scene.background = new THREE.Color().setRGB(bg[0], bg[1], bg[2], THREE.SRGBColorSpace);
 scene.updateMatrixWorld(true);

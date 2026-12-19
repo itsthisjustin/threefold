@@ -1,0 +1,17 @@
+{
+  "name": "threefold-astrobotany-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "play": "threefold play greenhouse.js",
+    "preview": "threefold preview greenhouse.js",
+    "validate": "threefold validate greenhouse.js",
+    "tour": "threefold tour greenhouse.js --tour all",
+    "test": "node --test plants.test.mjs"
+  },
+  "dependencies": {
+    "astrobotanyjs": "https://codeload.github.com/AdamJSturrock/AstrobotanyJS/tar.gz/2f7af18d8e933736c6fd6f47732aaa10f54c7687",
+    "three": "0.187.0",
+    "threefold": "file:../.."
+  }
+}

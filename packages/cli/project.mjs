@@ -84,6 +84,8 @@ function sceneKey(config, file) {
     'packages/scene',
     'packages/compiler',
     'packages/authoring',
+    'packages/astrobotany',
+    'packages/generators',
     'main/shaders',
     'stdlib/flashlight.mjs',
     'stdlib/player-bridge.lua',

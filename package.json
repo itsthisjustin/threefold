@@ -20,6 +20,8 @@
   },
   "exports": {
     "./authoring": "./packages/authoring/index.mjs",
+    "./astrobotany": "./packages/astrobotany/index.mjs",
+    "./generators/*": "./packages/generators/*.mjs",
     "./scene": "./packages/scene/index.mjs",
     "./compiler": "./packages/compiler/compile.mjs",
     "./runtime": {

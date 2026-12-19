@@ -25,3 +25,13 @@ and follows [bryc’s JavaScript implementation](https://github.com/bryc/code/bl
 Ettinger dedicated the original implementation to the public domain under
 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 bryc also identifies the JavaScript implementation as public domain.
+
+## AstrobotanyJS (optional greenhouse example)
+
+[AstrobotanyJS](https://github.com/AdamJSturrock/AstrobotanyJS), copyright
+2026 Adam Sturrock, is an optional authoring dependency of
+`examples/astrobotany`. Its [MIT license](https://github.com/AdamJSturrock/AstrobotanyJS/blob/2f7af18d8e933736c6fd6f47732aaa10f54c7687/LICENSE)
+and [third-party notices](https://github.com/AdamJSturrock/AstrobotanyJS/blob/2f7af18d8e933736c6fd6f47732aaa10f54c7687/THIRD_PARTY.md)
+cover the library and its use of ProcThreeTree (MIT, copyright 2026
+SamG-Coder and contributors). Retain those files when redistributing the
+library. The ThreeFold adapter reads the mesh data in a separate module.

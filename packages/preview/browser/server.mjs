@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { stripTypeScriptTypes } from 'node:module';
+import { stripTypeScriptTypes, createRequire } from 'node:module';
 import { serve } from '../automation/session.mjs';
 
 export async function startPreviewServer({ root, source, sets = {}, port = 0, visual = 'final' }) {
@@ -18,11 +18,22 @@ export async function startPreviewServer({ root, source, sets = {}, port = 0, vi
   // that directory under /src/ and keep the SDK packages under /packages/.
   const sourceRoot = path.relative(root, source).startsWith('..') ? path.dirname(source) : root;
   const rel = path.relative(sourceRoot, source);
+  const optional = [];
+  // Resolve the plant library next to the game. The SDK itself has no
+  // dependency on its WebGPU renderer, studio, or dev tools.
+  try {
+    optional.push(['/astrobotany/', path.dirname(createRequire(source).resolve('astrobotanyjs'))]);
+  } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; }
   const json = (res, obj) => { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
 
   const handler = async (req, res) => {
     const url = new URL(req.url, 'http://x');
     const p = url.pathname;
+    if (/^\/generators\/[\w-]+$/.test(p)) {
+      res.writeHead(302, { Location: '/packages' + p + '.mjs' });
+      res.end();
+      return true;
+    }
     if (p === '/' || p === '/index.html') {
       res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
       res.end(fs.readFileSync(path.join(root, 'packages/preview/browser/index.html')));
@@ -54,8 +65,10 @@ export async function startPreviewServer({ root, source, sets = {}, port = 0, vi
     return false;
   };
   const server = await serve([
+    ...optional,
     ['/node_modules/', path.join(root, 'node_modules')],
     ['/packages/', path.join(root, 'packages')],
+    ['/stdlib/', path.join(root, 'stdlib')],
     ['/src/', sourceRoot],
   ], handler);
   if (port) { server.close(); await new Promise((ok) => server.listen(port, '127.0.0.1', ok)); }

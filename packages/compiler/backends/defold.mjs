@@ -206,13 +206,15 @@ export function writeDefold(compiled, opts) {
   // reversed copy of every fern would also duplicate the vertex buffers.
   // Reuse the lit declarations, changing only the resource identity and tag.
   const variants = new Set();
-  function twoSidedMaterial(casts) {
-    const name = casts ? 'threefold_double' : 'threefold_double_noshadow';
+  function twoSidedMaterial(casts, pass = '') {
+    const suffix = pass + (casts ? '_double' : '_double_noshadow');
+    const name = 'threefold' + suffix;
     const output = '/main/materials/' + name + '.material';
     if (!variants.has(name)) {
-      const template = fs.readFileSync(path.join(P, 'main/materials/threefold.material'), 'utf8');
-      const tag = casts ? 'model_double' : 'model_double_noshadow';
-      const variant = template.replace('name: "threefold"', 'name: "' + name + '"').replace('tags: "model"', 'tags: "' + tag + '"');
+      const template = fs.readFileSync(path.join(P, 'main/materials/threefold' + pass + '.material'), 'utf8');
+      const tag = 'model' + suffix;
+      const variant = template.replace('name: "threefold' + pass + '"', 'name: "' + name + '"')
+        .replace('tags: "model' + pass + '"', 'tags: "' + tag + '"');
       if (!variant.includes('tags: "' + tag + '"')) throw Error('Missing model tag in ThreeFold material');
       fs.writeFileSync(path.join(P, output), variant);
       variants.add(name);
@@ -333,8 +335,12 @@ export function writeDefold(compiled, opts) {
     // a viewmodel's meshes: their own pass, after the world, depth cleared, own projection
     if (b.viewmodel && (b.skin || b.morph || blend)) warnings.push(`${b.viewmodel}: ${b.skin ? 'skinned' : b.morph ? 'morph' : 'transparent'} meshes in a viewmodel are drawn with the world, not in the viewmodel pass`);
     const vmPass = b.viewmodel && !b.skin && !b.morph && !blend;
-    const material = vmPass ? '/main/materials/threefold_viewmodel.material' : b.skin ? '/main/materials/threefold_skinned.material' : b.morph ? '/main/materials/threefold_morph.material' : blend ? '/main/materials/threefold_transparent.material'
-      : ir.materials[b.material]?.double_sided ? twoSidedMaterial(b.cast_shadow !== false)
+    const double = ir.materials[b.material]?.double_sided;
+    const deform = b.skin ? '_skinned' : b.morph ? '_morph' : '';
+    const material = vmPass ? '/main/materials/threefold_viewmodel.material'
+      : deform ? (double ? twoSidedMaterial(true, deform) : '/main/materials/threefold' + deform + '.material')
+      : blend ? '/main/materials/threefold_transparent.material'
+      : double ? twoSidedMaterial(b.cast_shadow !== false)
       : b.cast_shadow === false ? '/main/materials/threefold_noshadow.material' : '/main/materials/threefold.material';
     fs.writeFileSync(path.join(P, `main/render/${name}.mesh`), `material: ${q(material)}\nvertices: ${q(`/main/render/${name}.buffer`)}\n${textures.map((t) => `textures: ${q(t)}\n`).join('')}position_stream: "position"\nnormal_stream: "normal"\n`);
     const c = comps.get(holder);

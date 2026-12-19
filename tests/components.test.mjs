@@ -65,6 +65,27 @@ test('native data handles Lua keywords, control characters and one-based lists',
   assert.throws(() => inputBindings({ keys: { W: 'bad"' } }), /Invalid/);
 });
 
+test('outdoor shafts can follow the packed light on any texture row', t => {
+  const { project, read } = fixture(t);
+  fs.cpSync(path.join(ROOT, 'preview/main/renderer'), path.join(project, 'main/renderer'), { recursive: true });
+  const lightIds = Array.from({length: 66}, (_, i) => 'lamp' + i);
+  const linked = { light: 'lamp65', spread: .38, offset: [0, .14, 0] };
+  const stage = (item, ids = lightIds) => installPerspective({
+    project, lightIds: ids, effects: { sky: true, shafts: [[-3, 6, 9, .4], item] },
+  });
+  assert.throws(() => stage({ ...linked, light: 'absent' }), /Unknown shaft light/);
+  assert.throws(() => stage(linked, [...lightIds, linked.light]), /Ambiguous shaft light/);
+  for (const bad of [{ spread: 0 }, { offset: [0, NaN, 1] }, { offset: [1] }])
+    assert.throws(() => stage({ ...linked, ...bad }), /positive spread/);
+  stage(linked);
+  const shader = read('stdlib/postfx/finish.fp');
+  assert.ok(shader.includes('shaft(ray,farT,vec3(-3.0,6.0,9.0),0.4)'));
+  assert.ok(shader.includes('linkedShaft(ray,farT,ivec2(4,1),vec3(0.0,0.14,0.0),0.38)'));
+  assert.doesNotMatch(shader, /abs\(viewer\.x/);
+  assert.match(read('stdlib/postfx/finish.material'), /name: "light_data"/);
+  assert.match(read('main/renderer/preview.render_script'), /fx\.finish\(.*self\.light_tex\)/);
+});
+
 test('perspective effects are staged in the game with the meter before the final pass', t => {
   const { project, read } = fixture(t);
   fs.cpSync(path.join(ROOT, 'preview/main/renderer'), path.join(project, 'main/renderer'), { recursive: true });
@@ -73,6 +94,7 @@ test('perspective effects are staged in the game with the meter before the final
   assert.match(render, /scale=1\.125/);
   assert.match(render, /meter\(self\)\s+fx\.finish/);
   assert.match(read('stdlib/postfx/finish.fp'), /sensorColor\(rgb,uv\)/);
+  assert.doesNotMatch(read('stdlib/postfx/finish.material'), /name: "light_data"/);
   assert.match(read('stdlib/postfx/meter.material'), /\/stdlib\/postfx\/meter.fp/);
   const materials = read('main/renderer/preview.render');
   assert.throws(() => installPerspective({ project }), /already installed/);

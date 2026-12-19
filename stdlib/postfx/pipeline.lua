@@ -39,7 +39,7 @@ function fx.begin(f,w,h)
     render.set_render_target(f.scene)
     render.set_viewport(0,0,x,y)
 end
-function fx.finish(f,near,far,fov,focus)
+function fx.finish(f,near,far,fov,focus,light_data)
     local c,o=f.constants,f.options
     c.frame=vmath.vector4(1/f.x,1/f.y,math.tan(fov*.5),f.x/f.y)
     c.lens=vmath.vector4(near,far,focus,(o.blur or 6)*f.y/720)
@@ -70,7 +70,9 @@ function fx.finish(f,near,far,fov,focus)
     render.enable_texture("scene_tex",f.scene,color)
     if f.ambient then render.enable_texture("ambient_tex",f.ambient,color) end
     if f.glow then render.enable_texture("glow_tex",f.glow,color) end
+    if light_data then render.enable_texture("light_data",light_data) end
     render.draw(f.screen,{constants=c})
+    if light_data then render.disable_texture("light_data") end
     if f.ambient then render.disable_texture("ambient_tex") end
     if f.glow then render.disable_texture("glow_tex") end
     render.disable_texture("scene_tex")

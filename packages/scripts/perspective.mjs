@@ -1,18 +1,36 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { STDLIB } from './build.mjs'
+import { LIGHT_TEX_WIDTH } from '../compiler/lightgrid.mjs'
+
+const literal = n => Number.isInteger(n) ? n.toFixed(1) : String(n)
 
 // Install the optional outdoor camera pipeline in a clean staged Defold project.
-export function installPerspective({ project, passes = {}, effects = {} }) {
+export function installPerspective({ project, passes = {}, effects = {}, lightIds = [] }) {
   const dir = path.join(project, 'main/renderer/preview.render')
   const settings = { scale: 1, ambient_scale: 0.5, radius: 0.46, ao: 0, bloom: 0, grade: 0, blur: 0 }
   const { bodycam = false, sky = false, shafts = [] } = effects
-  if (!Array.isArray(shafts) || (shafts.length && !sky)) throw Error('Static light shafts require sky')
-  const staticShafts = shafts.map(point => {
-    if (!Array.isArray(point) || point.length !== 4 || !point.every(Number.isFinite) || point[3] <= 0)
-      throw Error('Expected light shaft [x, y, z, spread]')
-    const [x, y, z, spread] = point.map(n => Number.isInteger(n) ? n.toFixed(1) : String(n))
-    return `if (abs(viewer.x - ${x})<min(32.,farT+2.)) air+=vec3(1.,.66,.36)*shaft(ray,farT,vec3(${x},${y},${z}),${spread});`
+  if (!Array.isArray(shafts) || (shafts.length && !sky)) throw Error('Light shafts require sky')
+  let linked = false
+  const shaftCalls = shafts.map(point => {
+    if (Array.isArray(point)) {
+      if (point.length !== 4 || !point.every(Number.isFinite) || point[3] <= 0)
+        throw Error('Expected light shaft [x, y, z, spread]')
+      const [x, y, z, spread] = point.map(literal)
+      return `air+=vec3(1.,.66,.36)*shaft(ray,farT,vec3(${x},${y},${z}),${spread});`
+    }
+    const { light, offset = [0, 0, 0], spread } = point ?? {}
+    if (typeof light !== 'string' || !light || !Array.isArray(offset) || offset.length !== 3 ||
+        !offset.every(Number.isFinite) || !Number.isFinite(spread) || spread <= 0)
+      throw Error('Expected a shaft with a light ID, positive spread and optional [x, y, z] offset')
+    const index = lightIds.indexOf(light)
+    if (index < 0) throw Error('Unknown shaft light: ' + light)
+    if (index !== lightIds.lastIndexOf(light)) throw Error('Ambiguous shaft light: ' + light)
+    // Match the light grid's packed order, including on cached scene builds.
+    const texel = index * 4
+    const coord = `ivec2(${texel % LIGHT_TEX_WIDTH},${Math.floor(texel / LIGHT_TEX_WIDTH)})`
+    linked = true
+    return `air+=linkedShaft(ray,farT,${coord},vec3(${offset.map(literal).join(',')}),${literal(spread)});`
   }).join('\n  ')
   for (const [key, value] of Object.entries(effects)) {
     if (key === 'shafts') continue
@@ -90,7 +108,7 @@ export function installPerspective({ project, passes = {}, effects = {} }) {
     if self.light_tex then render.disable_texture("light_data") end
     if self.probe_tex then render.disable_texture("probe_data") end
     ${setup.join('\n    ')}
-    fx.finish(self.fx,self.near,self.far,self.fov,12)
+    fx.finish(self.fx,self.near,self.far,self.fov,12${linked ? ',self.light_tex' : ''})
     ${bodycam ? 'render.disable_texture("meter_tex")' : ''}
     render.enable_state(graphics.STATE_DEPTH_TEST)
     if self.shadow then render.enable_texture("shadow_map",self.shadow_target,graphics.BUFFER_TYPE_DEPTH_BIT) end
@@ -108,7 +126,19 @@ export function installPerspective({ project, passes = {}, effects = {} }) {
     if (shader.split(marker).length !== 2) throw Error('Finish pass changed at ' + marker)
     shader = shader.replace(marker, replacement)
   }
-  replaceOnce('#include "/stdlib/postfx/lens.glsl"', uniforms + (sky ? read('sky.glsl').replace('// STATIC_SHAFTS', staticShafts) : ''))
+  const skySource = sky ? read('sky.glsl').replace('// LIGHT_SHAFTS', shaftCalls) : ''
+  if (linked) {
+    material += `
+samplers {
+    name: "light_data"
+    wrap_u: WRAP_MODE_CLAMP_TO_EDGE
+    wrap_v: WRAP_MODE_CLAMP_TO_EDGE
+    filter_min: FILTER_MODE_MIN_NEAREST
+    filter_mag: FILTER_MODE_MAG_NEAREST
+}
+`
+  }
+  replaceOnce('#include "/stdlib/postfx/lens.glsl"', uniforms + (linked ? '#define THREEFOLD_LINKED_SHAFTS\n' : '') + skySource)
   replaceOnce('float visibility(float z)', (bodycam ? read('bodycam.glsl') : '') + '\nfloat visibility(float z, vec2 uv)')
   replaceOnce('vec3 bloom()', 'vec3 bloom(vec2 uv)')
   replaceOnce('vec3 lensColor(float z)', 'vec3 lensColor(float z, vec2 uv)')

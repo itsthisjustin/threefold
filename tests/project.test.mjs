@@ -75,17 +75,24 @@ test(
       'threefold.config.ts',
       `export default {
     title: 'Demo', scene:'scene.ts', main:'start.ts', sceneInputs:['scene.ts'],
-    debug:{main:'test.ts',fixtures:{driver:'driver.lua'}}
+    effects:{sky:true, shafts:[{light:'porch', spread:0.38}]},
+    hud:{script:'hud.ts'}, debug:{main:'test.ts',hud:'checkHud.ts',fixtures:{driver:'driver.lua'}}
   }`,
     );
     write(
       'scene.ts',
       `import * as THREE from 'three'
     export const stage = false
-    export default () => new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial())`,
+    export default () => {
+      const porch = new THREE.PointLight(0xffcc88, 12, 8)
+      porch.userData.threefold = { id: 'porch' }
+      return new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial()).add(porch)
+    }`,
     );
     write('game/start.ts', 'export function init() { print("release") }');
     write('game/test.ts', 'export function init() { require("driver") }');
+    write('game/hud.ts', 'export function update() {}');
+    write('game/checkHud.ts', 'export { update } from "./hud"');
     write('driver.lua', 'return {}');
     const java = write(
       'bob-stub',
@@ -106,11 +113,21 @@ test "$BUILD_TEST" != fail
       assert.equal(report.ok, label !== 'fail', result.stdout + result.stderr);
       return report;
     }
-    assert.equal(build('debug', '--variant', 'debug').cached, false);
+    const debug = build('debug', '--variant', 'debug');
+    assert.equal(debug.cached, false);
+    assert.ok(!('lightIds' in debug));
     assert.match(read('.build/project/main/preview.script'), /require\("test"\)/);
+    assert.match(read('.build/project/hud.gui_script'), /require\("checkHud"\)/);
+    const finish = read('.build/project/stdlib/postfx/finish.fp');
+    assert.match(finish, /linkedShaft\(ray,farT,ivec2\(0,0\)/);
     assert.equal(read('.build/project/driver.lua'), 'return {}');
     assert.equal(build('release').cached, true);
+    assert.equal(read('.build/project/stdlib/postfx/finish.fp'), finish);
     assert.match(read('.build/project/main/preview.script'), /require\("start"\)/);
+    assert.match(read('.build/project/hud.gui_script'), /require\("hud"\)/);
+    // The compiler stages every TS module. Defold bundles the modules
+    // reachable from the selected entry, checked in Bellwether's release.
+    assert.doesNotMatch(read('.build/project/hud.gui_script'), /checkHud/);
     assert.ok(!fs.existsSync(path.join(root, '.build/project/driver.lua')));
     write('.build/project/main/generated/scene.lua', 'truncated');
     assert.equal(build('repair').cached, false);

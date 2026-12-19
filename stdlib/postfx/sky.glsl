@@ -47,6 +47,10 @@ vec3 atmosphere(vec2 screen) {
 // Stop at the scene depth so walls and the van occlude the light.
 float shaft(vec3 ray, float endAt, vec3 source, float spread) {
  vec3 delta=source-viewer.xyz;
+ // Extinction follows distance in every direction. The last trace of the
+ // bulb fades out after the broader cone has disappeared into the fog.
+ float transmission=1.-smoothstep(16.,64.,length(delta));
+ if(transmission<=0.) return 0.;
  float t=dot(delta.xz,ray.xz)/max(dot(ray.xz,ray.xz),.001);
  vec3 d=delta-ray*t;
  float width=.12+max(d.y,0.)*spread;
@@ -56,8 +60,18 @@ float shaft(vec3 ray, float endAt, vec3 source, float spread) {
  float lampT=dot(delta,ray);
  vec3 bulb=delta-ray*lampT;
  float glow=exp(-dot(bulb,bulb)*10.)*smoothstep(.0,.3,lampT)*smoothstep(-.18,.2,endAt-lampT);
- return haze*.05+glow*.16;
+ return transmission*(haze*.05*transmission+glow*.16);
 }
+#ifdef THREEFOLD_LINKED_SHAFTS
+uniform highp sampler2D light_data;
+// Read the same world position, sRGB colour and intensity as the lit meshes.
+vec3 linkedShaft(vec3 ray, float endAt, ivec2 texel, vec3 offset, float spread) {
+ vec4 light=texelFetch(light_data,texel+ivec2(1,0),0);
+ if(light.w<=0.) return vec3(0.);
+ vec3 source=texelFetch(light_data,texel,0).xyz+offset;
+ return pow(max(light.rgb,vec3(0.)),vec3(2.2))*(light.w/16.)*shaft(ray,endAt,source,spread);
+}
+#endif
 vec3 mist(vec2 screen,float z) {
  vec3 f=normalize(horizon.xyz);
  vec3 r=normalize(cross(f,vec3(0,1,0)));
@@ -66,7 +80,7 @@ vec3 mist(vec2 screen,float z) {
  float farT=z/max(.01,dot(ray,f));
  vec3 air=vec3(0.);
  if(horizon.w<.27 && viewer.y>-.5) {
-  // STATIC_SHAFTS
+  // LIGHT_SHAFTS
   if(localShaft.w>0.) air+=vec3(1.,.84,.62)*shaft(ray,farT,localShaft.xyz,localShaft.w)*1.6;
  }
  // Integrate single scattering from the rim up to the closest visible

@@ -128,6 +128,7 @@ async function sceneResources(project, config, api, warnings) {
     display: spec.display,
     stats: compiled.stats,
     ao: compiled.ao,
+    lightIds: compiled.lighting.point_lights.map(light => light.id),
     passes: { skinned: compiled.batches.some((b) => b.skin), morph: compiled.batches.some((b) => b.morph) },
   };
 }
@@ -162,6 +163,7 @@ export async function buildProject(root, flags, api) {
   for (const field of Object.keys(config ?? {}))
     if (!known.has(field)) throw Error('Unknown project option: ' + field);
   if (config?.debug && !config.main) throw Error('Debug entry overrides require a custom main');
+  if (config?.debug?.hud && !config.hud) throw Error('A debug HUD requires a project HUD');
   if (config?.hud && !config.hud.script) throw Error('HUD requires a TypeScript script');
   if (!config?.scene || !config.title) throw Error('Project requires title and scene');
   for (const key of Object.keys(config.limits ?? {}))
@@ -213,7 +215,7 @@ export async function buildProject(root, flags, api) {
     const entries = {};
     const debug = variant === 'debug' ? config.debug : undefined;
     if (config.main) entries['main/preview.script'] = debug?.main ?? config.main;
-    if (config.hud) entries['hud.gui_script'] = config.hud.script;
+    if (config.hud) entries['hud.gui_script'] = debug?.hud ?? config.hud.script;
     const fixtures = debug?.fixtures ?? {};
     if (Object.keys(entries).length)
       buildComponents({
@@ -234,7 +236,8 @@ export async function buildProject(root, flags, api) {
       fs.copyFileSync(source, path.join(project, name + '.lua'), fs.constants.COPYFILE_EXCL);
     }
     writeProjectAssets(project, { ...config, display: config.display ?? scene.display });
-    if (config.effects) installPerspective({ project, passes: scene.passes, effects: config.effects });
+    const { lightIds, ...summary } = scene;
+    if (config.effects) installPerspective({ project, passes: scene.passes, effects: config.effects, lightIds });
     const log = path.join(build, 'bob.log');
     const args = [
       '-jar',
@@ -274,7 +277,7 @@ export async function buildProject(root, flags, api) {
       project: previous,
       cached,
       warnings,
-      ...scene,
+      ...summary,
     };
   } finally {
     for (const dir of [project, output]) fs.rmSync(dir, { recursive: true, force: true });

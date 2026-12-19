@@ -52,7 +52,7 @@ export default {
 
 - Use the [camera and spotlight API](#controlling-the-camera-and-spotlight) for scripted views and dynamic lighting. A custom entry calls `present(self)` each frame.
 - ThreeFold generates the boot collection, GUI resources, sound components, data modules and bindings. Use `notices` for a directory of credits, `shadowSize` for the shadow map and `limits` for project budgets.
-- Use `--variant debug` for a replay entry and optional `debug.fixtures` mapping module names to test files. Release builds omit those fixtures.
+- For a custom main, `--variant debug` can select a replay entry in `debug.main`, a TypeScript GUI entry in `debug.hud`, and test modules in `debug.fixtures`. The debug GUI keeps the project's fonts and atlases, so it can check real text measurements. Release builds use the original entries and omit test fixtures.
 - For expensive custom-host scenes, set `sceneInputs: ['content']` to cache geometry. Include every file or directory affecting the scene and record environment-dependent options in `sceneVariant`. Use `--force` to regenerate. Gameplay and project assets rebuild each time.
 
 ## Controlling the camera and spotlight
@@ -246,7 +246,62 @@ The compiler checks TypeScript against Defold declarations and writes native mod
 
 ## Outdoor post-processing
 
-Project builds install the screen and render passes when you declare `effects`. Set `ao` and `bloom` to positive gains to enable their passes. Set `bodycam: true` to include the exposure meter and sensor shader. Set `sky: true` to enable the outdoor sky and weather. With sky enabled, optional `shafts` entries are vertical light cones given as `[x, y, z, spread]`. The game supplies the world coordinates. For example, `effects: { grade: 0.15 }` uses only the finish pass. Use the following manual steps for existing Defold collections.
+Project builds install the screen and render passes when you declare `effects`. Set `ao` and `bloom` to positive gains to enable their passes. Set `bodycam: true` to include the exposure meter and sensor shader. Set `sky: true` to enable the outdoor sky and weather. For example, `effects: { grade: 0.15 }` uses only the finish pass.
+
+### Lamp glow in fog
+
+With the outdoor sky enabled, `shafts` adds vertical cones of illuminated mist at night. Use a fixed `[x, y, z, spread]` for a constant warm glow. For a lamp that moves, dims or changes colour, give the point or spot light a unique ID and reference it in the project config.
+
+```ts
+// threefold.config.ts
+export default {
+  title: 'Streetlight',
+  scene: 'street.ts',
+  effects: {
+    sky: true,
+    shafts: [{ light: 'lamp01', spread: 0.39, offset: [0, 0.14, 0] }],
+  },
+}
+```
+
+In `street.ts`, use a dark background such as `export const lighting = { background: [0.12, 0.18, 0.25] }`. The outdoor pass treats a red component below 0.27 as night. With Three.js imported as `THREE` and a [builder](authoring.md) named `b`, add the fixture to your scene.
+
+```ts
+const cover = new THREE.MeshStandardMaterial({ color: 0x37342e, roughness: 0.95 })
+b.group('fixture', { id: 'fixture', script: './lamp.ts' }, () => {
+  b.box(cover, [8, 5.14, -2], 0.26, 0.04, 0.25)
+  b.light([8, 5, -2], 0xffcd8a, 16, 7, { id: 'lamp01' })
+})
+```
+
+The optional offset is in world metres, useful when the glass sits above the point light. The cone stays vertical even for a spot light. Its brightness follows the light's intensity, with 16 candela as the reference. In a scene script, `setLight('lamp01', 0)` extinguishes the glow and the light on the pavement together. An emissive material on the glass itself will still glow. Use a non-emissive cover lit by the lamp, or update its emissive colour separately.
+
+For an occasional dip, use elapsed game time. This example changes the light only during a half-second dip every 18 seconds. Camera movement has no effect on timing.
+
+```ts
+// lamp.ts
+import { defineScript, setLight } from 'threefold/runtime'
+
+export default defineScript<{}, { time: number, power: number }>({
+  init(self) {
+    self.state.time = 0
+    self.state.power = 16
+    setLight('lamp01', 16)
+  },
+  update(self, dt) {
+    self.state.time = (self.state.time + dt) % 18
+    const t = self.state.time - 4
+    const power = t > 0 && t < 0.5 ? 9 + 7 * Math.cos(t * 4 * Math.PI) : 16
+    if (self.state.power === power) return
+    self.state.power = power
+    setLight('lamp01', power)
+  },
+})
+```
+
+Mist fades smoothly with distance from 16 to 64 metres. Scene depth blocks it behind solid surfaces. This is a screen effect and leaves the light's surface range unchanged. Each linked shaft reads the existing light texture in the finish pass. Limit the list to lamps whose cones need to be visible.
+
+### Existing Defold collections
 
 For a clean staged copy of the SDK renderer, insert the screen instance described in [the pipeline guide](../stdlib/postfx/README.md) in the boot collection. Then call `installPerspective({ project, effects: { scale: 1.125, ao: 1, bloom: 0.19, sky: true, bodycam: true } })` from `threefold/components` once per clean build. This installs only the selected shaders, meter and render passes. Pass `passes: { skinned: false, morph: false }` only when compilation proves those meshes are absent.
 

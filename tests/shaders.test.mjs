@@ -438,7 +438,9 @@ test('a 4x world pass resolves HDR color and leaves one sampled depth for the fi
   assert.ok(ir.passes.slice(0,5).every(p => p.once));
   assert.equal(ir.targets.length, 5);
   assert.ok(ir.targets.every(t => t.samples === 1 && t.color[0].pixel === 'rgba16f' && t.size.share[0] === 1));
-  assert.ok(ir.targets[0].depth.sampled);
+  for (const tap of ir.targets.slice(0, 4)) {
+    assert.deepEqual(tap.depth, { sampled: true, type: 24 });
+  }
   assert.equal(ir.targets[4].depth, null);
   for (const axis of [0,1]) {
     const offsets = ir.passes.slice(0,4).map(p => p.sampleOffset[axis]);

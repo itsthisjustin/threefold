@@ -117,12 +117,12 @@ his 13 passes and 12 targets; shadow casters are the triangles that can
 shade something in view. In the translator: `sampler2DShadow` (four-tap
 bilinear LessEqual), several outputs in location order (GLSL 1.40 has no
 layout), `MeshDepthMaterial`, null samplers. `scenes/swingverse_city.js`:
-`compare --views shot` 1.2% mean, 2.3% of pixels above 10% error, with his sun
+`compare --views shot` 0.5% mean, 0.3% of pixels above 10% error, with his sun
 shadows, mirror, bloom, shafts and finish. Reference: `scenes/passes.js`
 (0.0%). Not yet: passes changed from scripts, camera-following uniforms
 (his finish's `invProj` and `world` are baked for the view) and hardware MSAA
-with shader-readable depth. The Manhattan pass uses four offset draws and
-averages HDR color before bloom. Later passes read the first draw’s depth.
+with shader-readable depth. The Manhattan pass uses four offset draws with
+consistent depth precision and averages HDR color before bloom. Later passes read the first draw’s depth.
 Its wall samplers retain 4× anisotropy, including the stacked texture array.
 
 ### Two paths

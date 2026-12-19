@@ -374,7 +374,10 @@ function coveragePasses(passes) {
     const taps = offsets.map((offset, i) => {
       const target = new THREE.WebGLRenderTarget(t.width, t.height, { type: t.texture.type });
       target.userData = t.userData;
-      if (i === 0) target.depthTexture = t.depthTexture.clone();
+      // Defold HTML5 uses 16-bit depth renderbuffers but 24-bit depth
+      // textures. Mixing them changes which surface wins at long range.
+      // Only the first depth is read later, but all four need equal precision.
+      target.depthTexture = t.depthTexture.clone();
       uniforms[`tf_tap${i}`] = { value: target.texture };
       return { ...pass, name: `${name}_sample_${i}`, target, sampleOffset: offset };
     });

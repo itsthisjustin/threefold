@@ -173,9 +173,10 @@ export default defineScript<{ light: string; intensity: number }, { on: boolean 
 ```
 
 - **Hooks:** `init`, `onLoad`, `update(self, dt)`, `onUse`, `onMessage(self, message, data, from)`, `onInput(self, actionId, action)`, `onDefoldMessage(self, messageId, message)`.
-- **Runtime API:** `emit`, `save`, `object`, `objects`, `send`, `setEnabled`, `playerClearance`, `clock`, `setLight`, `getLight`, `setMorph`, `getMorph`, `playAnimation`, `stopAnimation`, `seekAnimation`, `animationTime`, `playSound`, `stopSound`, `meshes`, `player`, `pick`, `rayHits`, `useObject`, `aimPoint`, `publishPlayer`, `setFlashlight`, `flashlight`.
+- **Runtime API:** `emit`, `save`, `object`, `objects`, `send`, `setEnabled`, `playerClearance`, `clock`, `setLight`, `getLight`, `setUniform`, `setCamera`, `setSpotlight`, `setMorph`, `getMorph`, `playAnimation`, `stopAnimation`, `seekAnimation`, `animationTime`, `playSound`, `stopSound`, `meshes`, `player`, `pick`, `rayHits`, `useObject`, `aimPoint`, `publishPlayer`, `setFlashlight`, `flashlight`.
 - **Standard scripts (`threefold:<name>`):** `player`, `hinge`, `slider`, `collectible`, `switch`, `button`, `inspectable`.
-- **Standard modules (`threefold/stdlib/<name>`):** `inventory`, `lock`, `moving`, `clearance`, `grid-ray`, `arc-length`, `stick`.
+- **Standard modules (`threefold/stdlib/<name>`):** `inventory`, `lock`, `moving`, `clearance`, `grid-ray`, `arc-length`, `stick`, `flashlight`.
+- **Opt-in post-processing (`effects` in `threefold.config.ts`):** `scale`, `ambient_scale`, `radius`, `ao`, `bloom`, `grade`, `blur`, `sky: boolean`, `bodycam: boolean` (only enabled passes and samplers are installed).
 - Scripts may import other local `.ts` files, not npm packages. Scripts run only in Defold (not the browser preview).
 
 ## Tours & verification

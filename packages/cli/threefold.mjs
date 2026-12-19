@@ -144,6 +144,7 @@ function cacheKey(spec) {
   // files the source read while building (texture(), loadGLTF())
   for (const f of [...(globalThis.__threefold_files || [])].sort()) if (fs.existsSync(f)) h.update(f + fs.readFileSync(f));
   // gameplay scripts: every .ts the scene's folder and the standard library hold
+  for (const name of ['flashlight.mjs', 'player-bridge.lua']) h.update(fs.readFileSync(path.join(ROOT, 'stdlib', name)));
   for (const f of scriptInputs([spec.file])) h.update(f + fs.readFileSync(f));
   for (const dir of ['packages/scene', 'packages/compiler', 'packages/authoring', 'packages/scripts', 'main/shaders', 'main/materials']) {
     for (const f of fs.readdirSync(path.join(ROOT, dir), { recursive: true }).sort()) {

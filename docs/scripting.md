@@ -71,7 +71,8 @@ Typed in `packages/scripts/types/runtime.d.ts`:
 - **Events & persistence:** `emit(self, event, data?)`, `save()`
 - **Objects & messaging:** `object(id)`, `objects()`, `send(id, message, data?)`, `setEnabled(self, enabled)`, `meshes(self)`
 - **Time & physics:** `clock()`, `playerClearance(self, pos, rot)`
-- **Lights & morphs:** `setLight(id, intensity, color?)`, `getLight(id)`, `setMorph(mesh, target, weight)`, `getMorph(mesh, target)`
+- **Lights, uniforms & morphs:** `setLight(id, intensity, color?)`, `getLight(id)`, `setUniform(target, name, value, index?)`, `setMorph(mesh, target, weight)`, `getMorph(mesh, target)`
+- **Camera & dynamic spotlight:** `setCamera(camera?)` (`eye`, `target`, `fov`, `ortho`, `near`, `far`, `exposure`, `viewmodel`), `setSpotlight(light?)` (`position`, `direction`, `intensity`, `range`, `angle`, `penumbra`, `color`, `shadow`, `softRadius`, `bounce`). Also available in custom `buildComponents` game scripts without the first-person player library.
 - **Animation:** `playAnimation(name, opts?)`, `stopAnimation(name)`, `seekAnimation(name, t, keepPlaying?)`, `animationTime(name)`
 - **Sound:** `playSound(id, opts?)`, `stopSound(id)`
 - **Player & picking:** `player()`, `pick(from, to)`, `rayHits(from, to)`, `useObject(id)`, `aimPoint(id, eye)`, `publishPlayer(pose)`, `setFlashlight(on)`, `flashlight()`
@@ -97,7 +98,7 @@ Vector math uses Defold's `vmath` methods (`a.add(b)`, `a.sub(b)`, `v.mul(2)`, `
 - `stick` — Radial dead-zone and diagonal clamping for stick/keyboard input.
 
 ### Optional post-processing (`stdlib/postfx/`)
-Perspective screen-space ambient occlusion, selective depth-of-field blur, bloom, and filmic grading for Defold render scripts. See [`stdlib/postfx/README.md`](../stdlib/postfx/README.md).
+Opt-in perspective screen-space ambient occlusion (`ao`), selective depth-of-field blur (`blur`), bloom (`bloom`), filmic grading (`grade`), sky/weather (`sky`), and bodycam optics/meter (`bodycam`) for Defold render scripts. Only selected passes and samplers are installed. See [`stdlib/postfx/README.md`](../stdlib/postfx/README.md) and [`docs/components.md`](components.md).
 
 ## Constraints and error handling
 

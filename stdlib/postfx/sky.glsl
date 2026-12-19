@@ -66,22 +66,8 @@ vec3 mist(vec2 screen,float z) {
  float farT=z/max(.01,dot(ray,f));
  vec3 air=vec3(0.);
  if(horizon.w<.27 && viewer.y>-.5) {
-  float amber=0.;
-  if(viewer.x<35.)
-   for(int i=0;i<3;i++) amber+=shaft(ray,farT,vec3(-16.6+12.*float(i),5.52,2.42),.44);
-  if(viewer.x>5.) {
-   // Walk the columns of the east road. Select only those the current ray
-   // can reach to keep the other side of a wall completely dark.
-   for(int i=0;i<5;i++) {
-    float x=i==4?80.6:32.3+12.*float(i);
-    if(abs(viewer.x-x)<min(32.,farT+2.)){
-     amber+=shaft(ray,farT,vec3(x,5.205,2.2),.39);
-     amber+=shaft(ray,farT,vec3(x,5.205,-2.2),.39);
-    }
-   }
-  }
-  float patrol=viewer.w > -100. && viewer.z > -16. ? shaft(ray,farT,vec3(viewer.w,2.74,0.),.68) : 0.;
-  air+=vec3(1.,.66,.36)*amber+vec3(1.,.84,.62)*patrol*1.6;
+  // STATIC_SHAFTS
+  if(localShaft.w>0.) air+=vec3(1.,.84,.62)*shaft(ray,farT,localShaft.xyz,localShaft.w)*1.6;
  }
  // Integrate single scattering from the rim up to the closest visible
  // surface. Concentrate samples by the head where the cone grows fastest.

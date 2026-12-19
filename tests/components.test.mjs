@@ -66,7 +66,7 @@ test('native data handles Lua keywords, control characters and one-based lists',
 test('perspective effects are staged in the game with the meter before the final pass', t => {
   const { project, read } = fixture(t);
   fs.cpSync(path.join(ROOT, 'preview/main/renderer'), path.join(project, 'main/renderer'), { recursive: true });
-  installPerspective({ project, passes: { skinned: false, morph: false }, effects: { scale: 1.125 } });
+  installPerspective({ project, passes: { skinned: false, morph: false }, effects: { scale: 1.125, bodycam: true, sky: true, ao: 1, bloom: .19 } });
   const render = read('main/renderer/preview.render_script');
   assert.match(render, /scale=1\.125/);
   assert.match(render, /meter\(self\)\s+fx\.finish/);
@@ -155,4 +155,41 @@ test('component compatibility checks resolve symbols, including shadowed names',
   assert.match(read('main.lua'), /today/);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /main.ts\(5,.*TS99002/);
+});
+
+test('post-processing only registers the selected effects and their samplers', t => {
+  for (const effects of [{grade:.5}, {bloom:.1}, {ao:1}, {sky:true}, {bodycam:true}]) {
+    const { project, read } = fixture(t);
+    fs.cpSync(path.join(ROOT, 'preview/main/renderer'), path.join(project, 'main/renderer'), { recursive: true });
+    installPerspective({ project, effects });
+    const shader = read('stdlib/postfx/finish.fp');
+    const finish = read('stdlib/postfx/finish.material');
+    const resources = read('main/renderer/preview.render');
+    for (const [pass, flag] of [['ambient','ao'], ['glow','bloom'], ['meter','bodycam']]) {
+      const enabled = !!effects[flag];
+      assert.equal(resources.includes('/' + pass + '.material'), enabled);
+      assert.equal(fs.existsSync(path.join(project, 'stdlib/postfx', pass + '.fp')), enabled);
+      assert.equal(shader.includes(pass + '_tex'), enabled);
+      assert.equal(finish.includes(pass + '_tex'), enabled);
+    }
+    assert.equal(shader.includes('sensorColor('), !!effects.bodycam);
+    assert.equal(shader.includes('atmosphere('), !!effects.sky);
+    assert.equal(read('main/renderer/preview.render_script').includes('meter(self)'), !!effects.bodycam);
+  }
+});
+
+test('custom game components can drive the camera and a spotlight without the first-person library', t => {
+  const { source, project, write, read } = fixture(t);
+  write('main.ts', `
+    import {setCamera, setSpotlight} from 'threefold/runtime'
+    export function update() {
+      const eye = vmath.vector3(2, 1, 2)
+      setCamera({eye, target:vmath.vector3(0,0,0), exposure:1.2, ortho:6})
+      setSpotlight({position:eye, direction:vmath.vector3(0,-1,0), shadow:true, bounce:.3})
+    }`);
+  buildComponents({source, project, entries:{'main.script':'main.ts'}});
+  const code = read('main.lua');
+  assert.match(code, /require\("threefold.runtime.view"\)/);
+  assert.match(code, /setSpotlight\(\{/);
+  assert.doesNotMatch(code, /bodycam|inventory|flashlight/);
 });

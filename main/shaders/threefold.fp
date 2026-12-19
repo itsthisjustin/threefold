@@ -25,13 +25,13 @@ out vec4 out_fragColor;
 uniform fs_uniforms
 {
     mediump vec4 base_color;     // rgb + alpha
-    mediump vec4 emissive;       // rgb, w = linear exposure minus one
+    mediump vec4 emissive;       // rgb, w unused
     mediump vec4 light_dir;      // world-space direction TO the light (normalized), w = intensity
     mediump vec4 light_color;    // rgb, w unused
     mediump vec4 ambient;        // rgb, w = intensity
     mediump vec4 params;         // x=roughness, y=metallic, z=fog_density, w=fog on
     mediump vec4 fog_color;      // rgb, w unused
-    mediump vec4 camera_pos;     // world-space camera position, w unused
+    mediump vec4 camera_pos;     // world-space camera position, w = linear exposure minus one
     // Point and spot lights live in the light_data texture (any number; see
     // packages/compiler/lightgrid.mjs): a world-space grid of cells, each
     // listing the lights that reach it. Set by the render script.

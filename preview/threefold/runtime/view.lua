@@ -1,6 +1,6 @@
 -- Frame state shared by scene scripts and independent lifecycle components.
 local state = require("threefold.runtime.state")
-local M = {}
+local M = {present = require("threefold.runtime.presentation").present}
 
 function M.setCamera(camera)
     if camera then
@@ -18,6 +18,8 @@ function M.setSpotlight(light)
         assert(vmath.length_sqr(light.direction) > 0, "Spotlight needs a direction")
         assert((light.range or 12) > .05 and (light.intensity or 40) >= 0, "Invalid spotlight range or intensity")
         assert((light.angle or 22) > 0 and (light.angle or 22) < 90, "Invalid spotlight angle")
+        local penumbra = light.penumbra or .35
+        assert(penumbra >= 0 and penumbra <= 1 and (light.softRadius or 0) >= 0, "Invalid spotlight softness")
         local bounce = light.bounce or 0
         assert(bounce == 0 or light.shadow and bounce > 0 and bounce <= 1, "Bounce requires shadows and a gain in [0,1]")
     end

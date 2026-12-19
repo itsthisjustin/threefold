@@ -306,8 +306,10 @@ export function writeDefold(compiled, opts) {
     }
     const resolved = SLOTS.map(([slot]) => mp.maps?.[slot]);
     const last = resolved.reduce((acc, r, i) => (r ? i + 1 : acc), 0);
+    // Unbound samplers default to unit 0. Keep that unit off the previous
+    // frame's color target, even on meshes with no authored textures.
     const textures = [];
-    for (let i = 0; i < (b.morph ? SLOTS.length : last); i++) textures.push(resolved[i] ? copyTex(resolved[i].file, resolved[i].name, resolved[i].png) : filler(SLOTS[i][0]));
+    for (let i = 0; i < (b.morph ? SLOTS.length : Math.max(1, last)); i++) textures.push(resolved[i] ? copyTex(resolved[i].file, resolved[i].name, resolved[i].png) : filler(SLOTS[i][0]));
     // morph targets: the deltas texture is the seventh (sampler morph_data)
     let morph;
     if (b.morph) {

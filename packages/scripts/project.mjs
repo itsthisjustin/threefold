@@ -30,7 +30,8 @@ export function buildComponents({ source, project, entries, external = [], decla
   const exists = host.fileExists;
   host.fileExists = file => file === harness || exists(file);
   const flat = path.join(ROOT, '.cache/defold-flat.d.ts');
-  const constants = read(path.join(ROOT, 'packages/scripts/types/presentation.d.ts')) + '\n' + flatConstants();
+  const constants = read(path.join(ROOT, 'packages/scripts/types/presentation.d.ts')) +
+    "\ndeclare module 'threefold/runtime' { export function present(self: object): void }\n" + flatConstants();
   host.readFile = file => file === flat ? constants :
     file === harness ? read(path.join(ROOT, 'stdlib/bodycam.ts')) : read(file);
   const program = ts.createProgram([...files.map(f => path.join(rootDir, f)), flat], options, host);

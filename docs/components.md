@@ -34,6 +34,7 @@ export default {
 ```
 
 - A custom `main` owns the lifecycle and input. Remove the scene player and bound object scripts before selecting it. An optional HUD also works with the standard host. Create GUI nodes in the HUD callbacks. Atlas images can also be PNG buffers generated at build time.
+- Custom `main` scripts and `buildComponents` entries can import `setCamera` and `setSpotlight` from `threefold/runtime` without pulling in the first-person player library. `setCamera({ eye, target, fov, ortho, near, far, exposure, viewmodel })` drives perspective or orthographic cameras and applies `exposure` in the fragment shader; call `setCamera()` to release control. `setSpotlight({ position, direction, intensity, range, angle, penumbra, color, shadow, softRadius, bounce })` drives a dynamic spotlight; call `setSpotlight()` to turn it off.
 - ThreeFold generates the boot collection, GUI resources, sound components, data modules and bindings. Use `notices` for a directory of credits, `shadowSize` for the shadow map and `limits` for project budgets.
 - Use `--variant debug` for a replay entry and optional `debug.fixtures` mapping module names to test files. Release builds omit those fixtures.
 - For expensive custom-host scenes, set `sceneInputs: ['content']` to cache geometry. Include every file or directory affecting the scene and record environment-dependent options in `sceneVariant`. Use `--force` to regenerate. Gameplay and project assets rebuild each time.
@@ -102,9 +103,9 @@ The compiler checks TypeScript against Defold declarations and writes native mod
 
 ## Outdoor post-processing
 
-Project builds install the screen and render passes automatically when you declare `effects`. The following manual steps apply to existing Defold collections.
+Project builds install the screen and render passes automatically when you declare `effects`. Only the effects you opt into are compiled and registered: `scale`, `ambient_scale`, `radius`, `ao`, `bloom`, `grade`, `blur`, and boolean flags `sky` (atmosphere and weather) and `bodycam` (exposure meter, shutter reprojection, and sensor grain). Unused passes and samplers are omitted. The following manual steps apply to existing Defold collections.
 
-For a clean staged copy of the SDK renderer, insert the screen instance described in [the pipeline guide](../stdlib/postfx/README.md) in the boot collection. Then call `installPerspective({ project, effects: { scale: 1.125, bloom: 0.19 } })` from `threefold/components` once per clean build. This installs the shaders, meter and render passes. Pass `passes: { skinned: false, morph: false }` only when compilation proves those meshes are absent.
+For a clean staged copy of the SDK renderer, insert the screen instance described in [the pipeline guide](../stdlib/postfx/README.md) in the boot collection. Then call `installPerspective({ project, effects: { scale: 1.125, ao: 1, bloom: 0.19, sky: true, bodycam: true } })` from `threefold/components` once per clean build. This installs only the selected shaders, meter and render passes. Pass `passes: { skinned: false, morph: false }` only when compilation proves those meshes are absent.
 
 The camera can post a `bodycam` message to `@render:`. Its `optics` vector contains enable (0 or 1), roll in radians, and horizontal and vertical shutter travel in screen UV units. The first two components of `sensor` contain time and frame delta in seconds. Zero time freezes grain. Zero delta pauses exposure. The renderer owns `sensor.z`. Set `sensor.w` to a positive shutter time in seconds to reproject the previous camera pose using scene depth. This replaces the manual UV offset for continuous motion. The shutter caps travel during fast turns and discards history on camera cuts, pause and FOV changes. It tracks camera motion only. Moving meshes have no individual velocity buffer.
 

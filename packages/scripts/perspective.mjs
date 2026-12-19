@@ -6,8 +6,16 @@ import { STDLIB } from './build.mjs'
 export function installPerspective({ project, passes = {}, effects = {} }) {
   const dir = path.join(project, 'main/renderer/preview.render')
   const settings = { scale: 1, ambient_scale: 0.5, radius: 0.46, ao: 0, bloom: 0, grade: 0, blur: 0 }
-  const { bodycam = false, sky = false } = effects
+  const { bodycam = false, sky = false, shafts = [] } = effects
+  if (!Array.isArray(shafts) || (shafts.length && !sky)) throw Error('Static light shafts require sky')
+  const staticShafts = shafts.map(point => {
+    if (!Array.isArray(point) || point.length !== 4 || !point.every(Number.isFinite) || point[3] <= 0)
+      throw Error('Expected light shaft [x, y, z, spread]')
+    const [x, y, z, spread] = point.map(n => Number.isInteger(n) ? n.toFixed(1) : String(n))
+    return `if (abs(viewer.x - ${x})<min(32.,farT+2.)) air+=vec3(1.,.66,.36)*shaft(ray,farT,vec3(${x},${y},${z}),${spread});`
+  }).join('\n  ')
   for (const [key, value] of Object.entries(effects)) {
+    if (key === 'shafts') continue
     if ((key === 'bodycam' || key === 'sky') && typeof value === 'boolean') continue
     if (!Object.hasOwn(settings, key) || !Number.isFinite(value)) throw Error('Invalid effect ' + key)
     settings[key] = value
@@ -74,10 +82,11 @@ export function installPerspective({ project, passes = {}, effects = {} }) {
     insert('if message_id == hash("threefold_camera") then', messages.join('\n    '))
   }
   if (sky) {
-    constants.push('clock_fx', 'horizon', 'viewer', 'lantern')
+    constants.push('clock_fx', 'horizon', 'viewer', 'lantern', 'localShaft')
     setup.push(`self.fx.constants.clock_fx=self.clock or vmath.vector4(0)
     local ray=self.target-self.eye; self.fx.constants.horizon=vmath.vector4(ray.x,ray.y,ray.z,self.clear_color.x)
-    self.fx.constants.viewer=vmath.vector4(self.eye.x,self.eye.y,self.eye.z,self.local_light and self.local_light.eye.x or -1000)
+    self.fx.constants.viewer=vmath.vector4(self.eye.x,self.eye.y,self.eye.z,0)
+    local L=self.local_light; self.fx.constants.localShaft=L and vmath.vector4(L.eye.x,L.eye.y,L.eye.z,L.shaft or 0) or vmath.vector4(0)
     local B=self.beam; self.fx.constants.lantern=B and vmath.vector4(B.eye.x,B.eye.y,B.eye.z,math.tan(.5*B.fov)) or vmath.vector4(0,0,0,0)`)
   }
   if (bodycam) setup.push('meter(self)')
@@ -107,7 +116,7 @@ export function installPerspective({ project, passes = {}, effects = {} }) {
     if (shader.split(marker).length !== 2) throw Error('Finish pass changed at ' + marker)
     shader = shader.replace(marker, replacement)
   }
-  replaceOnce('#include "/stdlib/postfx/lens.glsl"', uniforms + (sky ? read('sky.glsl') : ''))
+  replaceOnce('#include "/stdlib/postfx/lens.glsl"', uniforms + (sky ? read('sky.glsl').replace('// STATIC_SHAFTS', staticShafts) : ''))
   replaceOnce('float visibility(float z)', (bodycam ? read('bodycam.glsl') : '') + '\nfloat visibility(float z, vec2 uv)')
   replaceOnce('vec3 bloom()', 'vec3 bloom(vec2 uv)')
   replaceOnce('vec3 lensColor(float z)', 'vec3 lensColor(float z, vec2 uv)')

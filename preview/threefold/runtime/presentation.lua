@@ -52,8 +52,8 @@ local function send_camera(self, eye, target, fov, cam)
     cam = cam or {}
     state.listener = { eye = eye, target = target }   -- the audio listener is the camera
     msg.post("@render:", "threefold_camera", {
-        eye = eye, target = target, fov = fov or math.rad(self.fov_default),
-        near = cam.near or self.near, far = cam.far or self.far, ortho = cam.ortho, viewmodel = self.viewmodel_shown,
+        eye = eye, target = target, fov = fov or math.rad(self.fov_default or 50),
+        near = cam.near or self.near or .05, far = cam.far or self.far or 200, ortho = cam.ortho, viewmodel = self.viewmodel_shown,
         clear_color = v4(scene.lighting.background, 1),
     })
     local exposure = cam.exposure or 1
@@ -135,8 +135,20 @@ return {
     place_viewmodels = place_viewmodels,
     apply_spotlight = apply_spotlight,
     present = function(self)
+        if not self.urls then
+            self.urls = mesh_urls()
+            apply_materials(self)
+            apply_unlit()
+        end
         local cam = state.camera
-        if cam then send_camera(self, cam.eye, cam.target, cam.fov, cam) end
+        if cam then
+            send_camera(self, cam.eye, cam.target, cam.fov, cam)
+        else
+            local v = scene.views[scene.default_view]
+            if v then
+                send_camera(self, vmath.vector3(unpack(v.eye)), vmath.vector3(unpack(v.target)), math.rad(v.fov or 50), v)
+            end
+        end
         apply_spotlight(self, state.spotlight)
     end,
 }

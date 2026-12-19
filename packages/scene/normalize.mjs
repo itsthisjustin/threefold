@@ -600,6 +600,8 @@ export function normalize(root, opts = {}) {
     const id = uniqueId(meta.id || (parentId ? `${parentId}.${obj.name || obj.type.toLowerCase()}` : obj.name || 'root'));
     const zone = meta.zone || inherited.zone || null;
     const behaviour = BEHAVIOUR_KEYS.some((k) => meta[k]);
+    if (!parentId && meta.script) diagnostics.push({ level: 'error', code: 'root-script', node: where,
+      message: 'A script needs a scene object. Return new THREE.Group().add(object) to place the scripted object below the root.' });
     // A translated ShaderMaterial reads position and normal in the mesh's own space, as
     // Three.js passes them: such a mesh keeps its transform (its own game object) rather
     // than being merged into its group's space, unless the material says its shader

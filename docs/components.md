@@ -34,10 +34,35 @@ export default {
 ```
 
 - A custom `main` owns the lifecycle and input. Remove the scene player and bound object scripts before selecting it. An optional HUD also works with the standard host. Create GUI nodes in the HUD callbacks. Atlas images can also be PNG buffers generated at build time.
-- Custom `main` scripts and `buildComponents` entries can import `setCamera` and `setSpotlight` from `threefold/runtime` without pulling in the first-person player library. `setCamera({ eye, target, fov, ortho, near, far, exposure, viewmodel })` drives perspective or orthographic cameras and applies `exposure` in the fragment shader; call `setCamera()` to release control. `setSpotlight({ position, direction, intensity, range, angle, penumbra, color, shadow, softRadius, bounce })` drives a dynamic spotlight; call `setSpotlight()` to turn it off.
+- Use the [camera and spotlight API](#controlling-the-camera-and-spotlight) for scripted views and dynamic lighting. A custom entry calls `present(self)` each frame.
 - ThreeFold generates the boot collection, GUI resources, sound components, data modules and bindings. Use `notices` for a directory of credits, `shadowSize` for the shadow map and `limits` for project budgets.
 - Use `--variant debug` for a replay entry and optional `debug.fixtures` mapping module names to test files. Release builds omit those fixtures.
 - For expensive custom-host scenes, set `sceneInputs: ['content']` to cache geometry. Include every file or directory affecting the scene and record environment-dependent options in `sceneVariant`. Use `--force` to regenerate. Gameplay and project assets rebuild each time.
+
+## Controlling the camera and spotlight
+
+Scene scripts and project lifecycle components can import `setCamera` and `setSpotlight` from `threefold/runtime`. Neither requires a first-person controller. The standard scene host presents changes automatically. In a custom `main`, call `present(self)` once after updating the view.
+
+```ts
+// game/main.ts with a custom entry
+import { setCamera, setSpotlight, present } from 'threefold/runtime'
+
+export function update(self: object) {
+  const eye = vmath.vector3(1, 1, 3)
+  setCamera({ eye, target: vmath.vector3(0, 0, 0), fov: math.rad(45), exposure: 1.25 })
+  setSpotlight({
+    position: eye, direction: vmath.vector3(-1, -1, -3),
+    intensity: 15, angle: 24, range: 10, shadow: true, bounce: 0.3,
+  })
+  present(self)
+}
+```
+
+Camera positions, `near` and `far` use metres. Set a vertical `fov` in radians for perspective or `ortho` to the vertical span in metres for orthographic projection. Exposure multiplies linear light before tone mapping on standard lit materials and defaults to 1. Use `setCamera()` to release the camera. A tour view takes precedence until released.
+
+The renderer supports one dynamic spotlight in addition to the authored light grid. Its half-angle uses degrees. Optional fields include `color` (RGB triple), `penumbra` (0–1) and `softRadius`. Bounce requires shadows. Calling `setSpotlight()` clears this light. For ordinary named scene lights use `setLight` in a scene script.
+
+Run `node tools/test-minimal.mjs` in the SDK to build two HTML5 games, check their bundled dependencies and verify the rendered frames with and without grading.
 
 ## What can be converted?
 
@@ -103,7 +128,7 @@ The compiler checks TypeScript against Defold declarations and writes native mod
 
 ## Outdoor post-processing
 
-Project builds install the screen and render passes automatically when you declare `effects`. Only the effects you opt into are compiled and registered: `scale`, `ambient_scale`, `radius`, `ao`, `bloom`, `grade`, `blur`, and boolean flags `sky` (atmosphere and weather) and `bodycam` (exposure meter, shutter reprojection, and sensor grain). Unused passes and samplers are omitted. The following manual steps apply to existing Defold collections.
+Project builds install the screen and render passes when you declare `effects`. Set `ao` and `bloom` to positive gains to enable their passes. Set `bodycam: true` to include the exposure meter and sensor shader. Set `sky: true` to enable the outdoor sky and weather. With sky enabled, optional `shafts` entries are vertical light cones given as `[x, y, z, spread]`. The game supplies the world coordinates. For example, `effects: { grade: 0.15 }` uses only the finish pass. Use the following manual steps for existing Defold collections.
 
 For a clean staged copy of the SDK renderer, insert the screen instance described in [the pipeline guide](../stdlib/postfx/README.md) in the boot collection. Then call `installPerspective({ project, effects: { scale: 1.125, ao: 1, bloom: 0.19, sky: true, bodycam: true } })` from `threefold/components` once per clean build. This installs only the selected shaders, meter and render passes. Pass `passes: { skinned: false, morph: false }` only when compilation proves those meshes are absent.
 

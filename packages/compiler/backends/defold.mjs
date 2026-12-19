@@ -192,6 +192,9 @@ export function writeDefold(compiled, opts) {
   const rm = (d) => fs.rmSync(path.join(P, d), { recursive: true, force: true });
   rm('main/render'); rm('main/generated'); rm('main/textures'); rm('main/materials'); rm('main/shaders'); rm('main/sounds');
   for (const d of ['main/render', 'main/generated', 'main/materials', 'main/shaders', 'main/textures', 'main/sounds']) fs.mkdirSync(path.join(P, d), { recursive: true });
+  // Never mutate the shared input template when switching between scenes.
+  fs.writeFileSync(path.join(P, 'main/generated/game.input_binding'),
+    compiled.bindings ?? fs.readFileSync(new URL('../../../preview/input/game.input_binding', import.meta.url)));
   for (const f of ['materials/threefold.material', 'materials/threefold_noshadow.material', 'materials/threefold_viewmodel.material', 'materials/threefold_transparent.material', 'materials/threefold_shadow.material', 'shaders/threefold_wind.glsl', 'shaders/threefold.vp', 'shaders/threefold.fp', 'shaders/threefold_shadow.vp', 'shaders/threefold_shadow.fp',
     'materials/threefold_skinned.material', 'materials/threefold_skinned_shadow.material', 'shaders/threefold_skinned.vp', 'shaders/threefold_skinned_shadow.vp',
     'materials/threefold_morph.material', 'materials/threefold_morph_shadow.material', 'shaders/threefold_morph.vp', 'shaders/threefold_morph_shadow.vp', 'shaders/threefold_morph.glsl',

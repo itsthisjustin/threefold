@@ -125,7 +125,9 @@ declare module 'threefold/runtime' {
   export function seekAnimation(name: string, time: number, keepPlaying?: boolean): void;
   /** Play a sound emitter by id (sound() in threefold/authoring); restarts it if playing.
    * Emits "sound_started" { sound }, and "sound_finished" when a non-looping one ends. */
-  export function playSound(id: string, opts?: { volume?: number }): void;
+  export function playSound(id: string, opts?: { volume?: number; speed?: number }): void;
+  /** Set linear volume (0..1) without restarting the sound. Reset restores the authored level. */
+  export function setSoundVolume(id: string, volume: number): void;
   export function stopSound(id: string): void;
   /** Current time of a clip (seconds), undefined if it never played. */
   export function animationTime(name: string): number | undefined;

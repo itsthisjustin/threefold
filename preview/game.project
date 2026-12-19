@@ -22,7 +22,7 @@ texture_profiles = /threefold.texture_profiles
 type = 3D
 
 [input]
-game_binding = /input/game.input_bindingc
+game_binding = /main/generated/game.input_bindingc
 
 [script]
 shared_state = 1

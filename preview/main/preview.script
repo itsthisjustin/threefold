@@ -223,8 +223,8 @@ function update(self, dt)
     if state.fixed_dt then
         -- frame-locked run (record / replay): publish the frame for the page's
         -- input layer, and keep a trace sampled at exact frames
-        if state.frame % 30 == 0 and state.player then
-            local p, objs = state.player.position, {}
+        if state.frame % 30 == 0 then
+            local p, objs = state.player and state.player.position, {}
             -- whatever each script publishes (numbers to 1/1000), not the position
             for id, o in pairs(interact.snapshot()) do
                 local s = {}
@@ -233,7 +233,7 @@ function update(self, dt)
                 end
                 objs[id] = s
             end
-            table.insert(state.trace, { f = state.frame, player = { p.x, p.y, p.z }, objects = objs })
+            table.insert(state.trace, { f = state.frame, player = p and { p.x, p.y, p.z }, objects = objs })
         end
         if html5 then html5.run("window.threefold_frame=" .. state.frame) end
     end

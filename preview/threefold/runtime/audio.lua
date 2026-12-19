@@ -54,27 +54,44 @@ local function mix(r)
     sound.set_pan(r.url, pan)
 end
 
-function M.play(id, opts)
+local function emitter(id)
     local r = M.sounds[id]
     if not r then error("no sound '" .. tostring(id) .. "'") end
-    if opts and opts.volume then r.volume = opts.volume end
+    return r
+end
+
+function M.volume(id, value)
+    local r = emitter(id)
+    assert(value >= 0 and value <= 1, "Sound volume must be in [0,1]")
+    r.volume = value
+    if r.playing then mix(r) end
+end
+
+function M.play(id, opts)
+    local r = emitter(id)
+    local speed = opts and opts.speed or 1
+    assert(speed > 0 and speed <= 50, "Sound speed must be in (0,50]")
+    if opts and opts.volume ~= nil then M.volume(id, opts.volume) end
     if r.playing then sound.stop(r.url) end
     mix(r)
     r.playing = true
-    r.play_id = sound.play(r.url, { gain = r.gain, pan = r.pan }, function(_, message_id)
-        if message_id == hash("sound_done") or message_id == hash("sound_stopped") then
-            if r.playing and not r.def.loop then
-                r.playing = false
-                state.event({ type = "sound_finished", sound = id })
-            end
+    -- mix() sets the component gain/pan. Supplying them again as per-play
+    -- values would multiply the gain and add the pan a second time.
+    r.speed = speed
+    r.play_id = sound.play(r.url, { speed = speed }, function(_, message_id, message)
+        -- sound.stop is asynchronous. The previous voice's callback can
+        -- arrive after a rapid retrigger or even after a scene reset.
+        if message.play_id ~= r.play_id then return end
+        if r.playing and message_id == hash("sound_done") and not r.def.loop then
+            r.playing = false
+            state.event({ type = "sound_finished", sound = id })
         end
     end)
     state.event({ type = "sound_started", sound = id })
 end
 
 function M.stop(id)
-    local r = M.sounds[id]
-    if not r then error("no sound '" .. tostring(id) .. "'") end
+    local r = emitter(id)
     if r.playing then
         r.playing = false
         sound.stop(r.url)
@@ -89,7 +106,7 @@ end
 function M.snapshot()
     local out = {}
     for id, r in pairs(M.sounds) do
-        out[id] = { playing = r.playing, gain = math.floor(r.gain * 1000 + 0.5) / 1000, pan = math.floor(r.pan * 1000 + 0.5) / 1000 }
+        out[id] = { playing = r.playing, speed = r.speed or 1, gain = math.floor(r.gain * 1000 + 0.5) / 1000, pan = math.floor(r.pan * 1000 + 0.5) / 1000 }
     end
     return out
 end
@@ -107,7 +124,8 @@ end
 function M.reset()
     for id, r in pairs(M.sounds) do
         if r.playing then sound.stop(r.url) end
-        r.playing, r.volume = false, r.def.gain or 1
+        r.playing, r.volume, r.speed, r.play_id = false, r.def.gain or 1, 1, nil
+        r.gain, r.pan = 0, 0
     end
     M.start_autoplay()
 end

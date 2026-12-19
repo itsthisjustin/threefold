@@ -42,7 +42,7 @@ function M.init(objects, save_key, scripts, scene)
         local gid = go.get_id(o.go)
         local rec = {
             id = id, meta = o, go = gid, props = o.props or {}, state = {},
-            base_pos = go.get_position(gid), base_rot = go.get_rotation(gid),
+            base_pos = go.get_position(gid), base_rot = go.get_rotation(gid), base_scale = go.get_scale(gid),
             moving = false, blocked = false, disabled = false,
         }
         if o.script then
@@ -259,9 +259,12 @@ function M.reset_all()
         rec.disabled, rec.moving, rec.blocked = false, false, false
         go.set_position(rec.base_pos, rec.go)
         go.set_rotation(rec.base_rot, rec.go)
+        go.set_scale(rec.base_scale, rec.go)
         rec.state = {}
-        call(rec, "init")
     end
+    -- A script may hide or reposition siblings. Restore the whole scene
+    -- first so iteration order cannot undo those initialisation decisions.
+    for _, rec in pairs(state.objects) do call(rec, "init") end
     M.reset()
 end
 

@@ -38,11 +38,24 @@ import { openNative } from '../automation/native.mjs';
 
 const GAMEPLAY = new Set(['walk', 'use', 'player', 'look', 'input']);
 const sleep = (s) => new Promise((ok) => setTimeout(ok, s * 1000));
-const keyName = (k) => (k.length === 1 ? `Key${k.toUpperCase()}` : k);
+const keyName = (k) => /^[a-z]$/i.test(k) ? 'Key' + k.toUpperCase() : /^\d$/.test(k) ? 'Digit' + k : k;
 const partial = (want, got) => Object.entries(want).every(([k, v]) => JSON.stringify(got?.[k]) === JSON.stringify(v));
 
 async function input(s, spec) {
   const { page } = s;
+  // Absolute pointing uses the same top-left, normalized space as touch.
+  if (spec.click || spec.point) {
+    const [u, v] = spec.click ?? spec.point;
+    if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) throw Error('Expected normalized canvas coordinates');
+    const box = await page.locator('canvas').first().boundingBox();
+    const x = box.x + u * box.width, y = box.y + v * box.height;
+    await page.mouse.move(x, y);
+    s.pointer = [x, y];
+    if (spec.click) {
+      await page.mouse.down();
+      try { await s.run({ cmd: 'state' }); } finally { await page.mouse.up(); }
+    }
+  }
   // A path in normalized canvas coordinates. A single point is a tap.
   if (spec.touch) {
     const rect = await page.locator('canvas').first().boundingBox();

@@ -51,6 +51,13 @@ export const INPUT_SHIM = (mode) => {
     for (const type of ['mousemove', 'mousedown', 'mouseup']) {
       window.addEventListener(type, (e) => { if (e.target === canvas()) { const [x, y] = rel(e); push(e, { x, y, button: type === 'mousemove' ? undefined : e.button }); } }, true);
     }
+    for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+      window.addEventListener(type, (e) => {
+        if (e.target !== canvas()) return;
+        const contacts = list => Array.from(list, t => [t.identifier, ...rel(t)]);
+        push(e, { touches: contacts(e.touches), changed: contacts(e.changedTouches) });
+      }, { capture: true, passive: true });
+    }
     window.addEventListener('blur', (e) => push(e, {}), true);
     window.addEventListener('focus', (e) => push(e, {}), true);
     window.threefold_stop_recording = async () => {
@@ -67,6 +74,14 @@ export const INPUT_SHIM = (mode) => {
     const c = canvas();
     if (ev.type === 'keydown' || ev.type === 'keyup') {
       c.dispatchEvent(new KeyboardEvent(ev.type, { code: ev.code, key: ev.key, keyCode: ev.keyCode, which: ev.keyCode, repeat: !!ev.repeat, bubbles: true, cancelable: true }));
+    } else if (ev.type.startsWith('touch')) {
+      const r = c.getBoundingClientRect();
+      const contacts = list => list.map(([identifier, x, y]) => new Touch({
+        identifier, target: c, clientX: r.left + x, clientY: r.top + y, pageX: r.left + x, pageY: r.top + y,
+      }));
+      const touches = contacts(ev.touches);
+      c.dispatchEvent(new TouchEvent(ev.type, { touches, targetTouches: touches,
+        changedTouches: contacts(ev.changed), bubbles: true, cancelable: true }));
     } else if (ev.type === 'blur' || ev.type === 'focus') {
       window.dispatchEvent(new FocusEvent(ev.type));
     } else {
@@ -99,7 +114,15 @@ export function validateRecording(r) {
   if (r?.format !== RECORDING_FORMAT) out.push(`format is ${r?.format}, expected ${RECORDING_FORMAT}`);
   if (r?.version !== RECORDING_VERSION) out.push(`version ${r?.version}; this ThreeFold reads version ${RECORDING_VERSION}`);
   for (const k of ['scene', 'source', 'frames', 'events', 'fixed_rate']) if (r?.[k] === undefined) out.push(`missing ${k}`);
-  if (Array.isArray(r?.events)) r.events.forEach((e, i) => { if (typeof e.f !== 'number' || !e.type) out.push(`event ${i}: needs f (frame) and type`); });
+  if (!Array.isArray(r?.events)) out.push('expected an array of events');
+  else r.events.forEach((e, i) => {
+    if (!Number.isInteger(e?.f) || e.f < 0 || typeof e.type !== 'string' || !e.type)
+      out.push(`event ${i}: needs f (frame) and type`);
+    else if (e.type.startsWith('touch')) {
+      const valid = a => Array.isArray(a) && a.every(p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite));
+      if (!valid(e.touches) || !valid(e.changed)) out.push(`event ${i}: expected touch lists [id, x, y]`);
+    }
+  });
   return out;
 }
 
@@ -111,6 +134,7 @@ export function firstDivergence(a, b, tol = 0.05) {
   const n = Math.min(a.length, b.length);
   for (let i = 0; i < n; i++) {
     const x = a[i], y = b[i], why = [];
+    if (!!x.player !== !!y.player) why.push('player presence changed');
     if (x.player && y.player) {
       const d = Math.hypot(...x.player.map((v, k) => v - y.player[k]));
       if (d > tol) why.push(`player ${d.toFixed(3)} m apart`);

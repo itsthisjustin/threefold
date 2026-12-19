@@ -73,6 +73,7 @@ export function writeProjectAssets(project, config) {
     fs.cpSync(notices, path.join(project, 'notices/common'), { recursive: true });
     settingsMap.project.bundle_resources = '/notices';
   }
+  if (bindings) settingsMap.input = { game_binding: '/input/game.input_bindingc' };
   write('game.project', settings(read('game.project'), settingsMap));
   if (bindings) write('input/game.input_binding', inputBindings(bindings));
   for (const [name, value] of entries(data)) {

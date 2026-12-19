@@ -56,6 +56,7 @@ function M.animationTime(name) return animation.time(name) end
 
 -- sound emitters (sound() in threefold/authoring)
 function M.playSound(id, opts) audio.play(id, opts) end
+function M.setSoundVolume(id, value) audio.volume(id, value) end
 function M.stopSound(id) audio.stop(id) end
 
 M.scene = nil          -- the compiled scene (set by the host)

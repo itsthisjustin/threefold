@@ -16,6 +16,7 @@ import { compile, COMPILER_VERSION } from '../compiler/compile.mjs';
 import { deriveLighting, autoViews } from '../compiler/lighting.mjs';
 import { writeDefold } from '../compiler/backends/defold.mjs';
 import { buildScripts, resolveScript, scriptInputs } from '../scripts/build.mjs';
+import { inputBindings } from '../scripts/resources.mjs';
 import { findNativeBinary } from '../preview/automation/native.mjs';
 import { launch, open, serve, findIndex, BRIDGE_SHIM } from '../preview/automation/session.mjs';
 import { INPUT_SHIM, TRACE_EVERY, RECORDING_FORMAT, RECORDING_VERSION, validateRecording, firstDivergence, frameTiming } from '../playtest/input.mjs';
@@ -122,6 +123,7 @@ export async function loadSource(src, sets = {}) {
     file, id, params, root, module: mod, visual: visualMode(),
     views: extra.views || mod.views || {},
     player: extra.player || mod.player || null,
+    bindings: extra.bindings ?? mod.bindings,
     lighting: extra.lighting || mod.lighting || {},
     tours: extra.tours || mod.tours || {},
     shadows: extra.shadows ?? mod.shadows,
@@ -138,6 +140,7 @@ function cacheKey(spec) {
   const h = crypto.createHash('sha256');
   h.update(COMPILER_VERSION);
   h.update(JSON.stringify(spec.params));
+  h.update(fs.readFileSync(path.join(PREVIEW, 'input/game.input_binding')));
   h.update(`visual:${spec.visual}`);
   h.update(`ao:${JSON.stringify(spec.ao ?? null)}:${process.env.THREEFOLD_NO_AO ? 0 : 1}`);
   for (const f of spec.deps.sort()) h.update(f + fs.readFileSync(f));
@@ -181,6 +184,10 @@ export function compileSpec(spec) {
       props: { spawn: P.spawn || {}, ...(P.props || {}) },
       persistent: Object.values(compiled.objects).some((o) => o.persistent) || undefined,
     };
+  }
+  if (spec.bindings !== undefined) {
+    try { compiled.bindings = inputBindings(spec.bindings); }
+    catch (e) { diag('error', 'bindings', spec.id, e.message); }
   }
   compiled.timing = { normalize_ms: Math.round(t1 - t0), compile_ms: Math.round(performance.now() - t1) };
   return compiled;
@@ -638,8 +645,8 @@ const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/
 
 commands.record = async ({ pos, flags, sets }) => {
   const spec = await loadSource(pos[0] || die(2, 'usage: threefold record <scene> [--drive tour] [--fixed 60] [--host 0.0.0.0 --port 8080] [--output file.json]'), sets);
-  if (!spec.player) die(2, `${spec.id} has no player (export const player = {...}); there is nothing to play`);
   const rate = Number(flags.fixed || 60);
+  if (!(rate > 0 && Number.isFinite(rate))) die(2, '--fixed requires a positive frame rate');
   const r = await compileToDefold(spec, flags);
   if (!flags['no-build']) bobBundle(); else checkStaleBuild(r.key);
   let resolveRec; const got = new Promise((ok) => { resolveRec = ok; });
@@ -656,7 +663,7 @@ commands.record = async ({ pos, flags, sets }) => {
     const t = await runTour(browser, url, steps, { target: 'defold', outDir, log: JSON_OUT ? () => {} : (x) => console.log(x), beforeClose: async (s) => { await s.page.evaluate(() => window.threefold_stop_recording()); } });
     if (!t.ok) die(1, `the driving tour failed: ${t.failures.map((f) => f.error).join('; ')}`);
   } else if (!JSON_OUT) {
-    console.log(`Recording ${spec.id} (fixed ${rate} steps/s). Open ${url}${flags.host === '0.0.0.0' ? ' (on this machine\'s address)' : ''},\nclick the game, play with the usual controls (WASD, mouse, E, F), then press F9 to stop and save. Ctrl-C aborts.`);
+    console.log(`Recording ${spec.id} (fixed ${rate} steps/s). Open ${url}${flags.host === '0.0.0.0' ? ' (on this machine\'s address)' : ''},\nplay the game, then press F9 to stop and save. Ctrl-C aborts.`);
   }
   const rec = await got;
   await browser?.close();
@@ -664,7 +671,7 @@ commands.record = async ({ pos, flags, sets }) => {
   const out = {
     format: RECORDING_FORMAT, version: RECORDING_VERSION, created: new Date().toISOString(),
     scene: spec.id, source: path.relative(ROOT, spec.file), params: spec.params, visual: spec.visual, fingerprint: r.key,
-    toolchain: toolchain(ROOT), fixed_rate: rate, bindings: 'preview/input/game.input_binding', trace_every: TRACE_EVERY,
+    toolchain: toolchain(ROOT), fixed_rate: rate, bindings: 'preview/main/generated/game.input_binding', trace_every: TRACE_EVERY,
     driven_by: flags.drive ? `tour ${flags.drive}` : 'person', ...rec,
   };
   const file = flags.output ? path.resolve(CWD, flags.output) : path.join(ROOT, 'recordings', `${spec.id}-${flags.drive || 'live'}-${stamp()}.json`);
@@ -713,7 +720,8 @@ async function replayAgainst(rec, { dist, offline, repeat = 1, fingerprint, vide
 function printReplay(report, rec) {
   for (const n of report.notes) console.log(`note: ${n}`);
   for (const x of report.runs) {
-    console.log(`${x.equivalent ? 'MATCHES ' : 'DIVERGES'} replay ${x.run}: ${x.dispatched}/${rec.events.length} events over ${x.frames} frames; player ends at [${(x.final_player || []).map((v) => v.toFixed(3)).join(', ')}]`);
+    const end = x.final_player ? `; player ends at [${x.final_player.map((v) => v.toFixed(3)).join(', ')}]` : '';
+    console.log(`${x.equivalent ? 'MATCHES ' : 'DIVERGES'} replay ${x.run}: ${x.dispatched}/${rec.events.length} events over ${x.frames} frames${end}`);
     if (x.timing) console.log(`    frame time (presented, headless SwiftShader): median ${x.timing.median_ms} ms, p95 ${x.timing.p95_ms}, p99 ${x.timing.p99_ms}, max ${x.timing.max_ms}; ${x.timing.average_fps} fps; ${x.timing.hitches.length} hitches`);
     if (x.video) console.log(`    uncut take: ${x.video}`);
     if (x.late) console.log(`    ${x.late} events were due before the replay could start (the game started late); they were sent at once`);
@@ -1277,9 +1285,13 @@ commands.init = async ({ pos, flags }) => {
 
   if (choice !== 'room') {
     const files = starter.files ?? ['lib/showcase.js', 'showcase_' + choice + '.js', 'scripts/round.ts', 'scripts/' + choice + '.ts'];
-    for (const file of ['quickstart_' + choice + '.js', ...files]) {
+    const soundDir = 'sounds/' + choice;
+    const audio = fs.existsSync(path.join(ROOT, 'scenes', soundDir))
+      ? fs.readdirSync(path.join(ROOT, 'scenes', soundDir)).filter(f => /\.(ogg|wav|md)$/i.test(f)).sort().map(f => soundDir + '/' + f)
+      : [];
+    for (const file of ['quickstart_' + choice + '.js', ...files, ...audio]) {
       const dest = file.startsWith('quickstart_') ? 'main.js' : file;
-      created.push(write('scenes/' + dest, fs.readFileSync(path.join(ROOT, 'scenes', file), 'utf8')));
+      created.push(write('scenes/' + dest, fs.readFileSync(path.join(ROOT, 'scenes', file))));
     }
   } else {
   created.push(write('scenes/main.js', `import * as THREE from 'three';

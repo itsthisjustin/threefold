@@ -1003,3 +1003,43 @@ test('standard materials retain per-slot filtering even when all the pixels are 
     'LINEAR/NEAREST NEAREST/NEAREST',
   ].sort());
 });
+
+test('shadow overrides read morph deltas from the same texture unit as the color pass', async t => {
+  const { writeDefold } = await import('../packages/compiler/backends/defold.mjs');
+  const { default: morph } = await import('../scenes/morph.js');
+  const { default: skin } = await import('../scenes/skinning.js');
+  const root = new THREE.Group();
+  const shapes = morph();
+  root.add(shapes.getObjectByName('blob'), shapes.getObjectByName('arm_holder'), skin());
+  const texture = value => {
+    const map = new THREE.DataTexture(new Uint8Array(16).fill(value), 2, 2);
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    return map;
+  };
+  root.traverse(o => {
+    if (o.isSkinnedMesh || o.morphTargetInfluences) {
+      o.material = new THREE.MeshStandardMaterial({map:texture(200), normalMap:texture(135), emissiveMap:texture(77), emissive:0xffffff});
+    }
+  });
+  const ir = normalize(root, {id:'shadow_units'});
+  const scene = compile(ir);
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-shadow-units-'));
+  t.after(() => fs.rmSync(project, {recursive:true, force:true}));
+  writeDefold(scene, {project, views:{front:{}}, lighting:{point_lights:[]}});
+  const read = file => fs.readFileSync(path.join(project, file), 'utf8');
+  const slots = file => [...read(file).matchAll(/samplers\s*\{\s*name: "(\w+)"/g)].map(m => m[1]);
+  const covered = [];
+  for (const b of scene.batches.filter(b => b.morph || b.skin)) {
+    const kind = b.skin ? 'skinned' : 'morph';
+    const mesh = read('main/render/' + b.id + '.mesh');
+    const maps = ir.materials[b.material].maps;
+    const surface = mesh.match(/material: "(.+?)"/)[1];
+    const shadow = slots('main/materials/threefold_' + kind + '_shadow.material');
+    assert.deepEqual(shadow, ['tex0','morph_data']);
+    assert.deepEqual(slots(surface).slice(0,7), [...shadow,'tex1','tex2','tex3','tex4','tex5']);
+    const images = [...mesh.matchAll(/textures: "\/main\/textures\/(.+?)\.png"/g)].map(m => m[1]);
+    assert.deepEqual(images, [maps.albedo, b.morph ? 'morph_' + b.morph.node : 'filler_white', maps.normal, 'filler_white', maps.emissive]);
+    covered.push(b.skin && b.morph ? 'skinned+morph' : kind);
+  }
+  assert.deepEqual(covered.sort(), ['morph','skinned','skinned+morph']);
+});

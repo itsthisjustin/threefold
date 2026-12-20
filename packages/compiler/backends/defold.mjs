@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
-// texture units tex0..tex5 (threefold.fp); a morph mesh's deltas follow as the seventh
+// Surface sampler names tex0..tex5 in threefold.fp. Deforming meshes also reserve unit 1 for morph_data.
 const SLOTS = [['albedo', 'white'], ['normal', 'flat_normal'], ['orm', 'white'], ['emissive', 'white'], ['light', 'white'], ['env', 'white']];
 // 8x8 neutral textures for unused sampler slots: white, and a flat tangent-space normal (0, 0, 1)
 const FILLERS = Object.fromEntries([['white', [255, 255, 255]], ['flat_normal', [128, 128, 255]]].map(([name, rgb]) => {
@@ -360,14 +360,18 @@ export function writeDefold(compiled, opts) {
     // Unbound samplers default to unit 0. Keep that unit off the previous
     // frame's color target, even on meshes with no authored textures.
     const textures = [];
-    for (let i = 0; i < (b.morph ? SLOTS.length : Math.max(1, last)); i++) textures.push(resolved[i] ? copyTex(resolved[i].file, resolved[i].name, resolved[i].png) : filler(SLOTS[i][0]));
-    // morph targets: the deltas texture is the seventh (sampler morph_data)
+    for (let i = 0; i < Math.max(1, last); i++) textures.push(resolved[i] ? copyTex(resolved[i].file, resolved[i].name, resolved[i].png) : filler(SLOTS[i][0]));
+    // A shadow override uses the mesh's textures by index. Defold compacts
+    // unused samplers, so both passes start with tex0 and morph_data. Keep
+    // normal/ORM/etc. after that pair even on a skin without morph targets.
     let morph;
     if (b.morph) {
       const img = morphImage(b.morph);
-      textures.push(copyTex(null, `morph_${b.morph.node.replace(/[^A-Za-z0-9_]/g, '_')}`, img));
+      textures.splice(1, 0, copyTex(null, `morph_${b.morph.node.replace(/[^A-Za-z0-9_]/g, '_')}`, img));
       morph = { node: b.morph.node, name: ir.nodes.find((x) => x.id === b.morph.node)?.name, targets: b.morph.targets, vertices: b.morph.vertices, width: img.width, normals: !!b.morph.normal,
         scale: [img.position_range, img.normal_range], names: b.morph.names.map((n) => n ?? ''), weights: b.morph.weights };
+    } else if (b.skin && textures.length > 1) {
+      textures.splice(1, 0, filler('albedo'));
     }
     const name = b.id;
     const uvSwap = !!(mp.uv_swap && ir.materials[b.material]?.uv !== 'world');

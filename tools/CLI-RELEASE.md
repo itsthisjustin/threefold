@@ -21,7 +21,7 @@ bash tools/check-cli-package.sh "$release_dir"
 
 ## Publication and recovery
 
-The publish job checks the current branch tip, verifies the downloaded artifact and requests a short-lived GitHub OIDC token for that exact version and SHA-256. The [site Worker](https://github.com/itsthisjustin/threefold-site/blob/release/worker/cli-release.mjs) checks the repository, branch, workflow path, push event and revision. The publisher needs read access to the repo and `id-token: write`. No npm publish token or Cloudflare account key is needed.
+The publish job checks the current branch tip, verifies the downloaded artifact and requests a short-lived GitHub OIDC token for a new version and its exact SHA-256. If the tested archive is already live, the job verifies the public metadata and download without requesting a token or uploading the file. The [site Worker](https://github.com/itsthisjustin/threefold-site/blob/release/worker/cli-release.mjs) checks the repository, branch, workflow path, push event and revision. The publisher needs read access to the repo and `id-token: write`. No npm publish token or Cloudflare account key is needed.
 
 The Worker stores the archive under `cli/packages/`, verifies it by reading it back, then conditionally replaces `cli/stable.json` in R2. The job checks the public metadata, redirect and downloaded bytes. The Mac application's signed feed is independent. Its private CLI remains pinned to the version tested with that editor build.
 

@@ -75,6 +75,7 @@ test('the publish job checks the original artifact before requesting an identity
 
 test('a fork, a PR and a superseded push cannot obtain publish credentials', async t => {
   const {dir} = fixture(t);
+  t.mock.method(console,'log',() => {});
   for (const changes of [{GITHUB_REPOSITORY:'example/fork'}, {GITHUB_EVENT_NAME:'pull_request'}, {GITHUB_REF:'refs/heads/dev'}])
     await assert.rejects(publish(dir,{...env,...changes},assert.fail),/release push/);
   let calls = 0;
@@ -87,7 +88,9 @@ test('a fork, a PR and a superseded push cannot obtain publish credentials', asy
 
 test('the isolated publisher binds OIDC to the archive then reads the public pointer and immutable bytes back', async t => {
   const {dir,info} = fixture(t);
-  let current = release('0.9.9'), posts = 0, corrupt = false;
+  const messages = [];
+  t.mock.method(console,'log',message => messages.push(message));
+  let current = release('0.9.9'), posts = 0, identities = 0, corrupt = false;
   async function route(url, init) {
     const u = new URL(url);
     if (u.hostname === 'api.github.com') {
@@ -95,6 +98,7 @@ test('the isolated publisher binds OIDC to the archive then reads the public poi
       return Response.json({object:{sha:env.GITHUB_SHA}});
     }
     if (u.hostname === 'example.actions.githubusercontent.com') {
+      identities++;
       assert.equal(init.headers.Authorization,'Bearer identity-test');
       assert.equal(u.searchParams.get('audience'), endpoint + '/' + info.version + '/' + info.sha256);
       return Response.json({value:'signed-test'});
@@ -113,11 +117,16 @@ test('the isolated publisher binds OIDC to the archive then reads the public poi
     assert.equal(url,current.url);
     return new Response(corrupt ? 'wrong' : data);
   }
+  const readOnly = {...env,ACTIONS_ID_TOKEN_REQUEST_TOKEN:undefined,ACTIONS_ID_TOKEN_REQUEST_URL:undefined};
+  await assert.rejects(publish(dir,readOnly,route), /Missing GitHub identity/);
   assert.equal(await publish(dir,env,route),info.version);
-  assert.equal(posts,1);
+  assert.match(messages[0], /^Published ThreeFold/);
+  assert.equal(await publish(dir,readOnly,route),info.version);
+  assert.match(messages[1], /^Verified existing ThreeFold/);
   corrupt = true;
   await assert.rejects(publish(dir,env,route), /archive differs/);
   current = release('0.10.1');
   await assert.rejects(publish(dir,env,route),/release changed/);
-  assert.equal(posts,2);
+  assert.equal(identities,1);
+  assert.equal(posts,1);
 });

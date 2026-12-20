@@ -25,7 +25,7 @@ function descriptor(info) {
   if (typeof info?.version !== 'string' || !versionPattern.test(info.version) ||
       info.file !== `threefold-${info.version}.tgz` || info.url !== base + info.file ||
       !Number.isSafeInteger(info.bytes) || info.bytes <= 0 || info.bytes > 32 * 1024 ** 2 ||
-      !/^[a-f0-9]{64}$/.test(info.sha256)) throw Error('Invalid ThreeFold release descriptor');
+      typeof info.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(info.sha256)) throw Error('Invalid ThreeFold release descriptor');
   return info;
 }
 
@@ -76,36 +76,21 @@ export async function prepare(dir, fetcher = fetch) {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(root,'package.json')));
     const {info,data} = await selectPackage(pkg.version,live,version => {
-      execFileSync(process.execPath,['tools/pack-cli.mjs',scratch,version],{cwd:root,stdio:'inherit'});
+      execFileSync(process.execPath,['tools/pack-cli.mjs',scratch,version],{cwd:root,stdio:['ignore','ignore','inherit']});
       return artifact(scratch);
     },fetcher);
     fs.mkdirSync(dir, {recursive:true});
     if (fs.readdirSync(dir).length) throw Error('Use an empty release output directory');
     fs.writeFileSync(path.join(dir,info.file),data,{flag:'wx'});
     fs.writeFileSync(path.join(dir,'cli.json'), JSON.stringify(info,null,2) + '\n',{flag:'wx'});
-    console.log(`Verified candidate ${info.version} (public version ${live.version}).`);
+    console.log(`Verified candidate ${info.version} (public version ${live.version}). SHA-256 ${info.sha256}`);
     return info;
   } finally { fs.rmSync(scratch,{recursive:true,force:true}); }
 }
 
-export async function publish(dir, env = process.env, fetcher = fetch) {
-  const {info,data} = artifact(dir);
-  if (env.GITHUB_REPOSITORY !== repo || env.GITHUB_REF !== 'refs/heads/release' || env.GITHUB_EVENT_NAME !== 'push'
-    || !/^[a-f0-9]{40}$/.test(env.GITHUB_SHA) || !env.GITHUB_TOKEN ||
-    !env.ACTIONS_ID_TOKEN_REQUEST_URL || !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) throw Error('Expected the release push job');
-  const head = await fetcher(`https://api.github.com/repos/${repo}/git/ref/heads/release`, {
-    headers:{Authorization:'Bearer ' + env.GITHUB_TOKEN}, redirect:'error', signal:AbortSignal.timeout(20000),
-  });
-  if (!head.ok) throw Error(`Could not verify the release branch (HTTP ${head.status})`);
-  const revision = (await head.json()).object?.sha;
-  if (!revision) throw Error('Missing release revision');
-  if (revision !== env.GITHUB_SHA) {
-    console.log('A newer push is on release. Skipping this build.');
-    return 'superseded';
-  }
-  const before = await getLatest(fetcher);
-  if (compare(info.version, before.version) < 0 ||
-    (info.version === before.version && info.sha256 !== before.sha256)) throw Error('The release changed. Rebuild from the current branch.');
+async function promote(info, data, env, fetcher) {
+  if (!env.ACTIONS_ID_TOKEN_REQUEST_URL || !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN)
+    throw Error('Missing GitHub identity for a new release');
   const tokenUrl = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);
   if (tokenUrl.protocol !== 'https:' || !tokenUrl.hostname.endsWith('.actions.githubusercontent.com'))
     throw Error('Unexpected GitHub identity endpoint');
@@ -123,6 +108,26 @@ export async function publish(dir, env = process.env, fetcher = fetch) {
     body:data,
   });
   if (!promotion.ok) throw Error(`Promotion failed (HTTP ${promotion.status})`);
+}
+
+export async function publish(dir, env = process.env, fetcher = fetch) {
+  const {info,data} = artifact(dir);
+  if (env.GITHUB_REPOSITORY !== repo || env.GITHUB_REF !== 'refs/heads/release' || env.GITHUB_EVENT_NAME !== 'push'
+    || !/^[a-f0-9]{40}$/.test(env.GITHUB_SHA) || !env.GITHUB_TOKEN) throw Error('Expected the release push job');
+  const head = await fetcher(`https://api.github.com/repos/${repo}/git/ref/heads/release`, {
+    headers:{Authorization:'Bearer ' + env.GITHUB_TOKEN}, redirect:'error', signal:AbortSignal.timeout(20000),
+  });
+  if (!head.ok) throw Error(`Could not verify the release branch (HTTP ${head.status})`);
+  const revision = (await head.json()).object?.sha;
+  if (!revision) throw Error('Missing release revision');
+  if (revision !== env.GITHUB_SHA) {
+    console.log('A newer push is on release. Skipping this build.');
+    return 'superseded';
+  }
+  const before = await getLatest(fetcher);
+  if (compare(info.version, before.version) < 0 ||
+    (info.version === before.version && info.sha256 !== before.sha256)) throw Error('The release changed. Rebuild from the current branch.');
+  if (info.version !== before.version) await promote(info, data, env, fetcher);
   const current = await getLatest(fetcher);
   if (current.version !== info.version || current.sha256 !== info.sha256 || current.bytes !== data.length)
     throw Error('Published descriptor differs from the tested package');

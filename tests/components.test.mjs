@@ -207,8 +207,27 @@ test('component compatibility checks resolve symbols, including shadowed names',
   assert.match(read('main.lua'), /~= ""/);
 });
 
+test('perspective supersampling stages a coverage resolve before optical effects', t => {
+  const { project, read } = fixture(t);
+  fs.cpSync(path.join(ROOT, 'preview/main/renderer'), path.join(project, 'main/renderer'), { recursive: true });
+  for (const effects of [{scale:0}, {antialias:1}, {antialias:true,scale:2.5}, {supersampleLimit:1.1},
+    {supersampleLimit:0}, {bodycamGrain:-1}, {bodycamFringe:2}]) {
+    assert.throws(() => installPerspective({project,effects}), /Expected|Invalid/);
+  }
+  installPerspective({project,effects:{sky:true,bodycam:true,scale:2,supersampleLimit:3686400,
+    antialias:true,bodycamGrain:.25,bodycamFringe:0}});
+  const fp = read('stdlib/postfx/finish.fp');
+  assert.match(fp, /#define THREEFOLD_RESOLVE_SKY/);
+  assert.match(fp, /#define BODYCAM_FRINGE 0\.0/);
+  assert.match(fp, /#define BODYCAM_GRAIN 0\.25/);
+  assert.match(fp, /shutter\(uv,z,pixel\.rgb\)/);
+  assert.match(fp, /resolveScene\(sampleUV,z,skyWeight\)/);
+  assert.match(fp, /mix\(c,atmosphere\(sampleUV\),skyWeight\)/);
+  assert.match(read('main/renderer/preview.render_script'), /scale=2,.*supersampleLimit=3686400/);
+});
+
 test('post-processing only registers the selected effects and their samplers', t => {
-  for (const effects of [{grade:.5}, {bloom:.1}, {ao:1}, {sky:true}, {bodycam:true}]) {
+  for (const effects of [{grade:.5}, {bloom:.1}, {ao:1}, {sky:true}, {bodycam:true}, {scale:1.5, antialias:true}]) {
     const { project, read } = fixture(t);
     fs.cpSync(path.join(ROOT, 'preview/main/renderer'), path.join(project, 'main/renderer'), { recursive: true });
     installPerspective({ project, effects });

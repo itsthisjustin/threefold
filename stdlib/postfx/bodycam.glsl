@@ -8,13 +8,14 @@ vec2 lensUV(vec2 screen) {
     p=mat2(cs,sn,-sn,cs)*p;
     return .5+p*(1.+.28*r2)/(1.31*vec2(frame.w,1.));
 }
-vec3 shutter(vec2 p, float z) {
+vec3 shutter(vec2 p, float z, vec3 rgb) {
     vec2 axis=(p-.5)*vec2(frame.w,1.);
     float r2=4.*dot(axis,axis)/(frame.w*frame.w+1.);
-    vec2 fringe=(p-.5)*r2*.004;
-    vec3 rgb=texture(scene_tex,p).rgb;
-    rgb.r=texture(scene_tex,p+fringe).r;
-    rgb.b=texture(scene_tex,p-fringe).b;
+    if (BODYCAM_FRINGE > 0.) {
+        vec2 fringe=(p-.5)*r2*.004*BODYCAM_FRINGE;
+        rgb.r=texture(scene_tex,p+fringe).r;
+        rgb.b=texture(scene_tex,p-fringe).b;
+    }
     vec2 motion=optics.zw*(.22+r2);
     if (shutterPath.x>0.) {
         vec2 scale=2.*frame.z*vec2(frame.w,1.);
@@ -62,5 +63,5 @@ vec3 sensorColor(vec3 rgb,vec2 screen) {
     vec2 cell=floor(gl_FragCoord.xy);
     float tick=mod(floor(sensor.x*30.),256.);
     float grain=skyHash(cell+tick*vec2(7.,13.))+skyHash(cell.yx+tick*vec2(29.,3.)+31.)-1.;
-    return clamp(rgb+grain*(.012+.029*meter*(1.-light)),0.,1.);
+    return clamp(rgb+grain*BODYCAM_GRAIN*(.012+.029*meter*(1.-light)),0.,1.);
 }

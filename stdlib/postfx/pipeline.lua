@@ -24,6 +24,12 @@ function fx.new(options)
 end
 function fx.begin(f,w,h)
     local scale = f.options.scale or 1
+    -- Limit the extra pixels spent on supersampling as the window grows.
+    -- Never reduce a native or high-DPI framebuffer below its own size.
+    local limit = f.options.supersampleLimit
+    if limit and scale>1 and w*h>0 then
+        scale = math.min(scale,math.max(1,math.sqrt(limit/(w*h))))
+    end
     local x,y = math.max(1,math.floor(w*scale)),math.max(1,math.floor(h*scale))
     -- AO can use fewer fragments while sampling the full scene depth buffer.
     local a = math.max(.5,math.min(1,f.options.ambient_scale or 1))

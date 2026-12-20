@@ -9,7 +9,16 @@ const literal = n => Number.isInteger(n) ? n.toFixed(1) : String(n)
 export function installPerspective({ project, passes = {}, effects = {}, lightIds = [] }) {
   const dir = path.join(project, 'main/renderer/preview.render')
   const settings = { scale: 1, ambient_scale: 0.5, radius: 0.46, ao: 0, bloom: 0, grade: 0, blur: 0 }
-  const { bodycam = false, sky = false, shafts = [] } = effects
+  const { bodycam = false, sky = false, shafts = [], antialias = false, bodycamGrain = 1, bodycamFringe = 1,
+    supersampleLimit, ...numeric } = effects
+  if (![bodycam, sky, antialias].every(v => typeof v === 'boolean')) throw Error('Invalid effect flag')
+  if (![bodycamGrain, bodycamFringe].every(v => Number.isFinite(v) && v >= 0 && v <= 1))
+    throw Error('Expected bodycamGrain and bodycamFringe between 0 and 1')
+  if (supersampleLimit !== undefined) {
+    if (!Number.isSafeInteger(supersampleLimit) || supersampleLimit < 1)
+      throw Error('Expected a positive pixel count for supersampleLimit')
+    settings.supersampleLimit = supersampleLimit
+  }
   if (!Array.isArray(shafts) || (shafts.length && !sky)) throw Error('Light shafts require sky')
   let linked = false
   const shaftCalls = shafts.map(point => {
@@ -32,12 +41,12 @@ export function installPerspective({ project, passes = {}, effects = {}, lightId
     linked = true
     return `air+=linkedShaft(ray,farT,${coord},vec3(${offset.map(literal).join(',')}),${literal(spread)});`
   }).join('\n  ')
-  for (const [key, value] of Object.entries(effects)) {
-    if (key === 'shafts') continue
-    if ((key === 'bodycam' || key === 'sky') && typeof value === 'boolean') continue
+  for (const [key, value] of Object.entries(numeric)) {
     if (!Object.hasOwn(settings, key) || !Number.isFinite(value)) throw Error('Invalid effect ' + key)
     settings[key] = value
   }
+  if (settings.scale <= 0 || (antialias && (settings.scale < 1 || settings.scale > 2)))
+    throw Error('Expected a positive scale and 1 to 2 for antialias')
   const fxdir = path.join(project, 'stdlib/postfx') + '/'
   const template = path.join(STDLIB, 'postfx') + '/'
   const file = dir + '_script'
@@ -139,11 +148,17 @@ samplers {
 `
   }
   replaceOnce('#include "/stdlib/postfx/lens.glsl"', uniforms + (linked ? '#define THREEFOLD_LINKED_SHAFTS\n' : '') + skySource)
-  replaceOnce('float visibility(float z)', (bodycam ? read('bodycam.glsl') : '') + '\nfloat visibility(float z, vec2 uv)')
+  const camera = bodycam ? `#define BODYCAM_GRAIN ${literal(bodycamGrain)}
+#define BODYCAM_FRINGE ${literal(bodycamFringe)}
+${read('bodycam.glsl')}` : ''
+  const resolve = antialias ? (sky ? '#define THREEFOLD_RESOLVE_SKY\n' : '') + read('resolve.glsl') : ''
+  replaceOnce('float visibility(float z)', [camera, resolve, 'float visibility(float z, vec2 uv)'].join('\n'))
   replaceOnce('vec3 bloom()', 'vec3 bloom(vec2 uv)')
-  replaceOnce('vec3 lensColor(float z)', 'vec3 lensColor(float z, vec2 uv)')
+  const pixelArg = antialias ? ', vec4 pixel' : ''
+  replaceOnce('vec3 lensColor(float z)', `vec3 lensColor(float z, vec2 uv${pixelArg})`)
+  if (antialias) replaceOnce('vec4 pixel = texture(scene_tex,uv);', '')
   if (bodycam) {
-    replaceOnce('vec3 base = pixel.rgb;', 'vec3 base = optics.x > .5 ? shutter(uv,z) : pixel.rgb;')
+    replaceOnce('vec3 base = pixel.rgb;', 'vec3 base = optics.x > .5 ? shutter(uv,z,pixel.rgb) : pixel.rgb;')
     replaceOnce('frag = vec4(sqrt(max(mix(c,graded,look.w),vec3(0.0))),1.0);',
       `vec3 rgb = sqrt(max(mix(c,graded,look.w),vec3(0.0)));
     frag = vec4(optics.x > .5 ? sensorColor(rgb,uv) : rgb,1.0);`)
@@ -151,11 +166,17 @@ samplers {
   }
   replaceOnce('float z = depthAt(uv);',
     `vec2 sampleUV = ${bodycam ? 'optics.x > .5 ? lensUV(uv) : uv' : 'uv'};
-    float z = depthAt(sampleUV);`)
-  const base = 'lensColor(z,sampleUV)' + (passesEnabled.ambient ? ' * visibility(z,sampleUV)' : '')
-  replaceOnce('vec3 c = lensColor(z) * visibility(z);', sky ?
-    `vec3 c = z > lens.y*.99 ? atmosphere(sampleUV) : ${base};
-    if(horizon.w<.27 || lantern.w>0.) c+=mist(sampleUV,z);` : 'vec3 c = ' + base + ';')
+    float z = depthAt(sampleUV);${antialias ? '\n    float skyWeight; vec4 pixel = resolveScene(sampleUV,z,skyWeight);' : ''}`)
+  const base = `lensColor(z,sampleUV${antialias ? ',pixel' : ''})` + (passesEnabled.ambient ? ' * visibility(z,sampleUV)' : '')
+  let color = `vec3 c = ${base};`
+  if (sky) {
+    color = antialias
+      ? `vec3 c = skyWeight >= 1. ? vec3(0.) : ${base};
+    if(skyWeight>0.) c=mix(c,atmosphere(sampleUV),skyWeight);`
+      : `vec3 c = z > lens.y*.99 ? atmosphere(sampleUV) : ${base};`
+    color += '\n    if(horizon.w<.27 || lantern.w>0.) c+=mist(sampleUV,z);'
+  }
+  replaceOnce('vec3 c = lensColor(z) * visibility(z);', color)
   if (sky) replaceOnce('vec2 edge = uv-.5;', 'c = storm(sampleUV,z,c);\n    vec2 edge = uv-.5;')
   if (passesEnabled.glow) replaceOnce('look.z*bloom()', 'look.z*bloom(sampleUV)')
   else shader = shader.replace(/^    c \+= look\.z.*$/m, '')

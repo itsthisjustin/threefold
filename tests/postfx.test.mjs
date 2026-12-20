@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -115,4 +116,116 @@ test('lens alpha mask preserves tagged details without disabling scene blur', as
     assert.equal(values[1],values[0]);
     assert.equal(values[2],255);
   } finally { await browser.close(); }
+});
+
+test('supersample limit budgets extra pixels and preserves native windows', t => {
+  const lua = ['luajit','lua5.1','lua'].find(cmd => spawnSync(cmd,['-v']).status === 0);
+  if (!lua) return t.skip('Lua unavailable');
+  const run = spawnSync(lua, ['-'], { input: `
+    graphics = { BUFFER_TYPE_COLOR0_BIT=1, BUFFER_TYPE_DEPTH_BIT=2 }
+    render = setmetatable({}, {__index=function() return function() end end})
+    local fx = dofile('stdlib/postfx/pipeline.lua')
+    local f = fx.new({scale=2, supersampleLimit=3686400, ambient_scale=.5})
+    for _,v in ipairs({{960,540,1920,1080}, {1280,720,2560,1440}, {1920,1080,2560,1440},
+                       {2560,1440,2560,1440}, {3840,2160,3840,2160}, {720,1280,1440,2560}}) do
+      fx.begin(f,v[1],v[2])
+      assert(f.x == v[3] and f.y == v[4] and f.ax == v[3]/2 and f.ay == v[4]/2)
+    end
+    f.options.scale = .75
+    fx.begin(f,1920,1080)
+    assert(f.x == 1440 and f.y == 810)
+  `, encoding:'utf8' });
+  assert.equal(run.status,0,run.stderr);
+});
+
+// A narrow bright feature is one source texel wide. At different subpixel
+// positions it should retain its area, including when it crosses the sky.
+test('perspective resolve keeps linear energy and fractional sky coverage', async () => {
+  const resolve = readFileSync(new URL('../stdlib/postfx/resolve.glsl', import.meta.url), 'utf8');
+  const browser = await launch({ offline:true });
+  try {
+    const page = await browser.newPage();
+    const rows = await page.evaluate(source => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 4; canvas.height = 2;
+      const gl = canvas.getContext('webgl2', { alpha:false });
+      const program = gl.createProgram();
+      function shader(type, text) {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, '#version 300 es\nprecision highp float;\n' + text);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+        gl.attachShader(program, s);
+      }
+      shader(gl.VERTEX_SHADER, `void main(){
+        gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
+      }`);
+      shader(gl.FRAGMENT_SHADER, `
+        #define THREEFOLD_RESOLVE_SKY
+        uniform sampler2D scene_tex;
+        uniform highp sampler2D depth_tex;
+        uniform vec2 sampling;
+        const vec4 lens = vec4(.05,130.,0.,0.);
+        out vec4 frag;
+        ${source}
+        void main(){
+          vec2 uv = (gl_FragCoord.xy * sampling.x + vec2(sampling.y,0.))/vec2(8.,4.);
+          float z = lens.x*lens.y/(lens.y-(lens.y-lens.x)*texture(depth_tex,uv).r), sky;
+          vec4 s = resolveScene(uv,z,sky);
+          frag = vec4(s.r*s.r*(1.-sky),sky,z<lens.y*.99 ? 1. : 0.,1.);
+        }`);
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+      gl.useProgram(program);
+      for (const [unit,name] of ['scene_tex','depth_tex'].entries()) {
+        gl.activeTexture(gl.TEXTURE0+unit);
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        const pixels = new Uint8Array(8*4*4);
+        // White wire at x=1, clear sky at x>=3. Simulate a bright clear
+        // colour too so a leak into the foreground shows up in red.
+        for (let i=0;i<32;i++) {
+          const x=i%8;
+          pixels[i*4] = (x>=3 || (!unit && x===1)) ? 255 : 0;
+        }
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 8, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.uniform1i(gl.getUniformLocation(program,name), unit);
+      }
+      const draw = (scale,offset,y=0) => {
+        gl.uniform2f(gl.getUniformLocation(program,'sampling'),scale,offset);
+        gl.drawArrays(gl.TRIANGLES,0,3);
+        const pixels = new Uint8Array(4*4);
+        gl.readPixels(0,y,4,1,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+        if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL error');
+        return [...pixels].filter((_,i)=>i%4 !== 3);
+      };
+      const rows = [[2,0],[1.5,0],[1.5,.25],[1,0]].map(args => draw(...args));
+      // A hard diagonal printed on a surface should stay crisp. At the
+      // same boundary against sky, the two sides share partial coverage.
+      for (const sky of [false,true]) {
+        for (const unit of [0,1]) {
+          gl.activeTexture(gl.TEXTURE0+unit);
+          const pixels = new Uint8Array(8*4*4);
+          for (let i=0;i<32;i++) {
+            const inside = i%8 <= Math.floor(i/8);
+            pixels[i*4] = (unit ? sky && !inside : inside) ? 255 : 0;
+          }
+          gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,8,4,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+        }
+        rows.push(draw(1,0,1));
+      }
+      return rows;
+    }, resolve);
+    const expected = [
+      [128,0,255, 0,128,255, 0,255,0, 0,255,0],
+      [85,0,255, 85,0,255, 0,255,0, 0,255,0],
+      [128,0,255, 43,43,255, 0,255,0, 0,255,0],
+      [0,0,255, 255,0,255, 0,0,255, 0,255,0],
+      [255,0,255, 255,0,255, 0,0,255, 0,0,255],
+      [255,0,255, 173,82,255, 82,173,255, 0,255,0],
+    ];
+    rows.forEach((row,i) => assert.ok(row.every((v,j)=>Math.abs(v-expected[i][j])<=1), row.join(',')));
+  } finally {
+    await browser.close();
+  }
 });

@@ -21,7 +21,20 @@ function spring(x: number, v: number, target: number, w: number, dt: number): Lu
   return $multi(target + (d + impulse) * decay, (v - w * impulse) * decay)
 }
 
-export const overscan = 1.31 / (1 + (0.28 * 256) / 337)
+// Invert lensUV at the horizontal edge so a resize keeps the requested
+// horizontal field of view, even if the display clips a tall window.
+function lensScale(aspect: number) {
+  return 1.31 / (1 + 0.28 * aspect * aspect / (1 + aspect * aspect))
+}
+
+export const overscan = lensScale(16 / 9)
+
+/** Convert horizontal radians to the vertical camera FOV for this framebuffer. */
+export function verticalFov(horizontal: number, aspect: number, bodycam: boolean) {
+  const ratio = aspect > 0 ? aspect : 16 / 9
+  return 2 * Math.atan(Math.tan(horizontal / 2) * (bodycam ? lensScale(ratio) : 1) / ratio)
+}
+
 export interface HarnessPose {
   x: number
   z: number

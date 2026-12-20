@@ -251,6 +251,24 @@ The compiler checks TypeScript against Defold declarations and writes native mod
 
 Project builds install the screen and render passes when you declare `effects`. Set `ao` and `bloom` to positive gains to enable their passes. Set `bodycam: true` to include the exposure meter and sensor shader. Set `sky: true` to enable the outdoor sky and weather. For example, `effects: { grade: 0.15 }` uses only the finish pass.
 
+### Resolution and thin edges
+
+A project can increase the 3D scene resolution independently of the GUI. For an outdoor game with a 1280 × 720 interface, try these project settings.
+
+```ts
+display: { highDpi: true, maxPixelRatio: 2 },
+effects: {
+  scale: 2, supersampleLimit: 2560 * 1440, antialias: true,
+  sky: true, bodycam: true, bodycamFringe: 0, bodycamGrain: 0.25,
+},
+```
+
+`scale` multiplies each physical window dimension before the camera effects. The optional `supersampleLimit` is a positive integer pixel budget for that enlarged scene. It preserves aspect ratio and stops adding samples when the window itself reaches the budget. This example draws a 2560 × 1440 world at both 720p and 1080p, and uses the native framebuffer at 1440p and above. An explicit scale below one still downsamples.
+
+`antialias` integrates the source texels covered by each output pixel in linear light, including partial coverage of the procedural sky. At near-native resolution, it also smooths stair steps where two adjacent sides of a pixel cross the same depth boundary. Texture patterns on a flat surface and straight edges keep their original coverage. It supports scales from 1 to 2. The GUI is drawn after this pass. The project's `samples` option applies to the window, which has a separate colour buffer from the offscreen world.
+
+`bodycamGrain` and `bodycamFringe` multiply the camera's noise and red/blue separation. Both range from zero to one and default to one. A zero fringe keeps colour channels aligned through the resolve. These controls leave the field of view, exposure and harness motion intact.
+
 ### Lamp glow in fog
 
 With the outdoor sky enabled, `shafts` adds vertical cones of illuminated mist at night. Use a fixed `[x, y, z, spread]` for a constant warm glow. For a lamp that moves, dims or changes colour, give the point or spot light a unique ID and reference it in the project config.

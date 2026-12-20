@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { updateHarness } from 'threefold/stdlib/bodycam';
+import { overscan, updateHarness, verticalFov } from 'threefold/stdlib/bodycam';
 
 // TypeScriptToLua uses $multi for functions returning several values.
 test('bodycam settles at different refresh rates and clears motion at cuts', t => {
@@ -29,4 +29,16 @@ test('bodycam settles at different refresh rates and clears motion at cuts', t =
     assert.deepEqual(updateHarness(state,pose,0,false,true), [false,0,0,0,0]);
   }
   assert.ok(Math.max(...roll)-Math.min(...roll)<1e-6);
+});
+
+test('horizontal field of view survives changes in window size and optics', () => {
+  assert.ok(Math.abs(overscan - 1.31 / (1 + .28 * 256 / 337)) < 1e-12);
+  for (const aspect of [16/9, 4/3, 1920/928, 9/16, 32/9]) for (const active of [false,true]) {
+    for (const hfov of [75, 90, 105].map(d => d * Math.PI / 180)) {
+      const vfov = verticalFov(hfov, aspect, active);
+      const edge = active ? (1 + .28 * aspect**2 / (1 + aspect**2)) / 1.31 : 1;
+      assert.ok(Math.abs(2 * Math.atan(Math.tan(vfov/2) * aspect * edge) - hfov) < 1e-12);
+    }
+  }
+  assert.equal(verticalFov(1,0,true), verticalFov(1,16/9,true));
 });

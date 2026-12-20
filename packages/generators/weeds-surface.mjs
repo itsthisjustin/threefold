@@ -70,7 +70,18 @@ export function mapPlantUVs(geometry) {
 }
 
 function texture(data, name, color = false) {
-  const t = new THREE.DataTexture(data, size, size);
+  // GLTFExporter uses drawImage to convert the normal map's handedness
+  // on meshes without tangents. Canvas pixels keep the same UV orientation
+  // as the raw RGBA arrays used in the compiler and by native tools.
+  let t;
+  if (typeof document === 'undefined') t = new THREE.DataTexture(data, size, size);
+  else {
+    const sheet = document.createElement('canvas');
+    sheet.width = sheet.height = size;
+    sheet.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(data.buffer), size, size), 0, 0);
+    t = new THREE.CanvasTexture(sheet);
+    t.flipY = false;
+  }
   t.name = 'WeedsJS ' + name;
   if (color) t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;

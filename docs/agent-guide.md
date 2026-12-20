@@ -2,6 +2,10 @@
 
 ThreeFold is designed from the ground up for coding agents (Claude Code, Codex, Cursor, Antigravity, Gemini CLI, and similar tools). Every step — authoring, compiling, rendering, inspecting, and playtesting — can run from the command line without a GUI editor.
 
+## Install ThreeFold
+
+[Copy the installation prompt](https://threefold.build/#agents) into your agent or [read it directly](https://threefold.build/install.txt). It checks the current installation, installs the CLI if needed, runs `threefold setup` and checks the result with `threefold doctor --json`. See [Getting Started](getting-started.md) for the terminal commands.
+
 ## Game source
 
 Build the world in Three.js (JS or TS). Write all new game behavior in TypeScript,
@@ -46,7 +50,7 @@ When you run `threefold init my-game`, ThreeFold writes:
 - `CLAUDE.md` — `@AGENTS.md`, loaded automatically by Claude Code.
 - `.agents/skills/threefold/SKILL.md` — the full portable Agent Skill, discovered automatically by skill-aware agents.
 
-Run `cd my-game && npm install`. Keep the linked SDK checkout in place. Edit `scenes/main.js` and scripts under `scenes/scripts/` (`scripts/` in the room quickstart). Use `npm run render` and `npm run tour` to capture and check the result.
+Run `cd my-game && npm install`. The new game pins its own SDK dependency. Edit `scenes/main.js` and scripts under `scenes/scripts/` (`scripts/` in the room quickstart). Use `npm run render` and `npm run tour` to capture and check the result.
 
 The [starter guide](starters.md) pairs each game with its source files, controls and tests. In the SDK checkout, run `npm run arcade` for a local menu of all five HTML5 releases. Use the [arcade checks](verification.md#testing-a-shared-arcade) on a shared build. All five games have a [controller tour](verification.md#testing-controller-input). Test interruption while a control is held and verify release, pause or recovery in the script.
 

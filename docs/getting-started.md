@@ -2,31 +2,23 @@
 
 ThreeFold translates **Three.js** scenes and **TypeScript** gameplay scripts into native **Defold** games, then builds, renders, and playtests them from the command line.
 
-## Prerequisites
+## 1. Install with a coding agent
 
-- **Node.js 23.6+** (ThreeFold runs modern ESM and TypeScript sources directly).
-- **Java 25+** for Defold's builder (`bob.jar`). If the Defold editor is installed in `/Applications/Defold.app`, ThreeFold automatically uses its bundled JDK. Otherwise install a JDK 25 (such as Eclipse Temurin) and put `java` on `PATH` or set `JAVA=/path/to/java`.
-- **OS:** Developed and verified on macOS (Apple Silicon). The HTML5 build and headless Chromium capture path should work on Linux but is currently untested.
+[Copy the install prompt](https://threefold.build/#agents) and paste it into Codex, Claude Code, Cursor or another agent with terminal access. Your agent checks existing tools, installs the CLI if needed and reports anything missing. You can also [read the prompt as plain text](https://threefold.build/install.txt).
 
-## 1. Install ThreeFold once
+### Install from the terminal
 
-Clone the repository and install its toolchain dependencies:
+Use Node.js 23.6+ with npm and Java 25+. On Apple silicon, **Help → Game Tools…** in [ThreeFold Editor](https://threefold.build/#editor) supplies Java and the builder. The CLI also supports a JDK on your PATH or `JAVA=/path/to/java`.
 
 ```bash
-git clone https://github.com/itsthisjustin/threefold.git
-cd threefold
-npm install                              # three, playwright-core, TypeScriptToLua, Defold types
-npx playwright-core install chromium     # headless Chromium for HTML5 renders and tours
-tools/fetch-bob.sh                       # pinned, SHA-256 verified Defold bob.jar
-bin/threefold doctor                     # every check must print [ok]
-bin/threefold test                       # verify the test suite passes
+npm install -g https://threefold.build/downloads/threefold.tgz
+threefold setup
+threefold doctor
 ```
 
-The examples below that use the bare `threefold` command assume you have put the SDK on your `PATH` with this command.
+Setup reuses the editor’s tools when available. Otherwise it downloads Defold’s pinned builder, verifies its SHA-256 and caches it in your account. It installs the matching Chromium for screenshots and tours. Use `threefold setup --no-browser` for compilation only. In that case the browser check may still fail.
 
-```bash
-npm link
-```
+If npm cannot write to its global directory, choose a prefix in your home directory. For example, on macOS or Linux, run `npm install -g --prefix "$HOME/.local" https://threefold.build/downloads/threefold.tgz` and add `$HOME/.local/bin` to your PATH.
 
 ## 2. Try Bellwether
 
@@ -36,12 +28,12 @@ Open the upper right drawer and take the fuse. Use the radio to install it. Tune
 
 On a touchscreen, tap the CRT to read the dispatch. Tap **Back** to leave the screen. Drag to look around, move with the left stick and tap objects to use them. Step back to give the drawer room to open. At the radio, tap the printed frequency, then **Call**. See the [touch walkthrough](starters.md#bellwether).
 
-These commands work from the SDK checkout.
+Run these commands in a folder where you want to save the screenshots and test results.
 
 ```bash
-bin/threefold render starter.bellwether --views night,desk,receiver
-bin/threefold tour scenes/quickstart_bellwether.js --tour all
-bin/threefold play scenes/quickstart_bellwether.js
+threefold render starter.bellwether --views night,desk,receiver
+threefold tour starter.bellwether --tour all
+threefold play starter.bellwether
 ```
 
 Open the printed local URL to play the Defold build. Stop the server with Ctrl-C. The workshop is a standalone excerpt from Bellwether with procedural materials. The full game’s bodycam post-processing, HUD and investigation systems stay in the game.
@@ -77,7 +69,7 @@ The native release goes to `dist/current`. Run `npm run build -- --target html5`
 
 Use **F** to restart the four arcade games. Bellwether uses **F** for its light and inspection controls. See [starter games](starters.md) for the project files, parameters and tours.
 
-The project links to this SDK checkout. Keep it in place. Edit the scene and tours in `scenes/main.js` and the gameplay in `scenes/scripts/` (`scripts/` for the legacy room). If you pass `--set` during init, the recipe is in `scenes/main.js` and the scene is in `scenes/starter.js`. The generated `AGENTS.md` includes the controls, and the project includes `CLAUDE.md` and the ThreeFold skill.
+The installed CLI pins an SDK download in the game’s `package.json`. If you use a source checkout for SDK development, games created with its `bin/threefold` link to that checkout instead. Edit the scene and tours in `scenes/main.js` and the gameplay in `scenes/scripts/` (`scripts/` for the legacy room). If you pass `--set` during init, the recipe is in `scenes/main.js` and the scene is in `scenes/starter.js`. The generated `AGENTS.md` includes the controls, and the project includes `CLAUDE.md` and the ThreeFold skill.
 
 Use `npm run studio` to change parameters and save variations. Use `npm run preview` to inspect the Three.js artwork. TypeScript gameplay runs in Defold through `npm run play` or `npm run tour`. Rebuild after editing by restarting the play command.
 

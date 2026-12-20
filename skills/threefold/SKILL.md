@@ -44,7 +44,9 @@ tour in Defold.
 
 ## Finding the CLI
 
-Run `threefold` if linked on `PATH` (via `npm link` in the ThreeFold repo or `npx threefold` inside a scaffolded project), or invoke `<THREEFOLD_ROOT>/bin/threefold` directly. Use `--json` with commands such as `validate`, `inspect`, and `tour`. Help and preview messages are text.
+Prefer the project’s local `node_modules/.bin/threefold` when present. Otherwise use `threefold` on PATH. For SDK development use `bin/threefold` inside the source repository. If asked to install the CLI, use the [install prompt](https://threefold.build/install.txt) or the [manual instructions](https://threefold.build/docs.html#sdk-setup).
+
+Use `--json` with commands such as `validate`, `inspect`, and `tour`. Help and preview messages are text.
 
 Exit codes: `0` ok, `1` invalid or failed, `2` usage error, `3` build or capture failed, `4` environment problem (run `threefold doctor`).
 

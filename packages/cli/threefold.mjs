@@ -36,9 +36,11 @@ import { behaviourOf, diffBehaviour, POS_TOLERANCE } from '../playtest/behavior.
 import { buildManifest, verifyManifest, toolchain } from '../compiler/manifest.mjs';
 import { checkBatchEquivalence, checkBuffers } from '../compiler/equivalence.mjs';
 import { bakeBatchesAO, bakeInteriorAO } from '../compiler/ao.mjs';
-import { runToolchainCommand, TOOLCHAIN_COMMANDS } from './doctor.mjs';
+import { findJava, JAVA_HELP, runToolchainCommand, TOOLCHAIN_COMMANDS } from './doctor.mjs';
 
-const ROOT = path.resolve(import.meta.dirname, '../..');
+import { SDK, copyPreview, installed, manifest, work as ROOT } from '../installation.mjs';
+import { builder } from './bob.mjs';
+
 const PREVIEW = path.join(ROOT, 'preview');
 const CWD = process.env.THREEFOLD_CWD || process.cwd();
 const EXT_RE = /\.(m?js|ts|mts)$/;
@@ -93,7 +95,7 @@ export async function loadSource(src, sets = {}) {
   let file = builtInSource(src) || path.resolve(CWD, src);
   if (!fs.existsSync(file)) {
     // a registered asset id (furniture.cabinet)
-    const a = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/.test(src) && !EXT_RE.test(src) ? await findAsset(ROOT, src) : null;
+    const a = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/.test(src) && !EXT_RE.test(src) ? await findAsset(SDK, src) : null;
     if (!a) die(2, `${src}: no such file or asset id (threefold list assets)`);
     file = a.file;
   }
@@ -154,7 +156,7 @@ function cacheKey(spec) {
   h.update(JSON.stringify(spec.params));
   // A runtime change invalidates both a cached game and earlier tour evidence.
   const inputs = new Map();
-  const sdkFile = file => inputs.set('sdk/' + portable(file), path.join(ROOT, file));
+  const sdkFile = file => inputs.set('sdk/' + portable(file), path.join(SDK, file));
   for (const file of ['preview/input/game.input_binding', 'preview/game.project', 'preview/main/preview.script',
       'preview/threefold.texture_profiles', 'stdlib/flashlight.mjs', 'stdlib/player-bridge.lua']) sdkFile(file);
   h.update(`visual:${spec.visual}`);
@@ -164,13 +166,13 @@ function cacheKey(spec) {
   const source = path.dirname(spec.file);
   for (const file of [...spec.deps, ...scriptInputs([spec.file]), ...(globalThis.__threefold_files || [])]) {
     if (!fs.existsSync(file)) continue;
-    if (inside(path.join(ROOT, 'stdlib'), file)) sdkFile(path.relative(ROOT, file));
+    if (inside(path.join(SDK, 'stdlib'), file)) sdkFile(path.relative(SDK, file));
     else inputs.set('scene/' + portable(path.relative(source, file)), file);
   }
   for (const dir of ['packages/scene', 'packages/compiler', 'packages/authoring', 'packages/astrobotany', 'packages/generators', 'packages/scripts', 'main/shaders', 'main/materials',
       'preview/main/renderer', 'preview/threefold/runtime']) {
-    for (const f of fs.readdirSync(path.join(ROOT, dir), { recursive: true }).sort()) {
-      const p = path.join(ROOT, dir, f);
+    for (const f of fs.readdirSync(path.join(SDK, dir), { recursive: true }).sort()) {
+      const p = path.join(SDK, dir, f);
       if (fs.statSync(p).isFile()) sdkFile(path.join(dir, f));
     }
   }
@@ -309,6 +311,9 @@ async function compileToDefold(spec, flags) {
     if (!JSON_OUT) printDiagnostics(compiled);
     die(1, `${spec.id}: ${errors.length} error(s); nothing was written`, { diagnostics: compiled.diagnostics });
   }
+  // Each installed project owns its generated preview. The npm package may
+  // be read-only and other projects may be building with it concurrently.
+  if (installed) copyPreview(PREVIEW);
   const dir = writeGenerated(spec, compiled, key);
   const t = performance.now();
   const out = writeDefold(compiled, {
@@ -339,11 +344,9 @@ async function compileToDefold(spec, flags) {
   return { cached: false, key, summary, dir, warnings };
 }
 
-function findJava() {
-  if (process.env.JAVA) return process.env.JAVA;
-  const base = '/Applications/Defold.app/Contents/Resources/packages';
-  if (fs.existsSync(base)) for (const d of fs.readdirSync(base)) if (d.startsWith('jdk')) { const j = path.join(base, d, 'bin/java'); if (fs.existsSync(j)) return j; }
-  return 'java';
+function buildJava() {
+  if (!fs.existsSync(builder().file)) die(4, 'Defold builder missing. Run threefold setup.');
+  return findJava() ?? die(4, JAVA_HELP);
 }
 
 /** With --no-build: the existing bundle must have been built from these compiled resources. */
@@ -368,7 +371,7 @@ function bobBundle(platform = 'wasm-web') {
   const t = performance.now();
   const settings = 'main/generated/display.project';
   const overrides = fs.existsSync(path.join(PREVIEW, settings)) ? ['--settings', settings] : [];
-  const r = spawnSync(findJava(), ['-jar', path.join(ROOT, 'tools/bob.jar'), ...overrides, '--platform', platform, '--architectures', platform, '--variant', 'debug', '--bundle-output', dist, 'resolve', 'build', 'bundle'], { cwd: PREVIEW, encoding: 'utf8', maxBuffer: 64 << 20 });
+  const r = spawnSync(buildJava(), [...builder().args, ...overrides, '--platform', platform, '--architectures', platform, '--variant', 'debug', '--bundle-output', dist, 'resolve', 'build', 'bundle'], { cwd: PREVIEW, encoding: 'utf8', maxBuffer: 64 << 20 });
   fs.writeFileSync(log, (r.stdout || '') + (r.stderr || ''));
   if (r.status !== 0) {
     const lines = ((r.stdout || '') + (r.stderr || '')).split('\n').filter((l) => /ERROR|Exception|error/.test(l)).slice(0, 20);
@@ -378,7 +381,7 @@ function bobBundle(platform = 'wasm-web') {
   let current = {};
   try { current = JSON.parse(fs.readFileSync(path.join(PREVIEW, 'main/generated/current.json'), 'utf8')); } catch { /* none */ }
   const bm = buildManifest(ROOT, [path.relative(ROOT, dist)], { kind: 'build', scene: current.scene, fingerprint: current.fingerprint, platform, variant: 'debug',
-    command: `java -jar tools/bob.jar ${overrides.length ? overrides.join(' ') + ' ' : ''}--platform ${platform} --architectures ${platform} --variant debug --bundle-output ${path.relative(ROOT, dist)} resolve build bundle`, ms: Math.round(performance.now() - t) });
+    command: `java ${builder().managed ? '-cp <Game Tools> com.dynamo.bob.Bob' : installed ? '-jar <ThreeFold>/bob.jar' : '-jar tools/bob.jar'} ${overrides.length ? overrides.join(' ') + ' ' : ''}--platform ${platform} --architectures ${platform} --variant debug --bundle-output ${path.relative(ROOT, dist)} resolve build bundle`, ms: Math.round(performance.now() - t) });
   fs.writeFileSync(path.join(dist, 'manifest.json'), JSON.stringify(bm, null, 1));
   const mdir = path.join(ROOT, '.threefold/manifests');
   fs.mkdirSync(mdir, { recursive: true });
@@ -412,7 +415,7 @@ async function withTarget(target, spec, fn, { dist, offline = false } = {}) {
       server = await serve([['/', findIndex(dist)]]);
       base = `http://127.0.0.1:${server.address().port}/index.html`;
     } else {
-      server = await startPreviewServer({ root: ROOT, source: spec.file, sets: spec.params, visual: spec.visual });
+      server = await startPreviewServer({ root: SDK, source: spec.file, sets: spec.params, visual: spec.visual });
       base = `http://127.0.0.1:${server.address().port}/`;
     }
     return await fn(browser, base);
@@ -455,7 +458,7 @@ commands.validate = async ({ pos, sets }) => {
   if (!report(compiled).errors.length) await compileScripts(spec, compiled, path.join(ROOT, '.cache/scripts', `validate-${spec.id}.lua`));
   const { errors, warnings } = report(compiled);
   const scripts = compiled.scripts?.keys.map(key => key.startsWith('threefold:') ? key
-    : path.relative(path.dirname(spec.file), path.resolve(ROOT, key)).split(path.sep).join('/'));
+    : path.relative(path.dirname(spec.file), path.resolve(SDK, key)).split(path.sep).join('/'));
   emit({ ok: !errors.length, id: spec.id, errors, warnings, stats: compiled.stats, instancing: compiled.instancing, scripts }, () => {
     if (scripts) console.log('Gameplay entries:', scripts.join(', ') || 'none');
     printDiagnostics(compiled);
@@ -509,7 +512,7 @@ commands.build = async ({ pos, flags, sets }) => {
     const { buildProject } = await import('./project.mjs');
     if (Object.keys(sets).length) die(2, '--set requires an explicit scene file');
     const result = await buildProject(CWD, flags, {
-      loadSource, compileSpec, compileScripts, addPlayer, java: flags['project-only'] ? undefined : findJava(), nativePlatform: NATIVE_PLATFORM,
+      loadSource, compileSpec, compileScripts, addPlayer, java: flags['project-only'] ? undefined : buildJava(), nativePlatform: NATIVE_PLATFORM,
     }).catch(error => die(error.exitCode ?? 1, error.message));
     emit(result, () => {
       for (const warning of result.warnings) console.warn(warning);
@@ -1248,7 +1251,7 @@ commands.normalize = async ({ pos, flags }) => {
 
 commands.preview = async ({ pos, sets, flags }) => {
   const spec = await loadSource(pos[0] || die(2, 'usage: threefold preview <scene>'), sets);
-  const server = await startPreviewServer({ root: ROOT, source: spec.file, sets: spec.params, port: Number(flags.port || 0) });
+  const server = await startPreviewServer({ root: SDK, source: spec.file, sets: spec.params, port: Number(flags.port || 0) });
   console.log(`ThreeFold preview of ${spec.id}: http://127.0.0.1:${server.address().port}/  (edit the source and reload; Ctrl-C to stop)`);
 };
 
@@ -1278,7 +1281,7 @@ commands.studio = async ({ pos, flags, sets }) => {
   }] : await studioEntries();
   if (custom) selected = 'project';
   const studio = { selected, entries, initial: spec.params };
-  const server = await startPreviewServer({ root: ROOT, source: spec.file, studio, port: Number(flags.port || 0) });
+  const server = await startPreviewServer({ root: SDK, source: spec.file, studio, port: Number(flags.port || 0) });
   const url = 'http://127.0.0.1:' + server.address().port + '/studio' + query;
   emit({ ok: true, url }, () => console.log('ThreeFold Studio at ' + url + ' (Ctrl-C to stop)'));
 };
@@ -1307,8 +1310,8 @@ commands.list = async ({ pos }) => {
     });
   }
   if ((pos[0] || 'assets') !== 'assets') die(2, 'usage: threefold list assets|quickstarts|generators');
-  const assets = await listAssets(ROOT);
-  emit({ ok: true, assets: assets.map((a) => ({ id: a.id, description: a.description, file: path.relative(ROOT, a.file) })) }, () => {
+  const assets = await listAssets(SDK);
+  emit({ ok: true, assets: assets.map((a) => ({ id: a.id, description: a.description, file: path.relative(SDK, a.file) })) }, () => {
     for (const a of assets) console.log(`${a.id.padEnd(26)} ${a.description}`);
     if (!assets.length) console.log('no assets (put constructors in assets/, see AGENTS.md)');
   });
@@ -1316,8 +1319,8 @@ commands.list = async ({ pos }) => {
 
 commands.describe = async ({ pos }) => {
   const id = pos[0] || die(2, 'usage: threefold describe <asset-id>');
-  const a = await findAsset(ROOT, id) || die(1, `unknown asset '${id}'. Run threefold list assets.`);
-  emit({ name: a.id, description: a.description, file: path.relative(ROOT, a.file), parameters: a.params }, () => {
+  const a = await findAsset(SDK, id) || die(1, `unknown asset '${id}'. Run threefold list assets.`);
+  emit({ name: a.id, description: a.description, file: path.relative(SDK, a.file), parameters: a.params }, () => {
     console.log(`${a.id}: ${a.description}\n  file: ${path.relative(CWD, a.file)}\nparameters:`);
     for (const [k, p] of Object.entries(a.params)) {
       const lim = [p.min !== undefined ? `min ${p.min}` : '', p.max !== undefined ? `max ${p.max}` : '', p.values ? `one of ${p.values.join('|')}` : ''].filter(Boolean).join(', ');
@@ -1374,19 +1377,19 @@ commands.init = async ({ pos, flags, sets }) => {
     },
     dependencies: {
       three: '0.187.0',
-      threefold: `file:${ROOT}`,
+      threefold: manifest.threefoldDistribution ?? `file:${SDK}`,
     },
   }, null, 2) + '\n'));
 
   if (choice !== 'room') {
     const files = starter.files ?? ['lib/showcase.js', 'showcase_' + choice + '.js', 'scripts/round.ts', 'scripts/' + choice + '.ts'];
     const soundDir = 'sounds/' + choice;
-    const audio = fs.existsSync(path.join(ROOT, 'scenes', soundDir))
-      ? fs.readdirSync(path.join(ROOT, 'scenes', soundDir)).filter(f => /\.(ogg|wav|md)$/i.test(f)).sort().map(f => soundDir + '/' + f)
+    const audio = fs.existsSync(path.join(SDK, 'scenes', soundDir))
+      ? fs.readdirSync(path.join(SDK, 'scenes', soundDir)).filter(f => /\.(ogg|wav|md)$/i.test(f)).sort().map(f => soundDir + '/' + f)
       : [];
     for (const file of ['quickstart_' + choice + '.js', 'lib/soundtrack.js', ...files, ...audio]) {
       const dest = file.startsWith('quickstart_') ? (custom ? 'starter.js' : 'main.js') : file;
-      created.push(write('scenes/' + dest, fs.readFileSync(path.join(ROOT, 'scenes', file))));
+      created.push(write('scenes/' + dest, fs.readFileSync(path.join(SDK, 'scenes', file))));
     }
     if (custom) {
       created.push(write('scenes/main.js', `// Studio recipe. Edit the values here or override them with --set.
@@ -1545,7 +1548,7 @@ and prove every interactive mechanic with tours (paired success + failure cases)
 
   created.push(write('CLAUDE.md', '@AGENTS.md\n'));
 
-  const skillSrc = path.join(ROOT, 'skills/threefold/SKILL.md');
+  const skillSrc = path.join(SDK, 'skills/threefold/SKILL.md');
   if (fs.existsSync(skillSrc)) {
     created.push(write('.agents/skills/threefold/SKILL.md', fs.readFileSync(skillSrc, 'utf8')));
   }
@@ -1565,7 +1568,7 @@ and prove every interactive mechanic with tours (paired success + failure cases)
 };
 
 commands.skill = async ({ pos, flags }) => {
-  const skillSrc = path.join(ROOT, 'skills/threefold/SKILL.md');
+  const skillSrc = path.join(SDK, 'skills/threefold/SKILL.md');
   if (!fs.existsSync(skillSrc)) die(1, `skill file not found at ${skillSrc}`);
   const sub = pos[0] || 'show';
   if (sub === 'show' || sub === 'path') {
@@ -1614,7 +1617,7 @@ discover
 check
   validate <source>               normalize + compile; errors exit 1
   inspect <source>                batches, motion groups, collision, objects, views
-  test                            the test suite (tests/*.test.mjs)
+${installed ? '' : '  test                            the test suite (tests/*.test.mjs)'}
 
 build and look
   compile <source> [--force]      IR (generated/<id>/) + Defold resources (preview/)
@@ -1652,12 +1655,15 @@ build and look
   preview <source> [--port n]     live browser preview (orbit, overlays, reload to see edits)
 
 toolchain
-  doctor                          Java, bob.jar, Node, three, Chromium
+  setup [--no-browser]            install the Defold builder and headless Chromium
+  doctor                          check Java, Bob, Node.js, dependencies and Chromium
+  --version                       installed ThreeFold version
 
 exit codes: 0 ok, 1 invalid/failed, 2 usage, 3 build/capture failed, 4 environment`);
 };
 
 commands.test = async () => {
+  if (installed) die(2, 'The SDK test suite runs from the source repository. Run threefold doctor to check your installation.');
   const results = [];
   const js = fs.readdirSync(path.join(ROOT, 'tests')).filter((f) => f.endsWith('.test.mjs')).map((f) => path.join(ROOT, 'tests', f));
   if (js.length) {
@@ -1678,7 +1684,8 @@ commands.schema = async ({ pos }) => {
 };
 
 async function main() {
-  const [cmd0, ...rest] = process.argv.slice(2);
+  const [command, ...rest] = process.argv.slice(2);
+  const cmd0 = ['-v', '--version'].includes(command) ? 'version' : command;
   const cmd = !cmd0 || cmd0 === '--help' || cmd0 === '-h' || rest.includes('--help') ? 'help' : cmd0;
   // the toolchain check and the material inventory
   if (TOOLCHAIN_COMMANDS.has(cmd)) return runToolchainCommand(cmd, rest);

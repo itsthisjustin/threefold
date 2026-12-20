@@ -12,6 +12,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { stripTypeScriptTypes, createRequire } from 'node:module';
 import { serve } from '../automation/session.mjs';
+import { dependency } from '../../installation.mjs';
 
 export async function startPreviewServer({ root, source, sets = {}, port = 0, visual = 'final', studio }) {
   // A standalone quickstart keeps its imports beside the scene. Serve just
@@ -99,7 +100,8 @@ export async function startPreviewServer({ root, source, sets = {}, port = 0, vi
   const server = await serve([
     ...optional,
     ...(studio ? [['/fonts/', path.join(root, 'packages/preview/browser/fonts')]] : []),
-    ['/node_modules/', path.join(root, 'node_modules')],
+    ...['three', 'weedsjs', '@dgreenheck/ez-tree', '@dgreenheck/three-pinata']
+      .map(name => ['/node_modules/' + name + '/', dependency(name)]),
     ['/packages/', path.join(root, 'packages')],
     ['/stdlib/', path.join(root, 'stdlib')],
     ['/src/', sourceRoot],

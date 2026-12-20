@@ -1,23 +1,8 @@
-#!/bin/bash
-# threefold CLI entry point. Usage: threefold help
-#
-# Every command runs in Node (packages/cli/threefold.mjs): scenes and assets
-# (Three.js sources) and the toolchain check (doctor; packages/cli/doctor.mjs).
-set -euo pipefail
+#!/usr/bin/env node
+// npm resolves this entry for both a local project and a global installation.
+import { SDK, installed } from '../packages/installation.mjs';
 
-# Resolve symlinks so `npm link` and `node_modules/.bin/threefold` find the repo root.
-SOURCE="${BASH_SOURCE[0]}"
-while [ -L "$SOURCE" ]; do
-  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
-  SOURCE="$(readlink "$SOURCE")"
-  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
-done
-THREEFOLD_ROOT="$(cd -P "$(dirname "$SOURCE")/.." && pwd)"
-export THREEFOLD_ROOT
-export THREEFOLD_CWD="$PWD"
-
-NODE="${NODE:-$(command -v node || true)}"
-if [ -z "$NODE" ]; then echo "threefold: Node.js not found (install Node.js 23.6 or later)" >&2; exit 4; fi
-if [ ! -d "$THREEFOLD_ROOT/node_modules/three" ]; then echo "threefold: run 'npm install' in $THREEFOLD_ROOT first" >&2; exit 4; fi
-cd "$THREEFOLD_ROOT"
-exec "$NODE" "$THREEFOLD_ROOT/packages/cli/threefold.mjs" "$@"
+process.env.THREEFOLD_CWD = process.cwd();
+process.env.THREEFOLD_ROOT = installed ? process.cwd() : SDK;
+if (!installed) process.chdir(SDK);
+await import('../packages/cli/threefold.mjs');

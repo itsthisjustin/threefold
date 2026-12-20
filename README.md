@@ -24,13 +24,13 @@ The [full Bellwether acceptance test](tools/test-bellwether.sh) runs separately 
 
 ## For coding agents
 
-ThreeFold gives coding agents three ways to learn and use the toolchain — whether working inside this repository or in a separate game project:
+[Copy the install prompt](https://threefold.build/#agents) into Codex, Claude Code, Cursor or your coding agent. It checks for an existing CLI, installs the tools and reports any missing prerequisites. The [plain text prompt](https://threefold.build/install.txt) works in any agent with terminal access.
 
-1. **Inside a standalone game project (`threefold init`):**
+1. **Create a standalone game with the installed CLI**
+
    ```bash
-   npm link                                  # once, in the ThreeFold repo, to put `threefold` on PATH
-   threefold init ../my-game                 # starts with Bellwether by default
-   cd ../my-game && npm install
+   threefold init my-game
+   cd my-game && npm install
    npm run build
    ```
    Point any coding agent at `my-game/` — it immediately has `AGENTS.md`, `CLAUDE.md`, and `.agents/skills/threefold/SKILL.md`.
@@ -66,23 +66,23 @@ A good first prompt in a fresh clone:
 
 ## Quick start (humans)
 
-Requirements: Node.js 23.6+ and Java 25+ (or the Defold editor, whose bundled
-JDK is used automatically). Developed and verified on macOS (Apple Silicon);
-the HTML5 path should work on Linux but is untested.
+Use Node.js 23.6+ and Java 25+. On Apple silicon, [ThreeFold Editor](https://threefold.build/#editor)
+can install Java through **Help → Game Tools…**. The CLI checks that runtime automatically.
+You can also set `JAVA=/path/to/java` or use a JDK on your PATH. The stock Defold
+editor is optional. We verify desktop builds on Apple silicon. Linux HTML5 builds are untested.
 
 ```bash
-npm install
-npx playwright-core install chromium
-tools/fetch-bob.sh                 # Defold's builder, pinned and checksummed
-bin/threefold doctor
-bin/threefold test
-
-bin/threefold render starter.bellwether --views night,desk,receiver
-bin/threefold tour scenes/quickstart_bellwether.js --tour all
-bin/threefold play scenes/quickstart_bellwether.js  # open the printed URL
+npm install -g https://threefold.build/downloads/threefold.tgz
+threefold setup
+threefold doctor
+threefold init my-game
+cd my-game && npm install
+npm run play
 ```
 
-The default quickstart is **Bellwether**. Read the terminal’s work order, find a fuse, tune the radio and report back. Run `bin/threefold list quickstarts` or try `bin/threefold init ../my-game --quickstart skate`. [See all quickstarts and controls](docs/getting-started.md#3-choose-a-quickstart).
+The CLI installs from a versioned npm archive. Each new game pins its SDK in `package.json`. For source contributions, follow the [checkout instructions](AGENTS.md#setup-a-fresh-clone). Commands starting with `bin/threefold` run in that checkout.
+
+The default quickstart is **Bellwether**. Read the terminal’s work order, find a fuse, tune the radio and report back. Run `threefold list quickstarts` or try `threefold init after-hours --quickstart skate`. [See all quickstarts and controls](docs/getting-started.md#3-choose-a-quickstart).
 
 All five games support [controller input](docs/starters.md#playing-with-a-controller). Try `bin/threefold tour starter.wave_shooter --tour controller` to test twin-stick aiming, disconnect and restart with a simulated browser gamepad.
 

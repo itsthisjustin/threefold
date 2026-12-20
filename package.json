@@ -16,7 +16,8 @@
     "arcade:build": "node tools/build-arcade.mjs --build",
     "arcade:check": "node tools/check-arcade.mjs",
     "arcade:tours": "node tools/tour-arcade.mjs",
-    "arcade:serve": "node tools/build-arcade.mjs --serve"
+    "arcade:serve": "node tools/build-arcade.mjs --serve",
+    "pack:cli": "node tools/pack-cli.mjs"
   },
   "engines": {
     "node": ">=23.6"
@@ -24,9 +25,13 @@
   "dependencies": {
     "@dgreenheck/ez-tree": "1.1.0",
     "@dgreenheck/three-pinata": "2.0.1",
-    "jpeg-js": "^0.4.4",
-    "playwright-core": "^1.50.0",
+    "@napi-rs/canvas": "1.2.1",
+    "@ts-defold/types": "1.2.90",
+    "jpeg-js": "0.4.4",
+    "playwright-core": "1.66.0",
     "three": "0.187.0",
+    "typescript": "6.0.2",
+    "typescript-to-lua": "1.37.5",
     "weedsjs": "https://codeload.github.com/maxliebscher/WeedsJS/tar.gz/61e8996336a2bcd4471cc1c79b4be88d381d1bb6"
   },
   "exports": {
@@ -52,11 +57,5 @@
     "./stdlib/picking": "./stdlib/picking.ts",
     "./stdlib/bodycam": "./stdlib/bodycam.ts",
     "./components": "./packages/scripts/project.mjs"
-  },
-  "devDependencies": {
-    "@napi-rs/canvas": "^1.2.1",
-    "@ts-defold/types": "1.2.90",
-    "typescript": "6.0.2",
-    "typescript-to-lua": "1.37.5"
   }
 }

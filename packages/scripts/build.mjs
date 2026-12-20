@@ -20,11 +20,14 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
+import { SDK as ROOT, dependency, installed, work as workspace } from '../installation.mjs';
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-export const ROOT = path.resolve(HERE, '../..');
+export { ROOT };
+export const DEFOLD_MODULES = path.resolve(dependency('@ts-defold/types'), '../..');
 export const STDLIB = path.join(ROOT, 'stdlib');
 const RUNTIME_TYPES = path.join(HERE, 'types/runtime.d.ts');
-const DEFOLD_TYPES = path.join(ROOT, 'node_modules/@ts-defold/types/index.d.ts');
+const DEFOLD_TYPES = path.join(DEFOLD_MODULES, '@ts-defold/types/index.d.ts');
 const API_MODULE = 'threefold.runtime.api';
 
 /** Resolve a scene's `script` reference: { key, file } or { error }. */
@@ -97,7 +100,7 @@ export function scriptInputs(files) {
  * Only entries attached to scene objects must implement the Script interface.
  * Returns { ok, diagnostics: [{ level, file, line, col, message }], lua_bytes, keys }.
  */
-export async function buildScripts(scripts, out, { cacheDir = path.join(ROOT, '.cache/scripts'), debugLines } = {}) {
+export async function buildScripts(scripts, out, { cacheDir = path.join(workspace, '.cache/scripts'), debugLines } = {}) {
   const unique = [...new Map(scripts.map((s) => [s.key, s])).values()].sort((a, b) => a.key.localeCompare(b.key));
   fs.mkdirSync(path.dirname(out), { recursive: true });
   if (!unique.length) {
@@ -123,7 +126,7 @@ export async function buildScripts(scripts, out, { cacheDir = path.join(ROOT, '.
   const options = {
     target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
     lib: ['lib.esnext.d.ts'], strict: true, skipLibCheck: true,
-    types: ['@ts-defold/types'], typeRoots: [path.join(ROOT, 'node_modules'), path.join(ROOT, 'node_modules/@types')],
+    types: ['@ts-defold/types'], typeRoots: [DEFOLD_MODULES, path.join(DEFOLD_MODULES, '@types')],
     rootDir, outDir: work, sourceMap: true,
     // HTML5 uses Lua 5.1. LuaJIT also accepts this portable subset.
     luaTarget: '5.1', noImplicitSelf: true, luaBundle: bundle, luaBundleEntry: entry,
@@ -132,7 +135,22 @@ export async function buildScripts(scripts, out, { cacheDir = path.join(ROOT, '.
     // (TypeScriptToLua's bundler resolves paths against baseUrl, deprecated in TypeScript 6)
     baseUrl: ROOT, ignoreDeprecations: '6.0', paths: { 'threefold/stdlib/*': ['stdlib/*'] },
   };
-  const program = ts.createProgram([entry, RUNTIME_TYPES, flat], options);
+  // The SDK ships gameplay as TypeScript source. If npm placed it under
+  // node_modules, TypeScript otherwise considers the imported helpers external
+  // and silently omits their bodies from the emitted Lua bundle.
+  const host = ts.createCompilerHost(options);
+  if (installed) {
+    const cache = ts.createModuleResolutionCache(process.cwd(), host.getCanonicalFileName, options);
+    host.resolveModuleNameLiterals = (imports, from, redirected, opts) => imports.map(({ text }) => {
+      const result = ts.resolveModuleName(text, from, opts, host, cache, redirected);
+      const mod = result.resolvedModule;
+      if (mod?.isExternalLibraryImport && path.resolve(mod.resolvedFileName).startsWith(ROOT + path.sep)) {
+        return { ...result, resolvedModule: { ...mod, isExternalLibraryImport: false } };
+      }
+      return result;
+    });
+  }
+  const program = ts.createProgram([entry, RUNTIME_TYPES, flat], options, host);
   const { diagnostics: runtime, plugins } = runtimeCompatibility(ts, tstl, program);
   const checks = [...ts.getPreEmitDiagnostics(program), ...runtime];
   const attached = scripts.filter(s => s.attached).map(s => s.file);

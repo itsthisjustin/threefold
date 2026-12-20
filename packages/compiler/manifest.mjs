@@ -4,6 +4,8 @@
 // truncated, corrupted, mismatched and stale (unlisted) files.
 
 import fs from 'node:fs';
+import { SDK, dependency, work } from '../installation.mjs';
+import { builder } from '../cli/bob.mjs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -30,11 +32,18 @@ let toolchainCache;
 export function toolchain(root) {
   root = path.resolve(root);
   if (toolchainCache?.root === root) return toolchainCache.versions;
-  const pkg = (p) => { try { return JSON.parse(fs.readFileSync(path.join(root, 'node_modules', p, 'package.json'), 'utf8')).version; } catch { return null; } };
+  const ours = root === work || root === SDK;
+  const bob = ours ? builder().file : path.join(root, 'tools/bob.jar');
+  const pkg = p => {
+    try {
+      const base = ours ? dependency(p) : path.join(root, 'node_modules', p);
+      return JSON.parse(fs.readFileSync(path.join(base, 'package.json'), 'utf8')).version;
+    } catch { return null; }
+  };
   let engine = null, engineSha1 = null;
   try {
     // the version bob builds for is a constant in its EngineVersion class
-    const cls = execFileSync('unzip', ['-p', path.join(root, 'tools/bob.jar'), 'com/dynamo/bob/archive/EngineVersion.class'], { stdio: 'pipe' });
+    const cls = execFileSync('unzip', ['-p', bob, 'com/dynamo/bob/archive/EngineVersion.class'], { stdio: 'pipe' });
     const strs = cls.toString('latin1').match(/[\x20-\x7e]{5,}/g) || [];
     engine = strs.find((s) => /^\d+\.\d+\.\d+$/.test(s.replace(/^\W+/, '')))?.replace(/^\W+/, '') || null;
     engineSha1 = strs.find((s) => /[0-9a-f]{40}/.test(s))?.match(/[0-9a-f]{40}/)[0] || null;
@@ -46,7 +55,6 @@ export function toolchain(root) {
     revision = git(['rev-parse', 'HEAD']);
     dirty = git(['status', '--porcelain']).length > 0;
   } catch { /* not a git checkout */ }
-  const bob = path.join(root, 'tools/bob.jar');
   const versions = {
     node: process.version, three: pkg('three'), 'playwright-core': pkg('playwright-core'),
     defold: engine, defold_sha1: engineSha1, bob_sha256: fs.existsSync(bob) ? sha256(fs.readFileSync(bob)) : null,

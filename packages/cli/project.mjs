@@ -3,13 +3,13 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { ROOT } from '../scripts/build.mjs';
+import { SDK as ROOT, dependency, copyPreview } from '../installation.mjs';
+import { builder } from './bob.mjs';
 import { DebugLines } from '../scripts/debug.mjs';
 import { buildComponents, installPerspective } from '../scripts/project.mjs';
 import { writeProjectAssets } from '../compiler/project-assets.mjs';
 import { writeDefold } from '../compiler/backends/defold.mjs';
 
-const preview = path.join(ROOT, 'preview');
 const generated = [
   'main/generated',
   'main/materials',
@@ -127,10 +127,11 @@ function sceneKey(config, file) {
     'stdlib/player-bridge.lua',
     'preview/input/game.input_binding',
     'main/materials',
-    'node_modules/three/package.json',
+    'packages/installation.mjs',
     'package.json', // includes pinned generator revisions
   ])
     add(path.join(ROOT, dir));
+  add(path.join(dependency('three'), 'package.json'));
   return hash.digest('hex');
 }
 
@@ -243,15 +244,7 @@ export async function buildProject(root, flags, api) {
   const output = projectOnly ? undefined : fs.mkdtempSync(path.join(path.dirname(dest), '.bundle-'));
   const warnings = [];
   try {
-    for (const name of [
-      'game.project',
-      'threefold.texture_profiles',
-      'input',
-      'threefold',
-      'main/renderer',
-      'main/preview.script',
-    ])
-      fs.cpSync(path.join(preview, name), path.join(project, name), { recursive: true });
+    copyPreview(project);
     const key = sceneKey(config, file);
     const last = !flags.force && cachedScene(previous, key);
     const cached = !!last;
@@ -309,8 +302,7 @@ export async function buildProject(root, flags, api) {
     if (projectOnly) return publish();
     const log = path.join(build, 'bob.log');
     const args = [
-      '-jar',
-      path.join(ROOT, 'tools/bob.jar'),
+      ...builder().args,
       '--platform',
       platform,
       '--architectures',

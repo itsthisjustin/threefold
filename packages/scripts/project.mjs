@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import tstl from 'typescript-to-lua';
-import { ROOT, flatConstants } from './build.mjs';
+import { ROOT, DEFOLD_MODULES, flatConstants } from './build.mjs';
 import { componentHooks, entryDiagnostics } from './entries.mjs';
 
 export function buildComponents({ source, project, entries, external = [], declarations, onWarning = console.warn, debugLines }) {
@@ -23,7 +23,7 @@ export function buildComponents({ source, project, entries, external = [], decla
     const id = 'threefold' + name.slice(1);
     const file = path.join(rootDir, id + '.ts');
     if (fs.existsSync(file)) throw Error('Reserved ThreeFold module: ' + file);
-    modules.set(file, path.resolve(ROOT, source));
+    modules.set(file, path.resolve(ROOT, source.types ?? source));
     paths[id] = [file];
   }
   const options = {
@@ -32,7 +32,7 @@ export function buildComponents({ source, project, entries, external = [], decla
     baseUrl: rootDir, ignoreDeprecations: '6.0', paths, sourceMap: !!debugLines,
     target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.CommonJS,
     lib: ['lib.esnext.d.ts'], strict: true, skipLibCheck: true,
-    types: ['@ts-defold/types'], typeRoots: [path.join(ROOT, 'node_modules')],
+    types: ['@ts-defold/types'], typeRoots: [DEFOLD_MODULES],
     rootDir, outDir, noResolvePaths: [...external, 'threefold/runtime'], luaTarget: '5.1', noImplicitSelf: true, luaLibImport: 'inline',
   };
   const host = ts.createCompilerHost(options);

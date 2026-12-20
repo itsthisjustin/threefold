@@ -9,10 +9,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 
-const ROOT = path.resolve(import.meta.dirname, '../..');
+import { SDK as ROOT, dependency, installed, manifest } from '../installation.mjs';
+import { DEFOLD_VERSION, builder, gameToolsPackages, installBuilder } from './bob.mjs';
 
 const PREVIEW = path.join(ROOT, 'preview');
-const BOB = path.join(ROOT, 'tools/bob.jar');
 
 // --- output --------------------------------------------------------------------------
 
@@ -76,7 +76,7 @@ const padB = (s, n) => s + ' '.repeat(Math.max(0, n - Buffer.byteLength(s)));
 
 // --- arguments -----------------------------------------------------------------------
 
-const BOOLEAN_FLAGS = new Set(['json', 'help', 'keep', 'verbose', 'all']);
+const BOOLEAN_FLAGS = new Set(['json', 'help', 'keep', 'verbose', 'all', 'no-browser']);
 
 function parseArgs(argv) {
   const pos = [], flags = {}, sets = {};
@@ -106,13 +106,38 @@ function parseArgs(argv) {
 
 const capture = (cmd, args) => { try { return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } };
 
+// Only inspect the per-user cache published by Game Tools. A checkout, an
+// incomplete download or an unmarked sibling directory cannot supply Java.
+function packagedJava(base) {
+  try {
+    for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !entry.name.startsWith('jdk')) continue;
+      const java = path.join(base, entry.name, 'bin', 'java');
+      if (!fs.lstatSync(java, { throwIfNoEntry: false })?.isFile()) continue;
+      try { fs.accessSync(java, fs.constants.X_OK); return java; } catch { /* skip unusable JDKs */ }
+    }
+  } catch { /* missing or inaccessible packages */ }
+  return null;
+}
+
+export function gameToolsJava(env = process.env) {
+  const packages = gameToolsPackages(env);
+  return packages && packagedJava(packages);
+}
+
+export const JAVA_HELP = 'Choose Help → Game Tools… in ThreeFold Editor on an Apple silicon Mac, or install JDK 25+ and set JAVA=/path/to/java.';
+
 export function findJava() {
-  const env = process.env.JAVA;
-  if (env && fs.existsSync(env)) return env;
-  const base = '/Applications/Defold.app/Contents/Resources/packages';
-  let jdks = [];
-  try { jdks = fs.readdirSync(base).filter((d) => d.startsWith('jdk')).sort(); } catch { /* no Defold */ }
-  for (const d of jdks) { const j = path.join(base, d, 'bin/java'); if (fs.existsSync(j)) return j; }
+  if (process.env.JAVA) return process.env.JAVA;
+  if (process.platform === 'darwin') {
+    const managed = process.arch === 'arm64' && gameToolsJava();
+    if (managed) return managed;
+    const bundled = packagedJava('/Applications/Defold.app/Contents/Resources/packages');
+    if (bundled) return bundled;
+  }
+  if (process.platform === 'win32') {
+    return spawnSync('java', ['-version']).status === 0 ? 'java' : null;
+  }
   const which = spawnSync('/bin/sh', ['-c', 'command -v java'], { encoding: 'utf8' }).stdout?.split('\n')[0];
   if (which) {
     // macOS ships a java stub that fails without a JDK installed
@@ -122,38 +147,73 @@ export function findJava() {
   return null;
 }
 
-function chromiumInstalled() {
-  const home = process.env.HOME || '';
-  for (const d of [path.join(home, 'Library/Caches/ms-playwright'), path.join(home, '.cache/ms-playwright')]) {
-    try { if (fs.readdirSync(d).some((f) => f.startsWith('chromium'))) return true; } catch { /* none */ }
-  }
-  return false;
+async function chromiumInstalled() {
+  // Check the actual Playwright revision and browser used by render and tour.
+  // A different cached Chromium version is not sufficient.
+  try {
+    const { chromium } = await import('playwright-core');
+    const browser = await chromium.launch({headless: true, timeout: 15_000});
+    await browser.close();
+    return true;
+  } catch { return false; }
 }
 
 // --- commands ------------------------------------------------------------------------------
 
 const commands = {};
 
+commands.version = async () => {
+  emit({ ok: true, name: 'threefold', version: manifest.version }, () => out(manifest.version));
+};
+
+commands.setup = async ({ flags, pos }) => {
+  if (pos.length || Object.keys(flags).some(k => !['json', 'no-browser'].includes(k))) die(2, 'Usage: threefold setup [--no-browser] [--json]');
+  if (!JSON_OUT) out(`Checking Defold ${DEFOLD_VERSION} build tools…`);
+  let bob;
+  try { bob = await installBuilder(); }
+  catch (e) { die(4, e.message + (e.cause?.message ? ' ' + e.cause.message : '')); }
+  let chromium = 'skipped';
+  if (!flags['no-browser']) {
+    chromium = 'already installed';
+    if (!await chromiumInstalled()) {
+      const cli = path.join(dependency('playwright-core'), 'cli.js');
+      const r = spawnSync(process.execPath, [cli, 'install', 'chromium'], {
+        stdio: JSON_OUT ? 'pipe' : 'inherit', encoding: 'utf8', maxBuffer: 4 << 20,
+      });
+      if (r.status !== 0) die(4, 'Chromium install failed. ' + (r.error?.message || r.stderr?.slice(-800) || 'Run threefold setup to retry.'));
+      chromium = 'installed';
+    }
+  }
+  emit({ok: true, bob, chromium}, () => {
+    out(`Defold ${DEFOLD_VERSION} builder: ${bob}. Chromium: ${chromium}.`);
+    out('Run threefold doctor to check the toolchain.');
+  });
+};
+
 commands.doctor = async () => {
   const checks = [];
   const check = (name, ok, detail, fix) => checks.push({ name, ok: !!ok, detail, fix: ok ? undefined : fix });
   const java = findJava();
-  check('java', java, java || 'not found', 'Install the Defold editor (it bundles a JDK) or set JAVA=/path/to/java');
-  check('bob.jar', fs.existsSync(BOB), BOB, 'Run tools/fetch-bob.sh (downloads the pinned Defold version)');
-  if (java && fs.existsSync(BOB)) {
-    const v = capture(java, ['-jar', BOB, '--version']);
+  const runtime = java && spawnSync(java, ['-version'], { encoding: 'utf8' });
+  const major = Number(/version "(\d+)/.exec((runtime?.stderr || '') + (runtime?.stdout || ''))?.[1]);
+  check('java', runtime?.status === 0 && major >= 25, java || 'not found', JAVA_HELP);
+  const bob = builder();
+  check('bob.jar', fs.existsSync(bob.file), bob.file, 'Run threefold setup');
+  if (java && fs.existsSync(bob.file)) {
+    const v = capture(java, [...bob.args, '--version']);
     const line = v && /bob\.jar version:[^\n]*/.exec(v)?.[0];
-    check('bob version', line, line || 'unknown', 'bob.jar failed to run');
+    check('bob version', line?.split(/\s+/)[2] === DEFOLD_VERSION, line || 'unknown', 'Run threefold setup to install the pinned builder.');
   }
-  const node = spawnSync('/bin/sh', ['-c', 'command -v node'], { encoding: 'utf8' }).stdout?.split('\n')[0] || null;
-  check('node', node, node || 'not found', 'Install Node.js (brew install node)');
-  check('three.js', fs.existsSync(path.join(ROOT, 'node_modules/three/package.json')), path.join(ROOT, 'node_modules/three'),
-    'npm install (in the repository root)');
-  check('playwright-core', fs.existsSync(path.join(ROOT, 'node_modules/playwright-core/package.json')),
-    path.join(ROOT, 'node_modules/playwright-core'), 'npm install (in the repository root)');
-  check('headless chromium', chromiumInstalled(), 'playwright browser cache', 'npx playwright-core install chromium');
+  const [majorNode, minorNode] = process.versions.node.split('.').map(Number);
+  check('node', majorNode > 23 || majorNode === 23 && minorNode >= 6, process.execPath + ' ' + process.version, 'Install Node.js 23.6 or later.');
+  for (const name of ['three', 'playwright-core', 'typescript', 'typescript-to-lua', '@ts-defold/types', '@napi-rs/canvas']) {
+    const label = name === 'three' ? 'three.js' : name;
+    try { check(label, true, dependency(name)); }
+    catch (err) { check(label, false, 'missing', err.message); }
+  }
+  check('headless chromium', await chromiumInstalled(), 'Playwright headless browser', 'Run threefold setup');
   check('preview project', fs.existsSync(path.join(PREVIEW, 'game.project')), path.join(PREVIEW, 'game.project'),
-    'restore preview/ from version control');
+    installed ? 'Reinstall the ThreeFold CLI' : 'restore preview/ from version control');
   check('screenshots', true, 'HTML5 bundle captured in headless Chromium (WebGL via SwiftShader); ' +
     'no display or screen-recording permission needed');
   const allOk = checks.every((c) => c.ok);

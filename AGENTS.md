@@ -40,6 +40,10 @@ For scene scripts, run `threefold validate <scene> --json` and check the expecte
 `scripts`. Built-in scripts alone can pass validation. Prove the behavior with a
 tour in Defold.
 
+## Install for game development
+
+For a standalone installation use [the agent prompt](https://threefold.build/install.txt) or run `npm install -g https://threefold.build/downloads/threefold.tgz`, `threefold setup` and `threefold doctor`. Use `threefold init my-game` and then `cd my-game && npm install`. The project pins the versioned SDK archive.
+
 ## Setup (a fresh clone)
 
 Run these once, in the repository root, then make sure `doctor` passes
@@ -55,9 +59,10 @@ bin/threefold test                       # the test suite: the checkout works
 
 Requirements: **Node.js 23.6 or later** (sources are run directly, TypeScript
 included) and **Java 25 or later** (bob.jar for the pinned Defold version is
-built for it). If the Defold editor is installed in `/Applications`, its
-bundled JDK is used; otherwise install a JDK 25 (e.g. Eclipse Temurin) and
-set `JAVA=/path/to/java` or put `java` on the `PATH`. `doctor` exits 4 and prints the fix for each
+built for it). You can set `JAVA=/path/to/java` to select a JDK. Otherwise
+the CLI looks for ThreeFold Editor’s Game Tools on Apple silicon, an existing
+Mac installation of Defold, then Java on `PATH`. A separate Defold editor is
+optional. `doctor` exits 4 and prints the fix for each
 missing piece. Desktop verification (`--target native`) builds for the
 host's platform only; it is exercised on macOS (Apple Silicon).
 
@@ -111,7 +116,9 @@ Use `--json` with commands such as `validate`, `inspect`, and `tour`. Help and p
 | `play <scene> [--host h] [--port n]` | Build and serve the Defold game locally. |
 | `init [dir] [--quickstart id] [--set key=value] [--force]` | Defaults to Bellwether. Use `list quickstarts` for choices.  Scaffolds a standalone ThreeFold game project (`package.json`, starter scene, TypeScript script, `AGENTS.md`, `CLAUDE.md`, and `.agents/skills/threefold/SKILL.md`). |
 | `skill [show\|install [dir]]` | Prints or installs the portable ThreeFold Agent Skill (`--claude` for `~/.claude/skills/threefold`, `--project` for `.agents/skills/threefold`, default `~/.agents/skills/threefold`). |
-| `doctor` | Checks Java (Defold's JDK), `tools/bob.jar`, Node, three, playwright-core, headless Chromium and the preview project. |
+| `--version` | Prints the installed SDK version. |
+| `setup [--no-browser]` | Reuses Game Tools or downloads the pinned builder. Installs Chromium unless skipped. |
+| `doctor` | Checks Java 25+, Bob, Node, compiler dependencies, headless Chromium and the preview project. |
 | `list quickstarts`, `list generators` | Installed games and parameterized authoring tools. Use `--json` for controls and IDs. |
 | `studio [name or source] [--port n]` | Local parameter editor, variations, JSON recipes, PNG and GLB export. See [Studio](docs/generators.md). Use `studio interior` for seeded buildings and `roomPlan` with `furnishings` from `threefold/generators/interior` for existing rooms. Reserve space for quest objects and paths. |
 | `list assets` | Registered asset constructors (`assets/**`, plus folders in `THREEFOLD_ASSETS`). |
@@ -845,7 +852,7 @@ confirm the tours fail before trusting them.
   `.buffer`/`.mesh` resources, `preview/main/preview.collection` and
   `preview/main/generated/scene.lua`.
 - `build` bundles `preview/` for HTML5 with `tools/bob.jar` (offline, with
-  Defold's JDK). Captures open the bundle in headless Chromium (WebGL through
+  Java 25+). Captures open the bundle in headless Chromium (WebGL through
   SwiftShader); no display or cloud build is involved.
 - The browser target runs the same source directly in Three.js
   (`packages/preview/browser/`), with the same UVs, views and staging.

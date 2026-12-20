@@ -31,6 +31,23 @@ export function sceneBounds(compiled) {
   return box;
 }
 
+// A wide skyline can waste most of the directional shadow map. Both
+// renderers can frame the playable area without changing views or culling.
+export function sunFrame(bounds, frame, diag = () => {}) {
+  if (frame === false) return undefined;
+  if (frame !== undefined) {
+    const { center, radius } = frame ?? {};
+    if (Array.isArray(center) && center.length === 3 && center.every(Number.isFinite) &&
+        Number.isFinite(radius) && radius > 0) return { center, radius };
+    diag('error', 'shadow-frame', 'lighting.shadows', 'Expected { center: [x, y, z], radius } in metres with a positive radius, or false');
+    return undefined;
+  }
+  return {
+    center: bounds.getCenter(new THREE.Vector3()).toArray(),
+    radius: Math.max(.5, bounds.getSize(new THREE.Vector3()).length() / 2) * 1.15,
+  };
+}
+
 export function deriveLighting(compiled, opts = {}, diag = () => {}) {
   const { ir } = compiled;
   // opts.frame: the bounds to fit to (a staged asset, without its ground)
@@ -45,11 +62,13 @@ export function deriveLighting(compiled, opts = {}, diag = () => {}) {
     fog_density: 0,
   };
   const suns = ir.lights.filter((l) => l.type === 'directional');
+  const { shadows, ...overrides } = opts.lighting ?? {};
+  const frame = sunFrame(bounds, shadows, diag);
   if (suns.length) {
     const s = suns[0];
     L.sun_dir = s.direction; L.sun_intensity = s.intensity; L.sun_color = s.color;
     if (suns.length > 1) diag('warning', 'light-limit', s.id, `${suns.length} directional lights; only the first is used`);
-    if (opts.shadows !== false && s.cast_shadow !== false) L.shadows = { center: center.toArray(), radius: radius * 1.15 };
+    if (frame && opts.shadows !== false && s.cast_shadow !== false) L.shadows = frame;
   }
   let amb = 0;
   const ambColor = [0, 0, 0];
@@ -96,7 +115,7 @@ export function deriveLighting(compiled, opts = {}, diag = () => {}) {
   const beam = playerLight(ir, opts.player, diag);
   if (beam) L.flashlight = beam;
   L.probes = buildProbeData(ir.lights, diag);
-  Object.assign(L, opts.lighting || {});
+  Object.assign(L, overrides);
   return { lighting: L, bounds, center: center.toArray(), radius };
 }
 

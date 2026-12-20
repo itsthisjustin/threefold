@@ -13,7 +13,7 @@ import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { observeAudioOutput } from './audio.mjs';
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.md': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.ts': 'text/javascript', '.bin': 'application/octet-stream' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.woff2': 'font/woff2', '.md': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.ts': 'text/javascript', '.bin': 'application/octet-stream' };
 
 /** Serve files: routes is [[urlPrefix, dir], ...]; handler(req,res) for dynamic routes returns true if handled. */
 export function serve(routes, handler, { host = '127.0.0.1', port = 0 } = {}) {
@@ -25,9 +25,32 @@ export function serve(routes, handler, { host = '127.0.0.1', port = 0 } = {}) {
         if (!urlPath.startsWith(prefix)) continue;
         const rel = urlPath.slice(prefix.length) || 'index.html';
         const file = path.join(dir, rel);
-        if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) continue;
-        res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
-        fs.createReadStream(file).pipe(res);
+        if (!file.startsWith(dir)) continue;
+        const stat = fs.statSync(file, { throwIfNoEntry: false });
+        if (!stat?.isFile()) continue;
+        const type = MIME[path.extname(file)] || 'application/octet-stream';
+        const headers = { 'Content-Type': type, 'Cache-Control': 'no-store', 'Content-Length': stat.size };
+        // WebKit probes bytes 0-1 before it starts streaming an MP4.
+        if (type === 'video/mp4') {
+          headers['Accept-Ranges'] = 'bytes';
+          const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+          if (req.method === 'GET' && range && (range[1] || range[2])) {
+            const start = range[1] ? Number(range[1]) : Math.max(0, stat.size - Number(range[2]));
+            const end = range[1] && range[2] ? Math.min(stat.size - 1, Number(range[2])) : stat.size - 1;
+            if (start > end) {
+              res.writeHead(416, { 'Content-Range': 'bytes */' + stat.size });
+              res.end();
+              return;
+            }
+            res.writeHead(206, { ...headers, 'Content-Length': end - start + 1,
+              'Content-Range': `bytes ${start}-${end}/${stat.size}` });
+            fs.createReadStream(file, { start, end }).pipe(res);
+            return;
+          }
+        }
+        res.writeHead(200, headers);
+        if (req.method === 'HEAD') res.end();
+        else fs.createReadStream(file).pipe(res);
         return;
       }
       res.writeHead(404); res.end('not found');

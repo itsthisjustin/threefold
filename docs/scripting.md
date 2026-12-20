@@ -261,7 +261,7 @@ export default defineScript<{}, { paused: boolean }>({
 });
 ```
 
-`window.WINDOW_EVENT_RESIZED` provides `data.width` and `data.height`. After Hours waits for the next update to read `window.get_size()` and reposition the cards. The combat games clear held actions, pause the round and wait for an explicit resume. Each game controls its own simulation. Other scripts, clips and the engine clock can keep running.
+`window.WINDOW_EVENT_RESIZED` provides `data.width` and `data.height`. After Hours waits for the next update to read `window.get_size()` and reposition the score and touch controls. The skate and combat games clear held actions on focus loss, pause the round and wait for an explicit resume. Each game controls its own simulation. Other scripts, clips and the engine clock can keep running.
 
 ### Animation events
 

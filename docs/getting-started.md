@@ -53,7 +53,7 @@ Run `threefold list quickstarts --json` for the installed choices and controls. 
 | Quickstart | What you can play |
 |---|---|
 | `bellwether` (default) | Read a work order in the depot, restore the radio and file a report. See the [walkthrough](#2-try-bellwether). |
-| `skate` | After Hours. Swipe up for an ollie, left for a kickflip, right for a heelflip or down for a shove-it. Tap when prompted to catch the board. Land all four tricks, then tap to start a seeded line. Land the four called tricks in order. Mouse drags or arrow keys and Space also work. During practice, hold left and flick a second finger up on the right for a bonus 360 flip, or press V. |
+| `skate` | [After Hours](starters.md#after-hours). Ride a rooftop park for 90 seconds. Use WASD to steer and change speed, Space to jump, J/K/L/V for tricks, E to grind and Shift to manual. A controller and touch controls work too. Press P to pause or F to restart. |
 | `sidescroller` | Pixel Vale. Move with A/D or arrows. Jump with W, Up or Space, hold E or the mouse to attack and press Shift to dash. Clear both banks to open the seal. The default encounter has nine enemies. Tap to reveal the movement and action buttons. |
 | `wave_shooter` | Last Stop. Move with WASD or arrows. Click or tap to aim and shoot. Hold E or Space to target the nearest exposed zombie. Dodge with Shift, reload with R and collect supplies between two waves. Touch controls include a movement stick, Dodge, Reload and Fire. |
 | `railway` | Orchard Line. Tap the rocks or hold X to dig. Select the mill with A or the market with D. Space starts or brakes. Press C to ride or return to the map. Press W at the bridge for a star. Deliver three loads. The on-screen controls also work by touch. |

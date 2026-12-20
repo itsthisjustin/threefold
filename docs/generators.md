@@ -239,9 +239,9 @@ export default function display(options) {
 }
 ```
 
-`deck(options)` returns a group centered on the board. It is 0.86 m long on local X. Put the center 0.086 m above the ground for wheel contact. `width`, `concave` and `kick` are in meters.
+`deck(options)` returns a group centered on the board. It is 0.86 m long on local X. Put the center 0.086 m above the ground for wheel contact. `width`, `concave` and `kick` are in meters. Pass a Three.js texture as `gripMap` to print the top instead of the generated grip label. The underside still uses `printStyle`. After Hours uses its original falcon mural for the grip and two banks.
 
-`skyline(options)` returns a plan in a 2048 × 768 design space. Pass it to `skylineTexture(plan, { lights: 0.4 })` for a complete panorama, or add `layer: 0`, `1` or `2` for separate transparent layers from back to front. Window brightness and palette changes preserve the building layout. Add `extraSky: 512` to extend the canvas above the city for a portrait view. The default is zero, and the limit is 1280 additional rows. In After Hours each extra 256 rows add a meter to the top of the panel.
+`skyline(options)` returns a plan in a 2048 × 768 design space. Pass it to `skylineTexture(plan, { lights: 0.4 })` for a complete panorama, or add `layer: 0`, `1` or `2` for separate transparent layers from back to front. Window brightness and palette changes preserve the building layout. Add `extraSky: 512` to extend the canvas above the city for a portrait view. The default is zero, and the limit is 1280 additional rows. After Hours wraps the three building layers around the roof beneath a single sunset.
 
 `streetPlan(options)` returns the vehicle transforms, oriented boxes in `cover`, shop palette and tree placements. Pass that plan to `street(plan)` for the geometry and `streetLights(root, plan)` for the sky and sun. Use the same plan in gameplay props to match movement to the parked cars. The boxes describe positions in the street's local XZ plane.
 

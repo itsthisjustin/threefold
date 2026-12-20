@@ -14,10 +14,10 @@ export const quickstarts = {
       'scripts/inspection.ts', 'scripts/tray.ts', 'scripts/fuse.ts', 'scripts/receiver.ts'],
   },
   skate: {
-    controller: 'Use the D-pad for the four basic tricks and the top face button for a 360 flip. Tap the bottom button to catch or start a line. Back clears the card.',
+    controller: 'Steer and change speed with the left stick or D-pad. Bottom jumps or catches, left kickflips, right shoves and top locks onto a rail. Left bumper does a 360 flip, left trigger a heelflip and right bumper holds a manual. Click the left stick for a called line. Start pauses. Back restarts.',
     title: 'After Hours', view: 'hero',
-    controls: 'Flick up for an ollie, sideways for a flip or down for a shove-it. Tap to catch. For a bonus 360 flip, hold the left side and flick a second finger up on the right, or press V. Land the four basics to unlock the called line. Stamps save automatically. Arrows and Space also work. F restarts.',
-    files: ['scripts/skate.ts'],
+    controls: 'Ride with WASD or arrows. Space jumps or catches. J, K, L and V do a kickflip, heelflip, shove-it and 360 flip. Hold E near a rail to grind and Shift to manual. Link tricks in 90 seconds. G starts a called line after four basics. P pauses and F restarts. On touch, steer with the arrows, swipe for tricks and tap to jump or catch.',
+    files: ['scripts/skate.ts','scripts/skateMotion.ts','scripts/skateHud.ts','scripts/skateView.ts','skate/park.js','skate/paint.js','skate/hud.js','skate/falcon.jpg'],
   },
   sidescroller: {
     controller: 'Move with the left stick or D-pad. Use the bottom face button to jump, left to strike, right to dash and top to restart. Start pauses or resumes.',

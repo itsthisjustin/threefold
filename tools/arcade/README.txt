@@ -26,17 +26,18 @@ Pick a game
 Bellwether     Read the work order, restore the radio and file the report.
 Orchard Line   Dig out the tracks and deliver apples from the orchard.
 Pixel Vale     Fight your way across the broken bridge and open the seal.
-After Hours    Flick, catch and match the line. Try portrait mode on a phone.
+After Hours    Link flips, grinds and manuals in a 90-second rooftop run.
 Last Stop      Hold off two waves and resupply between them.
 
 Use All games to return to the menu. Press Escape to leave full screen.
 Open Controller guide under any game for the button layout. Use a controller
 with the browser's standard mapping and press a button to connect.
-Pixel Vale and Last Stop pause if the controller disconnects or the window
+After Hours, Pixel Vale and Last Stop pause if the controller disconnects or the window
 loses focus during play. Tap the icon or press P or Start to pause.
 Tap the center prompt or press P or Start to resume.
 Orchard Line and After Hours save progress locally. Return with the same
-browser and address to resume. Press F in either game to start over.
+browser and address to resume. F restarts either game. After Hours keeps
+your best score. Use H to hide the score and controls while you record.
 
 Credits
 -------
@@ -44,4 +45,4 @@ Credits
 ThreeFold by SoFriendly. See credits/ThreeFold.txt for the SDK license.
 Game runtime by the Defold Foundation. See https://defold.com/
 Geist fonts by The Geist Project Authors. See fonts/OFL.txt.
-Effects generated with ElevenLabs. See the individual files in credits/.
+See credits/ for the original artwork, synthesized sounds and ElevenLabs effects.

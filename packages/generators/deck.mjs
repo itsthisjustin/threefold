@@ -34,7 +34,7 @@ function sand(g, r, w, h, n) {
 // A pressed maple deck with rounded ends, a shallow concave and two kicks.
 // Sample the same surface for the grip, graphic and contrasting laminations.
 export function deck({ seed = 194, width = .224, kick = .043, concave = .007, printStyle = 'summit',
-  title = 'AFTER HOURS', gripLabel = 'AH / 04' } = {}) {
+  title = 'AFTER HOURS', gripLabel = 'AH / 04', gripMap } = {}) {
   if (!(width >= .18 && width <= .27 && kick >= 0 && kick <= .08 && concave >= 0 && concave <= .02))
     throw new RangeError('Deck width, kick or concave outside the supported dimensions');
   const b = builder(), r = rng(seed).child('deck');
@@ -44,7 +44,7 @@ export function deck({ seed = 194, width = .224, kick = .043, concave = .007, pr
   const words = title.trim().split(/\s+/);
   const top = words.shift();
   const bottom = words.join(' ');
-  const grip = print(1024, 256, (g) => {
+  const grip = gripMap ? new THREE.MeshStandardMaterial({ map: gripMap, roughness: .83 }) : print(1024, 256, (g) => {
     g.fillStyle = '#23242b';
     g.fillRect(0, 0, 1024, 256);
     sand(g, r, 1024, 256, 50000);
@@ -150,6 +150,11 @@ export function deck({ seed = 194, width = .224, kick = .043, concave = .007, pr
     b.add(new THREE.Mesh(geo, material));
   }
   surface(grip, (u, v) => point(u, v, 0.009), 16);
+  if (gripMap) {
+    // A narrow strip of exposed maple keeps a printed grip legible in flight.
+    const rim = new THREE.MeshStandardMaterial({ color: 0xffd36f, emissive: 0xc76618 });
+    for (const edge of [0, .96]) surface(rim, (u, v) => point(u, edge + .04 * v, .0095), 1);
+  }
   surface(graphic, (u, v) => point(u, v, -0.009), 16, true);
   for (const edge of [0, 1])
     for (const [lo, hi, m] of [

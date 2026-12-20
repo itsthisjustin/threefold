@@ -102,6 +102,32 @@ test('perspective effects are staged in the game with the meter before the final
   assert.throws(() => installPerspective({ project, effects: { missing: 2 } }), /Invalid effect/);
 });
 
+test('sun shadows can focus on gameplay without cropping a large scene', async () => {
+  const { deriveLighting, sunFrame } = await import('../packages/compiler/lighting.mjs');
+  const { normalize } = await import('threefold/scene');
+  const { compile } = await import('threefold/compiler');
+  const THREE = await import('three');
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(300, 10, 250), new THREE.MeshStandardMaterial());
+  mesh.add(new THREE.DirectionalLight());
+  const scene = compile(normalize(mesh, { id: 'shadow_bounds' }));
+  const automatic = deriveLighting(scene);
+  assert.ok(automatic.lighting.shadows.radius > 150);
+  const shadows = { center: [1, 2, -3], radius: 16 };
+  const result = deriveLighting(scene, { lighting: { shadows } });
+  assert.deepEqual(result.lighting.shadows, shadows);
+  assert.deepEqual(result.bounds, automatic.bounds);
+  assert.deepEqual(sunFrame(result.bounds, shadows), shadows);
+  assert.equal(deriveLighting(scene, { shadows: false, lighting: { shadows } }).lighting.shadows, undefined);
+  assert.equal(deriveLighting(scene, { lighting: { shadows: false } }).lighting.shadows, undefined);
+  for (const bad of [null, true, {}, { ...shadows, center: [1, 2] }, { ...shadows, center: [1, NaN, 3] },
+    { ...shadows, radius: 0 }, { ...shadows, radius: Infinity }]) {
+    const messages = [];
+    const invalid = deriveLighting(scene, { lighting: { shadows: bad } }, (...args) => messages.push(args));
+    assert.equal(invalid.lighting.shadows, undefined);
+    assert.ok(messages.some(([level, code]) => level === 'error' && code === 'shadow-frame'));
+  }
+});
+
 test('chest lamps compile without a viewmodel and reject conflicting light sources', async () => {
   const { deriveLighting } = await import('../packages/compiler/lighting.mjs');
   const { normalize } = await import('threefold/scene');

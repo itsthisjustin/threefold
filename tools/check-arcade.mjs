@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { waitForState } from '../packages/preview/tours/run.mjs';
-import { browserGesture } from '../packages/preview/tours/gesture.mjs';
+import { browserGesture, waitForHold } from '../packages/preview/tours/gesture.mjs';
 import { launch, serve, BRIDGE_SHIM } from '../packages/preview/automation/session.mjs';
 
 // An extracted archive can be checked with the exact same launch tests.
@@ -17,7 +17,7 @@ const checks = {
   bellwether: ['e', s => s.inputFocus === 'terminal' && s.objects.terminal.focused],
   railway: ['c', s => s.objects.engine.aboard],
   sidescroller: ['w', s => !s.objects.ranger.grounded && s.objects.ranger.active],
-  skate: ['ArrowUp', s => s.objects.deck.air && s.objects.deck.trick === 'ollie'],
+  skate: ['Space', s => s.objects.deck.air && s.objects.deck.trick === 'ollie'],
   wave_shooter: ['e', s => s.objects.survivor.shots > 0],
 };
 for (const name of ['README.txt','credits/ThreeFold.txt','fonts/OFL.txt', ...Object.keys(checks).map(id=>'credits/'+id+'.md')])
@@ -151,6 +151,18 @@ try {
       await desktop.mouse.up();
       await state();
       assert.equal((await state()).objects.deck.air,false,'a blurred swipe launched a trick');
+      await waitForState({run:state},{objects:{deck:{paused:true}}});
+      const frozen = await state();
+      assert.equal(frozen.sounds.rolling.paused,true);
+      await press('j');
+      assert.equal((await state()).objects.deck.remaining,frozen.objects.deck.remaining);
+      await press('p');
+      await waitForState({run:state},{objects:{deck:{paused:false}}});
+      await desktop.keyboard.down('d');
+      await waitForState({run:state},{objects:{deck:{method:'keys'}}});
+      await state();
+      await desktop.keyboard.up('d');
+      assert.ok((await state()).objects.deck.yaw > frozen.objects.deck.yaw,'skateboard did not turn');
     }
     await desktop.click('#back');
     console.log(id+' opened and responded to '+key);
@@ -168,7 +180,7 @@ try {
     const {rect,state,canvas} = await openGame(phone,id,true);
     const control = spec => browserGesture(phone,canvas,spec,
       async () => (await state()).clock,
-      () => waitForState({run:state}, spec.until, 2));
+      clock => waitForHold({run:state}, {timeout:2,...spec}, clock, waitForState));
     if (id === 'skate') {
       assert.ok(rect.height > rect.width && rect.height > 480, 'portrait game should fill most of the phone');
       const wait = deck => waitForState({run:state},{objects:{deck}},4);
@@ -180,6 +192,12 @@ try {
         await control({touch:[[.5,.5]]});
         await wait({air:false, landed:true, bonus:true});
         await checkPage(phone,portrait ? 'skate-bonus' : 'skate-rotated');
+        if(portrait){
+          const before=(await state()).objects.deck;
+          await control({touch:[[.30,.94]],seconds:.19});
+          const after=(await state()).objects.deck;
+          assert.ok(after.yaw>before.yaw && after.pop===before.pop,'the right arrow should only steer');
+        }
       }
     } else if (id === 'railway') {
       // Deliberately send both edges back to back. The synthesized mouse

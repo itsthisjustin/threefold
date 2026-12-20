@@ -95,7 +95,7 @@ export const display = {
 - `html5ScaleMode` accepts `fit`, `downscale_fit` and `stretch`. The first two preserve the canvas aspect ratio. The second scales down only. With `stretch`, the Defold renderer uses the new aspect ratio for the projection. Your script controls the field of view and the positions of labels and other game objects.
 - `highDpi` enables high-resolution drawing. `maxPixelRatio` caps the HTML5 pixel ratio when high DPI is on. These map to [Defold project settings](https://defold.com/manuals/project-settings/#scale-mode).
 - In TypeScript, read `const [width, height] = window.get_size()`. Recompute the camera and controls when the aspect changes. Skip zero-sized windows. Input `x` and `y` still use the logical 1280 × 720 coordinates. Divide by 1280 and 720 to get the normalized point. Correct for aspect when comparing drag distances on different axes.
-- See `scenes/scripts/skate.ts` for an example that repositions the trick cards, keeps the board framed and clears a gesture that was interrupted by rotation. Run the [phone-sized test](verification.md#testing-a-phone-viewport) to check the result in Defold.
+- After Hours repositions the score and controls in `scenes/scripts/skateHud.ts`, adjusts the chase camera in `skateView.ts` and clears interrupted gestures in `skate.ts`. Run the [phone-sized test](verification.md#testing-a-phone-viewport) to check the result in Defold.
 
 ## Camera picking and grid traversal
 

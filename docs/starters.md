@@ -31,12 +31,12 @@ Choose a game and open **Controller guide** under the canvas. Press a button to 
 | Bellwether | Walk with the left stick, look with the right and tune with D-pad left or right. | Bottom interacts or calls. Right toggles the chest light or exits inspection. | Hold the left shoulder to run. |
 | Orchard Line | D-pad left selects the mill, right selects the market and up sounds the whistle. | Hold left to dig. Bottom starts or brakes, top switches cameras and right restarts. | Disconnecting releases the dig control. |
 | Pixel Vale | Move with the left stick or D-pad. | Bottom jumps, left strikes, right dashes and top restarts. | Start pauses or resumes. |
-| After Hours | Use the D-pad in the direction of a flick. | Bottom catches or starts a called line. Top launches a 360 flip. | Back clears the card. |
+| After Hours | Steer and change speed with the left stick or D-pad. | Bottom jumps or catches, left kickflips, right shoves and top grinds. | Left bumper does a 360 flip, left trigger a heelflip and right bumper a manual. Start pauses and Back restarts. |
 | Last Stop | Move with the left stick or D-pad. Point the right stick to aim and fire at exposed enemies. | Bottom fires at the closest exposed target, left reloads, right dodges and top restarts. | Start pauses or resumes. |
 
 The games switch prompts as you move between keyboard, touch and controller input. [inputMethod](scripting.md#switching-control-prompts) filters idle stick movement and duplicate mouse events. In Bellwether, point at an object to see an action. The terminal and receiver keep their own controls while you inspect them.
 
-Pixel Vale, Last Stop, Bellwether and Orchard Line draw a four-dot diagram for each face button. The colored dot marks the button to press. Disconnecting a controller pauses an active fight. Every game includes a [controller walkthrough](verification.md#testing-controller-input) you can run without a physical controller.
+Pixel Vale, Last Stop, Bellwether and Orchard Line draw a four-dot diagram for each face button. The colored dot marks the button to press. Disconnecting a controller pauses an active fight or skate run. Every game includes a [controller walkthrough](verification.md#testing-controller-input) you can run without a physical controller.
 
 ## Bellwether
 
@@ -107,22 +107,42 @@ threefold tour starter.sidescroller --tour crossing --set foes=12 --set gap=92 -
 
 ## After Hours
 
-Flick the board, then tap as the deck levels out. Land all four tricks and tap to begin a called line. Match the four calls in order.
+Ride a board through a rooftop park at sunset. You have 90 seconds from your first move to beat your best score. Steer freely between six banks and seven rails. The board coasts when you let go and carves back into the park at the outer lip.
 
-- **Flick up** for an ollie, **left** for a kickflip, **right** for a heelflip and **down** for a shove-it.
-- **For a 360 flip**, hold the left side of the board with one finger during practice. Place a second finger on the right, flick it upward and release it first. Lift your other finger and tap to catch. This earns a bonus stamp.
-- **On desktop**, drag and click with the mouse or use the arrow keys to flick and **Space** to catch. Press **V** to launch a 360 flip. **F** restarts.
+| Action | Keyboard | Xbox layout | Touch |
+|---|---|---|---|
+| Steer | A and D or left and right | Left stick or D-pad | Hold either arrow |
+| Accelerate or brake | W and S or up and down | Left stick or D-pad up and down | Coast or hold both arrows to brake |
+| Ollie or catch | Space | A | Tap or swipe up |
+| Kickflip or heelflip | J or K | X or LT | Swipe left or right |
+| Shove-it | L | B | Swipe down |
+| 360 flip | V | LB | Pin the left side and flick a second finger up on the right |
+| Grind | E | Y | Hold Grind near a rail |
+| Manual | Hold Shift | Hold RB | Hold Manual |
+| Start a called line | G | Click the left stick | Tap the line prompt |
+| Pause or resume | P | Start | Tap the pause icon or the paused panel |
+| Restart | F | Back | Tap after time runs out |
+| Toggle the HUD for recording | H | Click the right stick | Touch restores the controls |
 
-The game saves your card after a landing. Each seed has its own card. If you close the game mid-flip, you return to the last saved card and the same call in the line.
+### Try a first run
 
-Rotating the phone or switching away cancels a swipe in progress. The [responsive layout](components.md#responsive-layouts) keeps your stamps. In portrait, the labels below the board show where to hold and flick. Run `threefold tour starter.skate --tour fingerboard --viewport 390x844` to test it.
+1. Kickflip and steer slightly right toward the orange rail. Hold Grind as the wheels come down. Once the board locks on, release Grind. Steer off, brake, jump out or ride to the end.
+2. Jump into a 360 flip. Tap the catch button once the board has rotated for 50 extra points. Hold Manual as you land to keep the combo alive. Release before the balance meter fills. Pressing forward gives you more time.
+3. Pop a heelflip on the uphill face and clear the far side of the ramp for a transfer. Let the board roll on its wheels to bank the points. Each link adds to the multiplier. A late flip or a lost manual costs the unbanked combo.
+
+Land an ollie, both flips and a shove-it to fill the four stamps below the score. Start a called line and land the four tricks in the displayed order. A wrong trick or a bail sends you back to the first call. A 360 flip earns a separate bonus stamp. With touch, keep the first finger down until the flicking finger lifts. Mouse drags also work for single-finger tricks.
+
+The best score, stamps and called line progress save locally per seed. A restart clears the card and keeps the best score. Losing focus or disconnecting a controller pauses a run. Rotating the screen cancels unfinished gestures.
 
 ### The deck and gestures
 
-- `gen.deck` shapes the board and trucks. `gen.skyline` generates the city. Change `printStyle`, `sky`, `density` or `seed`. The seed also selects the trick order.
-- `scripts/skate.ts` tracks gestures, airtime, catches and line progress. The `ollie` and `flip` tours exercise touch and timing. `line` completes the sequence. `fingerboard` checks a cancelled two-finger gesture and a successful bonus catch. `persistence` reopens the game during a trick, resumes the called line and checks that a restart clears the card.
+- In `scenes/skate/park.js`, edit `course` to move a ramp or rail. The same dimensions drive the geometry, wheel contact and camera clearance. `gen.deck` shapes the board and trucks. `gen.skyline` generates the city. Change `printStyle`, `sky`, `density` or `seed`. The seed also selects the trick order.
+- In `scenes/scripts/`, `skateMotion.ts` contains the movement and scoring rules. `skate.ts` handles input, audio and saves. `skateView.ts` follows the board and `skateHud.ts` positions the controls.
+- The `controller` tour links a kickflip, grind, 360 flip and manual. `recovery` attempts a late trick and recovers from the bail. `fingerboard` exercises two-finger gestures. `line` tests the sequence and `persistence` checks the best score and stamps across reloads.
 
 ```bash
+threefold tour starter.skate --tour controller
+threefold tour starter.skate --tour fingerboard --viewport 390x844
 threefold tour starter.skate --tour line --set seed=17 --set printStyle=tide --set sky=midnight
 ```
 

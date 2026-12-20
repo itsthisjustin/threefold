@@ -1,374 +1,356 @@
-import { inputMethod, InputMethod } from 'threefold/stdlib/input';
-import { setFrame } from 'threefold/stdlib/atlas';
-import { defineScript, object, meshes, save, setCamera, setEnabled, playSound, Obj } from 'threefold/runtime';
-import { pickingFrame, screenPoint } from 'threefold/stdlib/picking';
+import { defineScript, Obj, emit, save, pauseSound, playSound, setSoundVolume } from 'threefold/runtime';
 import { pointerInput, Contact } from 'threefold/stdlib/pointer';
+import { inputMethod } from 'threefold/stdlib/input';
+import { stickInput } from 'threefold/stdlib/stick';
+import { Park, rider, advance, start, names, pop } from './skateMotion';
+import { Stats, Panel, inside, placePanels, initPanels, hud } from './skateHud';
+import { follow, pose } from './skateView';
 
-const tricks = ['ollie', 'kickflip', 'heelflip', 'shove', 'tre'];
+type Deck = Obj<{ park: Park; labels: Panel[]; line: number[] }, Stats>;
 const pointer = pointerInput();
 const method = inputMethod();
-const prompts = ['ready', 'air', 'catch_now', 'caught', 'miss', 'land', 'complete', 'start_line', 'broken', 'done', 'perfect', 'pin', 'flick', 'retry_pin', 'tre_land'];
-type Label = { id:string; x:number; y:number; w:number; depth:number; prompts:boolean };
-type Deck = Obj<{ line:number[]; labels:Label[]; view:{eye:number[]; target:number[]; fov:number} },
-  { method:InputMethod; stamps:boolean[]; portrait:boolean; bonus: boolean; pinned: boolean; loaded: boolean; challenge: boolean; progress: number; breaks: number; catchable: boolean; perfect: boolean; air: boolean; trick: string; landed: boolean; score: number }>;
-let startX = 0,
+const stick = stickInput(hash('steerLeft'), hash('steerRight'), hash('slow'), hash('fast'));
+const pad = { left: false, right: false, grind: false, manual: false };
+let left = false,
+  right = false,
+  forward = false,
+  brake = false,
+  grind = false,
+  manual = false;
+let tracking = false,
+  finger = 0,
+  startX = 0,
   startY = 0,
-  tracking = false,
-  primary = 0,
-  rear = 0, front = 0, tailX = 0, tailY = 0, noseY = 0,
-  time = 0,
-  index = 0,
-  caught = false,
-  catchTime = 0,
-  landing = 0,
-  lean = 0;
-let aspect = 0, resized = false;
-const vec = (p:number[]) => vmath.vector3(p[0],p[1],p[2]);
+  rear = 0,
+  front = 0,
+  nose = 0,
+  pulled = false;
+let aspect = 0,
+  resize = true;
+let rollGain = 0,
+  railGain = 0;
 
-// The board keeps its horizontal framing on phones. Reflow the trick
-// cards on a second row and leave the lower quarter free for the thumbs.
-function layout(self:Deck) {
-  const [width,height] = window.get_size();
-  resized = width <= 0 || height <= 0;
-  if (resized || aspect === width/height) return;
-  if (aspect > 0) cancelGesture(self);
-  aspect = width/height;
-  const narrow = aspect < 1.18;
-  self.state.portrait = aspect < 1;
-  const view = self.props.view;
-  const tangent = math.tan(math.rad(view.fov)/2);
-  const fov = 2*math.atan(tangent*math.max(1,1.52/aspect));
-  const camera = {eye:vec(view.eye), target:vec(view.target), fov};
-  setCamera(camera);
-  const lens = pickingFrame(camera,aspect);
-  for (const label of self.props.labels) {
-    const node = object(label.id)!;
-    let u = label.x/1280, v = 1-label.y/720;
-    let size = math.min(1,aspect*720/1280);
-    if (narrow) {
-      const unit = math.min(1/720,aspect/640);
-      size = math.min(1.16,590/label.w)*720*unit;
-      if (label.y < 100) {
-        if (label.x < 550) {
-          u = label.x < 250 ? .245 : .715;
-          v = 1-58*unit;
-        } else {
-          u = .143 + (label.x-646)/151*.238;
-          v = 1-124*unit;
-          size = .99*720*unit;
-        }
-      } else if (label.id === 'left_pad' || label.id === 'right_pad') {
-        u = label.id === 'left_pad' ? .255 : .745;
-        v = .113;
-      } else v = self.state.portrait ? math.min(.26, .32-.12*aspect) : .095;
-    }
-    const p = screenPoint(lens,u,v,label.depth);
-    go.set_position(vmath.vector3(p.x,p.y,p.z),node.go);
-    go.set_scale(size*lens.height/(2*tangent),node.go);
+function pauseLoops(paused: boolean) {
+  for (const track of ['rolling', 'grinding', 'rooftop']) pauseSound(track, paused);
+}
+function rideSound(s: Stats, dt: number) {
+  const rolling = s.active && !s.done && s.bail === 0 && !s.air && !s.grinding;
+  const roll = rolling ? s.speed * 0.032 : 0,
+    rail = s.grinding && !s.done ? 0.46 : 0;
+  const fade = math.min(1, dt * 22);
+  if (roll !== rollGain) {
+    rollGain = math.abs(roll - rollGain) < 0.001 ? roll : rollGain + (roll - rollGain) * fade;
+    setSoundVolume('rolling', rollGain);
   }
-  updatePrompts(self);
-  goals(self);
-}
-
-function updatePrompts(self:Deck) {
-  const next = method.read(self.state.portrait ? 'touch' : 'keys');
-  if (next === self.state.method) return;
-  self.state.method = next;
-  const row = next === 'keys' ? 0 : next === 'touch' ? 1 : 2;
-  for (const label of self.props.labels) {
-    if (label.prompts) setFrame(meshes(object(label.id)!)[0].url, 1, 3, row, 0);
-  }
-  pads(self);
-}
-
-function pads(self:Deck) {
-  const show = self.state.portrait && self.state.method === 'touch' && !self.state.air && self.state.score < 4 && !self.state.challenge;
-  setEnabled(object('left_pad')!,show);
-  setEnabled(object('right_pad')!,show);
-}
-function prompt(id: string) {
-  for (const name of prompts) setEnabled(object(name)!, name === id);
-}
-function goals(self: Deck) {
-  pads(self);
-  const bonus = !self.state.challenge && !self.state.bonus;
-  setEnabled(object('bonus')!, bonus);
-  setEnabled(object('tre_stamp')!, !self.state.challenge && self.state.bonus);
-  for (let i = 0; i < 4; i++) {
-    setEnabled(object('goal' + i)!, self.state.challenge && i === self.state.progress);
-    setEnabled(object('stamp' + i)!, self.state.stamps[i]);
+  if (rail !== railGain) {
+    railGain = math.abs(rail - railGain) < 0.001 ? rail : railGain + (rail - railGain) * fade;
+    setSoundVolume('grinding', railGain);
   }
 }
-function reset(self: Deck) {
-  aspect = 0;
+
+function release(s: Stats) {
+  tracking = pulled = s.pinned = false;
+  pad.left = pad.right = pad.grind = pad.manual = false;
   pointer.clear();
-  self.state.pinned = self.state.loaded = self.state.bonus = false;
-  self.state.progress = self.state.breaks = 0;
-  self.state.challenge = self.state.catchable = self.state.perfect = false;
-  self.state.air = false;
-  self.state.trick = '';
-  self.state.score = 0;
-  self.state.landed = false;
-  time = 0;
-  tracking = false;
-  caught = false;
-  lean = landing = 0;
-  go.set_position(self.base_pos, self.go);
-  go.set_rotation(self.base_rot, self.go);
-  go.set_scale(1, object('contact')!.go);
-  self.state.stamps = [false,false,false,false];
-  layout(self);
-  prompt('ready');
 }
-function restart(self: Deck) {
-  reset(self);
-  save();
+function stopInput(s: Stats) {
+  release(s);
+  left = right = forward = brake = grind = manual = false;
+  stick.clear();
+}
+function layout(self: Deck) {
+  const [w, h] = window.get_size();
+  resize = w <= 0 || h <= 0;
+  if (resize || w / h === aspect) return;
+  release(self.state);
+  aspect = w / h;
+  self.state.portrait = aspect < 1;
+  self.state.method = method.read(aspect < 1 ? 'touch' : 'keys');
+  placePanels(self.props.labels, aspect, self.state.method === 'touch');
 }
 
-// The stamp card and line position survive closing the game. Camera, finger
-// contacts and any pending trick always start fresh at the new screen size.
+function reset(self: Deck, initial = false) {
+  const best = initial ? 0 : self.state.best;
+  self.state = {
+    ...rider(self.props.park),
+    best,
+    method: 'keys',
+    paused: false,
+    portrait: false,
+    clean: false,
+    stamps: [false, false, false, false],
+    score: 0,
+    bonus: false,
+    progress: 0,
+    breaks: 0,
+    challenge: false,
+    pinned: false,
+  };
+  stopInput(self.state);
+  aspect = 0;
+  layout(self);
+  pose(self.go, self.state, self.props.park);
+  follow(self.state, self.props.park, aspect, 0);
+  hud(self.state, self.props.line, pad);
+  rideSound(self.state, 1);
+  if (!initial) {
+    pauseLoops(false);
+    save();
+  }
+}
+
 function resume(self: Deck) {
   const s = self.state;
-  if (!s.stamps || s.stamps.length !== 4 || typeof s.progress !== 'number' ||
-      s.progress < 0 || s.progress > 4 || s.progress !== math.floor(s.progress)) return reset(self);
-  s.score = s.challenge ? 4 : 0;
-  if (!s.challenge) for (const stamped of s.stamps) if (stamped) s.score++;
-  goals(self);
-  prompt(s.challenge ? (s.progress === 4 ? 'done' : 'start_line') : s.score === 4 ? 'complete' : 'ready');
+  if (typeof s.best !== 'number' || s.best < 0 || s.best > 9999999 || s.best !== math.floor(s.best))
+    s.best = 0;
+  if (
+    !s.stamps ||
+    s.stamps.length !== 4 ||
+    typeof s.progress !== 'number' ||
+    s.progress < 0 ||
+    s.progress > 4 ||
+    s.progress !== math.floor(s.progress)
+  ) {
+    s.stamps = [false, false, false, false];
+    s.progress = 0;
+  }
+  s.score = 0;
+  for (let i = 0; i < 4; i++) {
+    s.stamps[i] = s.stamps[i] === true;
+    if (s.stamps[i]) s.score++;
+  }
+  s.bonus = s.bonus === true;
+  s.challenge = s.challenge === true && s.score === 4;
+  if (!s.challenge) s.progress = 0;
 }
 
-function launch(self: Deck, trick: number) {
-  tracking = false;
-  index = trick;
-  const s = self.state;
-  s.pinned = s.loaded = false;
-  s.trick = tricks[index];
-  s.air = true;
-  pads(self);
-  s.catchable = s.perfect = s.landed = false;
-  time = landing = 0;
-  caught = false;
-  playSound('pop', { speed: 1 + index * .025 });
-  prompt('air');
+function pause(s: Stats, on: boolean) {
+  if (s.done) return;
+  s.paused = on;
+  stopInput(s);
+  pauseLoops(on);
 }
-const duration = 1.55;
-function tilt(self: Deck, angle: number) {
-  landing = 0;
-  lean = angle;
-  go.set_rotation(vmath.quat_rotation_z(angle), self.go);
-  go.set_position(self.base_pos.add(vmath.vector3(0, .245 * math.sin(angle), 0)), self.go);
+function line(s: Stats) {
+  if (s.score === 4 && !s.air && !s.done && !s.paused && (!s.challenge || s.progress === 4)) {
+    s.challenge = true;
+    s.progress = 0;
+    save();
+  }
 }
-
-// A tap has a different job while airborne, between rounds and at rest.
-function tap(self: Deck): boolean {
+function trick(self: Deck, index: number) {
   const s = self.state;
-  if (s.air) {
-    if (s.catchable) {
-      s.catchable = false;
-      caught = true;
-      catchTime = time;
-      s.perfect = math.abs(time / duration - .72) < .077;
-      playSound('catch', { speed: s.perfect ? 1.19 : 1 });
-      prompt(s.perfect ? 'perfect' : 'caught');
+  if (s.paused || s.done) return;
+  const perfect = s.perfect;
+  if (pop(self.props.park, s, index)) playSound('pop', { speed: 1 + index * 0.025 });
+  else if (!perfect && s.perfect) playSound('catch', { speed: 1.14 });
+}
+function landed(self: Deck, completed: boolean) {
+  const s = self.state;
+  playSound('wheels', { speed: s.perfect ? 1.08 : 1 });
+  if (!completed) return;
+  const i = names.indexOf(s.lastTrick);
+  if (i < 0) return;
+  if (i === 4 && !s.bonus) {
+    s.bonus = true;
+    save();
+  }
+  if (i < 4 && !s.stamps[i]) {
+    s.stamps[i] = true;
+    s.score++;
+    save();
+  } else if (s.challenge && s.progress < 4) {
+    if (i === self.props.line[s.progress]) s.progress++;
+    else {
+      s.progress = 0;
+      s.breaks++;
     }
-    return true;
-  }
-  if (s.progress === 4) { restart(self); return true; }
-  if (s.score !== 4 || s.challenge) return false;
-  s.challenge = true;
-  s.stamps = [false,false,false,false];
-  save();
-  goals(self);
-  prompt('start_line');
-  return true;
-}
-
-function release(self: Deck) {
-  self.state.pinned = self.state.loaded = tracking = false;
-  if (!self.state.air) tilt(self, 0);
-}
-
-function cancelGesture(self: Deck) {
-  pointer.clear();
-  if (tracking || self.state.pinned) {
-    release(self);
-    prompt('ready');
+    save();
   }
 }
 
-function twoFingers(self: Deck, contacts: Contact[]) {
+// The lower corners steer and balance. The open middle still accepts a
+// one-finger flick or a two-finger tail hold and nose flick for a 360 flip.
+function gestures(self: Deck, points: Contact[]) {
   const s = self.state;
-  if (!s.pinned) {
-    const a = contacts[0], b = contacts[1];
-    if (a.released || b.released || (!a.pressed && !b.pressed)) return;
-    const tail = a.x < b.x ? a : b, nose = a.x < b.x ? b : a;
-    if (tail.x >= 640 || nose.x < 640 || nose.x - tail.x < 160) return;
-    tracking = false;
-    s.pinned = true;
-    rear = tail.id;
-    front = nose.id;
-    tailX = tail.x;
-    tailY = tail.y;
-    noseY = nose.y;
-    prompt('pin');
+  const free: Contact[] = [];
+  pad.left = pad.right = pad.grind = pad.manual = false;
+  for (const p of points) {
+    if (p.pressed && s.done) {
+      reset(self);
+      return;
+    }
+    if (p.pressed && (inside('pause', p.x, p.y) || (s.paused && inside('overlay', p.x, p.y)))) {
+      pause(s, !s.paused);
+      return;
+    }
+    if (p.pressed && s.score === 4 && inside('goal', p.x, p.y)) {
+      line(s);
+      return;
+    }
+    if (s.paused || s.done) continue;
+    if (s.method === 'touch' && inside('turnL', p.x, p.y)) pad.left = !p.released;
+    else if (s.method === 'touch' && inside('turnR', p.x, p.y)) pad.right = !p.released;
+    else if (s.method === 'touch' && inside('railBtn', p.x, p.y)) pad.grind = !p.released;
+    else if (s.method === 'touch' && inside('manualBtn', p.x, p.y)) pad.manual = !p.released;
+    else free.push(p);
   }
-  // Defold can reorder contacts when a finger is lifted. Follow IDs.
-  let tail: Contact | undefined, nose: Contact | undefined;
-  for (const p of contacts) {
-    if (p.id === rear) tail = p;
-    if (p.id === front) nose = p;
-  }
-  if (!tail || !nose || (tail.released && !nose.released) ||
-      math.abs(tail.x - tailX) > 126 || math.abs(tail.y - tailY) > 112) {
-    release(self);
-    prompt('retry_pin');
+  if (s.pinned || free.length >= 2) {
+    if (!s.pinned) {
+      const a = free[0],
+        b = free[1];
+      const tail = a.x < b.x ? a : b,
+        t = a.x < b.x ? b : a;
+      if (tail.x >= 640 || t.x < 640 || tail.released || t.released || (!tail.pressed && !t.pressed)) return;
+      tracking = pulled = false;
+      s.pinned = true;
+      rear = tail.id;
+      front = t.id;
+      startX = tail.x;
+      startY = tail.y;
+      nose = t.y;
+    }
+    let tail: Contact | undefined, t: Contact | undefined;
+    for (const p of free) {
+      if (p.id === rear) tail = p;
+      if (p.id === front) t = p;
+    }
+    if (
+      !tail ||
+      !t ||
+      (tail.released && !t.released) ||
+      math.abs(tail.x - startX) > 132 ||
+      math.abs(tail.y - startY) > 112
+    ) {
+      s.pinned = false;
+      return;
+    }
+    pulled = t.y - nose > 84;
+    if (t.released) {
+      s.pinned = false;
+      if (pulled) trick(self, 4);
+    }
     return;
   }
-  const lift = math.max(0, nose.y - noseY);
-  tilt(self, .07 + math.min(.24, lift * .001));
-  if (s.loaded !== (lift > 90)) {
-    s.loaded = lift > 90;
-    prompt(s.loaded ? 'flick' : 'pin');
-  }
-  if (nose.released) {
-    if (s.loaded) launch(self, 4);
-    else { release(self); prompt('retry_pin'); }
-  }
-}
-
-function handlePointers(self: Deck, contacts: Contact[]) {
-  const s = self.state;
-  if (s.pinned || (contacts.length >= 2 && !s.air && s.score < 4 && !s.challenge))
-    return twoFingers(self, contacts);
-  for (const action of contacts) {
-    const x = action.x, y = action.y;
-    if (action.pressed) {
-      if (tap(self)) return;
-      if (tracking) continue;
-      landing = lean = 0;
-      primary = action.id;
-      startX = x;
-      startY = y;
+  for (const p of free) {
+    if (p.pressed) {
       tracking = true;
+      finger = p.id;
+      startX = p.x;
+      startY = p.y;
     }
-    if (!tracking || action.id !== primary) continue;
-    // Defold reports logical coordinates, even when the canvas is tall.
-    const dx = x - startX, dy = (y - startY) * (16/9) / aspect;
-    if (!action.released) {
-      tilt(self, math.min(.24, math.sqrt(dx * dx + dy * dy) * .00072));
-    } else if (dx * dx + dy * dy < 44 * 44) {
-      release(self);
-    } else {
-      launch(self, math.abs(dx) > math.abs(dy) ? (dx < 0 ? 1 : 2) : dy > 0 ? 0 : 3);
+    if (tracking && p.id === finger && p.released) {
+      tracking = false;
+      const dx = p.x - startX,
+        dy = ((p.y - startY) * 1280) / (720 * aspect);
+      if (math.max(math.abs(dx), math.abs(dy)) < 65) trick(self, 0);
+      else trick(self, math.abs(dx) > math.abs(dy) ? (dx < 0 ? 1 : 2) : dy > 0 ? 0 : 3);
     }
   }
 }
 
-export default defineScript<Deck['props'], Deck['state']>({
-  persist: ['stamps','bonus','challenge','progress','breaks'],
-  init(self) { method.reset(); reset(self); },
+export default defineScript<Deck['props'], Stats>({
+  persist: ['best', 'stamps', 'bonus', 'progress', 'challenge'],
+  init(self) {
+    method.reset();
+    initPanels(self.props.labels);
+    reset(self, true);
+  },
   onLoad: resume,
   onInput(self, key, action) {
     const s = self.state;
-    if (key === hash('unplug')) return method.reset();
-    method.push(action);
-    if (key === hash('use') || key === hash('fingers')) return pointer.push(action);
-    if (!action.pressed) return;
-    if (key === hash('restart')) return restart(self);
-    if (key === hash('catch')) { tap(self); return; }
-    if (s.pinned || s.air || (s.score === 4 && !s.challenge) || s.progress === 4) return;
-    for (let i = 0; i < (s.challenge ? 4 : tricks.length); i++) {
-      if (key === hash(tricks[i])) { lean = .16; launch(self, i); return; }
+    if (key === hash('unplug')) {
+      method.reset();
+      if (s.active) pause(s, true);
+      else stopInput(s);
+      return;
     }
+    method.push(action);
+    if (action.touch) s.clean = false;
+    if (key === hash('restart') && action.pressed) return reset(self);
+    if (key === hash('fingers') || key === hash('use')) return pointer.push(action);
+    if (key === hash('pause') && action.pressed) return pause(s, !s.paused);
+    if (s.done || s.paused) return;
+    if (key === hash('clean') && action.pressed) {
+      s.clean = !s.clean;
+      return;
+    }
+    if (stick.push(key, action.value)) return;
+    if (key === hash('left')) left = !action.released;
+    if (key === hash('right')) right = !action.released;
+    if (key === hash('push')) forward = !action.released;
+    if (key === hash('brake')) brake = !action.released;
+    if (key === hash('grind')) grind = !action.released;
+    if (key === hash('manual')) manual = !action.released;
+    if (!action.pressed) return;
+    if (key === hash('line')) return line(s);
+    for (let i = 0; i < names.length; i++) if (key === hash(names[i])) return trick(self, i);
   },
-  onInputFocus(self, active) { if (!active) cancelGesture(self); },
+  onInputFocus(self, active) {
+    if (!active) stopInput(self.state);
+  },
   onWindow(self, event) {
-    if (event === window.WINDOW_EVENT_RESIZED) resized = true;
-    if (event === window.WINDOW_EVENT_FOCUS_LOST || event === window.WINDOW_EVENT_ICONIFIED) cancelGesture(self);
+    if (event === window.WINDOW_EVENT_RESIZED) resize = true;
+    if (event === window.WINDOW_EVENT_FOCUS_LOST || event === window.WINDOW_EVENT_ICONIFIED) {
+      if (self.state.active) pause(self.state, true);
+      else stopInput(self.state);
+    }
   },
   update(self, dt) {
-    if (resized) layout(self);
+    if (resize) layout(self);
     if (aspect === 0) return;
-    updatePrompts(self);
-    const s = self.state;
-    const input = pointer.read();
-    if (input) handlePointers(self, input.contacts);
-    if (!s.air) {
-      if (landing <= 0) return;
-      landing = math.max(0, landing - dt);
-      const u = 1 - landing / 0.32;
-      // A missed catch rolls over the front truck. A clean one barely rebounds.
-      const rock = (caught ? 0.04 : -0.21) * math.sin(2 * math.pi * u) * (1 - u) * (1 - u);
-      const bounce = (caught ? 0.012 : 0.035) * math.sin(math.pi * u) * (1 - u);
-      go.set_rotation(vmath.quat_rotation_z(rock), self.go);
-      go.set_position(self.base_pos.add(vmath.vector3(0, bounce + 0.245 * math.abs(math.sin(rock)), 0)), self.go);
-      return;
+    const next = method.read(self.state.portrait ? 'touch' : 'keys');
+    if (next !== self.state.method) {
+      self.state.method = next;
+      placePanels(self.props.labels, aspect, next === 'touch');
     }
-    const previous = time;
-    time += dt;
-    const t = math.min(1, time / duration);
-    if (previous < 0.55 * duration && t >= 0.55) {
-      s.catchable = true;
-      prompt('catch_now');
-    }
-    // Carry angular velocity through the apex and ease into the grip-side catch.
-    const phase = math.min(1, t / 0.71);
-    const turn = phase * phase * (3 - 2 * phase) * math.pi * 2;
-    // A catch levels the board for landing. An uncaught deck rocks onto
-    // the front truck, then settles back onto all four wheels.
-    const level = caught ? math.min(1, (time - catchTime) / 0.22) : 0;
-    const settle = 1 - level * level * (3 - 2 * level);
-    const pitch = math.sin(t * math.pi * 2) * 0.32 * settle + lean * math.max(0, 1 - t * 6);
-    const roll = index === 1 || index === 4 ? -turn : index === 2 ? turn : 0;
-    const spin = index === 3 || index === 4 ? turn : 0;
-    go.set_rotation(
-      vmath.quat_rotation_y(spin).mul(vmath.quat_rotation_z(pitch)).mul(vmath.quat_rotation_x(roll)),
-      self.go,
-    );
-    const height = (index === 4 ? 1.13 : 1.08) * t * (1 - t);
-    const contact = object('contact')!;
-    go.set_scale(vmath.vector3(1 - height, 1, 1 - height * 1.6), contact.go);
-    go.set_rotation(vmath.quat_rotation_y(spin), contact.go);
-    go.set_position(
-      self.base_pos.add(
-        vmath.vector3(0, height + 0.245 * math.sin(lean) * math.max(0, 1 - t * 6), 0),
-      ),
-      self.go,
-    );
-    if (t < 1) return;
-    s.air = false;
-    landing = 0.32;
-    s.landed = caught;
-    s.catchable = false;
-    playSound(caught ? 'wheels' : 'bail', { speed: s.perfect ? 1.1 : 1 });
-    if (index === 4) {
-      if (caught && !s.bonus) { s.bonus = true; save(); }
-      goals(self);
-      prompt(caught ? 'tre_land' : 'miss');
-      return;
-    }
-    if (s.challenge) {
-      const correct = caught && index === self.props.line[s.progress];
-      if (correct) {
-        s.stamps[index] = true;
-        s.progress++;
-      } else {
-        s.breaks++;
-        s.progress = 0;
-        s.stamps = [false,false,false,false];
+    const fingers = pointer.read();
+    if (fingers) gestures(self, fingers.contacts);
+    const s = self.state,
+      park = self.props.park,
+      axis = stick.read(0.14);
+    if (!s.paused && !s.done) {
+      const input = {
+        turn: axis.x !== 0 ? axis.x : (right || pad.right ? 1 : 0) - (left || pad.left ? 1 : 0),
+        push: axis.y !== 0 ? axis.y : (forward ? 1 : 0) - (brake || (pad.left && pad.right) ? 1 : 0),
+        grind: grind || pad.grind,
+        manual: manual || pad.manual,
+      };
+      if (input.turn !== 0 || input.push > 0 || input.grind || input.manual) start(s);
+      const lands = s.lands,
+        completed = s.trickLands,
+        bails = s.bails,
+        rails = s.grinds,
+        points = s.points,
+        air = s.air;
+      // Bound each contact test even when a browser frame is slow.
+      const count = math.max(1, math.ceil(dt * 90));
+      for (let i = 0; i < count && dt > 0; i++) advance(park, s, input, dt / count);
+      if (s.lands > lands) landed(self, s.trickLands > completed);
+      if (s.bails > bails) {
+        playSound('bail');
+        if (s.challenge && s.progress < 4) {
+          s.progress = 0;
+          s.breaks++;
+          save();
+        }
+        emit(self, 'bail');
       }
-      save();
-      goals(self);
-      prompt(s.progress === 4 ? 'done' : correct ? 'land' : 'broken');
-      return;
+      if (s.grinds > rails) {
+        playSound('catch', { speed: 0.78 });
+        emit(self, 'grind');
+      }
+      if (s.points > points) {
+        if (s.points > s.best) {
+          s.best = s.points;
+          save();
+        }
+        emit(self, 'banked', { points: s.last });
+      }
+      if (!air && s.air && s.index < 0) playSound('pop', { speed: 0.87, volume: 0.53 });
+      pose(self.go, s, park);
     }
-    if (caught && !s.stamps[index]) {
-      s.stamps[index] = true;
-      s.score++;
-      save();
-      setEnabled(object('stamp' + index)!, true);
-    }
-    pads(self);
-    prompt(s.score === 4 ? 'complete' : caught ? 'land' : 'miss');
+    follow(s, park, aspect, s.paused || s.done ? 0 : dt);
+    if (!s.paused) rideSound(s, dt);
+    hud(s, self.props.line, pad);
   },
 });

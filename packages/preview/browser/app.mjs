@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { previewClips } from './clips.mjs';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { applyBoxUVs, applyWorldUVs, uvModeFor } from '/packages/scene/uv.mjs';
-import { autoViews } from '/packages/compiler/lighting.mjs';
+import { autoViews, sunFrame } from '/packages/compiler/lighting.mjs';
 import { stage, needsStage } from '/packages/authoring/stage.mjs';
 
 const hud = document.getElementById('hud');
@@ -97,17 +97,20 @@ scene.traverse((o) => {
 
 // --- lights: as authored; shadows only from the sun (like the Defold renderer)
 const bounds = stageFrame ? stageFrame.clone() : new THREE.Box3().setFromObject(scene);
-const center = bounds.getCenter(new THREE.Vector3());
-const radius = bounds.getSize(new THREE.Vector3()).length() / 2;
+const shadowFrame = sunFrame(bounds, lightingOpt.shadows, (_, code, where, why) => {
+  throw new Error(where + ' ' + why);
+});
 scene.traverse((o) => {
   if (o.isDirectionalLight) {
-    o.castShadow = o.userData?.threefold?.shadow !== false;
-    const r = radius * 1.15;
-    Object.assign(o.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 0.05, far: r * 6 });
+    o.castShadow = !!shadowFrame && (extra.shadows ?? mod.shadows) !== false && o.userData?.threefold?.shadow !== false;
+    if (!o.castShadow) return;
+    const r = shadowFrame.radius;
+    const focus = new THREE.Vector3(...shadowFrame.center);
+    Object.assign(o.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: r * .5, far: r * 5.5 });
     // direction towards the light, as authored (position relative to its target)
     const dir = o.position.clone().sub(o.target.position).normalize();
-    o.position.copy(center).addScaledVector(dir, r * 3);
-    o.target.position.copy(center); scene.add(o.target);
+    o.position.copy(focus).addScaledVector(dir, r * 3);
+    o.target.position.copy(focus); scene.add(o.target);
     o.shadow.mapSize.set(2048, 2048); o.shadow.bias = -0.0004; o.shadow.normalBias = 0.02;
     o.shadow.camera.updateProjectionMatrix();
   } else if (o.isLight) o.castShadow = false;

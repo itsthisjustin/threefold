@@ -100,7 +100,7 @@ References: `scenes/shaders.js`, `scenes/passes.js` (a shadow map, an HDR target
 
 ## Lighting and light probes
 
-- **Sun:** the first `DirectionalLight` becomes the sun with a 2048² PCF shadow map.
+- The first `DirectionalLight` becomes the sun with a 2048² PCF shadow map by default. A wide backdrop can leave very few shadow texels for the playable area. Set `export const lighting = { shadows: { center: [0, 1, 0], radius: 36 } }` to cover a 72 m square centred on the roof in After Hours. The browser preview and Defold use the same world-space centre and positive radius in metres. Leave room for long shadows and moving objects. Omit the setting to frame the scene automatically, or set `shadows` to `false` to disable sun shadows.
 - **Ambient:** `AmbientLight` and `HemisphereLight` become a sky/ground hemisphere fill.
 - **Point & Spot lights:** packed into a float texture with a 3D world-space light grid (up to 128 lights per cell). Always set `distance` so cells stay compact. The built-in flashlight can use a separate shadow map. Ordinary point and spot lights do not cast shadows. Lights inside moving objects update their position and grid cells every frame.
 - **Light probes:** `THREE.LightProbe` and `probeGrid()` + `bakeProbes(grid, root, { samples, bounces, exclude })` compute CPU-raytraced L2 spherical-harmonic indirect diffuse lighting (matching Three.js's `LightProbeGrid`).

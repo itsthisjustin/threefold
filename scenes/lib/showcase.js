@@ -5,8 +5,8 @@ import { artwork, faceButton } from 'threefold/generators/paint';
 export { artwork };
 
 // Place painted layers in screen coordinates while keeping their depth in the scene.
-export function layer(b, view, depth, material) {
-  const height = 2 * depth * Math.tan(THREE.MathUtils.degToRad(view.fov / 2));
+export function layer(b, view, depth, material, scale = 1) {
+  const height = 2 * depth * Math.tan(THREE.MathUtils.degToRad(view.fov / 2)) * scale;
   const camera = new THREE.PerspectiveCamera(view.fov);
   camera.position.fromArray(view.eye);
   camera.lookAt(...view.target);

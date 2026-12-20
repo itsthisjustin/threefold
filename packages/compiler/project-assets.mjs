@@ -45,9 +45,13 @@ function settings(base, overrides) {
 // The renderer follows the physical canvas. Input keeps its logical units.
 function displaySettings(options = {}) {
   if (!options || typeof options !== 'object' || Array.isArray(options)) throw Error('Expected display settings');
-  const { html5ScaleMode, highDpi, maxPixelRatio, ...unknown } = options;
+  const { html5ScaleMode, highDpi, maxPixelRatio, fitCamera, ...unknown } = options;
   if (Object.keys(unknown).length) throw Error('Unknown display setting: ' + Object.keys(unknown)[0]);
   const map = {};
+  if (fitCamera !== undefined) {
+    if (typeof fitCamera !== 'boolean') throw Error('display.fitCamera must be boolean');
+    map.threefold = { fit_camera: fitCamera ? 1 : 0 };
+  }
   if (highDpi !== undefined) {
     if (typeof highDpi !== 'boolean') throw Error('display.highDpi must be boolean');
     map.display = { high_dpi: highDpi ? 1 : 0 };
@@ -90,7 +94,7 @@ export function writeProjectAssets(project, config) {
   if (bundleId) settingsMap.osx = { bundle_identifier: bundleId };
   if (config.shadowSize !== undefined && ![1024, 2048, 4096].includes(config.shadowSize))
     throw Error('shadowSize must be 1024, 2048 or 4096');
-  if (config.shadowSize) settingsMap.threefold = { shadow_size: count(config.shadowSize, 'shadowSize') };
+  if (config.shadowSize) settingsMap.threefold = { ...settingsMap.threefold, shadow_size: count(config.shadowSize, 'shadowSize') };
   for (const [k, section, key] of [
     ['meshes', 'mesh', 'max_count'],
     ['resources', 'resource', 'max_resources'],

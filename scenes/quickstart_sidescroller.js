@@ -3,6 +3,7 @@ import battlements, { pad } from './showcase_sidescroller.js';
 export { spriteSheet } from 'threefold/generators/sprites';
 export { views } from './showcase_sidescroller.js';
 export const stage = false;
+export const display = { fitCamera: true };
 export const params = {
   ...costumes,
   foes: { type: 'integer', default: 9, min: 7, max: 12, description: 'Enemies' },

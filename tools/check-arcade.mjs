@@ -57,6 +57,11 @@ async function openGame(page, id, phone=false, screenshot=phone ? id+'-phone' : 
   const frame = await (await page.waitForSelector('iframe')).contentFrame();
   await frame.waitForFunction(() => window.threefold_ready || window.threefold_error, undefined, {timeout:90000});
   assert.ok(await frame.evaluate(() => window.threefold_ready && !window.threefold_error), id+' failed to start');
+  const guide = await page.locator('#help').textContent();
+  assert.ok(guide.trim(), id+' missing primary controls');
+  assert.equal(await page.locator('#alternate summary').textContent(), phone ? 'Keyboard guide' : 'Touch guide');
+  assert.notEqual(await page.locator('#alternate p').textContent(), guide);
+  if (phone) assert.doesNotMatch(guide, /WASD|Shift|Space|keyboard|press [A-Z]\b/i, id+' shows keyboard instructions on touch');
   assert.ok((await page.locator('#buttons').textContent()).trim(), id+' missing controller guide');
   if (!phone && id==='wave_shooter') {
     await page.evaluate(() => window.dispatchEvent(new Event('gamepadconnected')));
@@ -73,7 +78,10 @@ async function openGame(page, id, phone=false, screenshot=phone ? id+'-phone' : 
       ]);
     } finally { clearTimeout(timer); }
   };
-  assert.ok(!checks[id][1](await state()), id+' started with input already active');
+  const initial = await state();
+  assert.ok(!checks[id][1](initial), id+' started with input already active');
+  const actor = {bellwether:'player', railway:'engine', sidescroller:'ranger', skate:'deck', wave_shooter:'survivor'}[id];
+  assert.equal(initial.objects[actor].method, phone ? 'touch' : 'keys', id+' showed incorrect initial controls');
   await checkPage(page, screenshot);
   const canvas = frame.locator('canvas').first();
   const rect = await canvas.boundingBox();

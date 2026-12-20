@@ -243,7 +243,7 @@ export default function display(options) {
 
 `skyline(options)` returns a plan in a 2048 × 768 design space. Pass it to `skylineTexture(plan, { lights: 0.4 })` for a complete panorama, or add `layer: 0`, `1` or `2` for separate transparent layers from back to front. Window brightness and palette changes preserve the building layout. Add `extraSky: 512` to extend the canvas above the city for a portrait view. The default is zero, and the limit is 1280 additional rows. After Hours wraps the three building layers around the roof beneath a single sunset.
 
-`streetPlan(options)` returns the vehicle transforms, oriented boxes in `cover`, shop palette and tree placements. Pass that plan to `street(plan)` for the geometry and `streetLights(root, plan)` for the sky and sun. Use the same plan in gameplay props to match movement to the parked cars. The boxes describe positions in the street's local XZ plane.
+`streetPlan(options)` returns the vehicle transforms, oriented boxes in `cover`, shop palette and tree placements. Pass that plan to `street(plan)` for the geometry and `streetLights(root, plan)` for the sky and sun. Use `street(plan, { extended: true })` to continue the road and verges past the corners of a wide camera. Last Stop uses this with [camera fitting](components.md#responsive-layouts). Use the same plan in gameplay props to match movement to the parked cars. The boxes describe positions in the street's local XZ plane.
 
 ### Draw and animate a character
 

@@ -169,7 +169,7 @@ export default defineScript<{}, { shown?: InputMethod }>({
 });
 ```
 
-`read()` returns `keys` for a key or mouse press, `touch` for contacts and `controller` for a button press or axis value beyond the dead zone (default 0.16). Touch takes priority over a mirrored click in the same frame. Before any input or after `reset()`, the fallback is `keys`. After Hours uses `read('touch')` in portrait.
+`read()` returns `keys` for a key or mouse press, `touch` for contacts and `controller` for a button press or axis value beyond the dead zone (default 0.16). Touch takes priority over a mirrored click in the same frame. Before the first action and after `reset()`, native iOS and Android start with touch prompts. HTML5 checks the primary pointer once. A phone shows touch controls right away, while a touchscreen laptop with a mouse as its primary pointer starts with keyboard prompts. Other platforms default to `keys`. Pass a fallback to override that choice until the first action. After Hours uses `read('touch')` in portrait.
 
 Bind the controller's `DISCONNECTED` event to a distinct action. The scene runtime delivers that action and drops any remaining input from that controller slot in the same update. Clear held controls in the handler. A button release may never arrive. If a panel [captures input](#exclusive-input), send its actions to the same helper as the player, as in Bellwether.
 
@@ -197,6 +197,48 @@ export default defineScript<{}, { presses: number }>({
 ```
 
 Each frame gives `touch` and `contacts`. A contact has `id`, `x`, `y`, `dx`, `dy`, `pressed` and `released`. Track a finger by ID across frames. Array order may change. Coordinates use logical game units from the lower left. Keep active gestures in your own state and cancel them on focus loss or reset. See [After Hours](starters.md#after-hours) for a two-finger flick and [multi-touch tours](verification.md#multi-touch-gestures) for tests.
+
+### Capturing the mouse
+
+For first-person play, give one component ownership of `mouseCapture()` from `threefold/stdlib/pointer`. Keep the [mouse and touch actions](#mouse-and-touch-together) together until the next update so a touch cannot trigger a mouse lock.
+
+```ts
+import { InputAction } from 'threefold/runtime';
+import { inputMethod } from 'threefold/stdlib/input';
+import { mouseCapture, pointerInput } from 'threefold/stdlib/pointer';
+
+export default function lookInput() {
+  const capture = mouseCapture();
+  const method = inputMethod();
+  const pointer = pointerInput();
+  let motion: InputAction | undefined;
+  return {
+    push(key: hash | undefined, action: InputAction) {
+      method.push(action);
+      if (key === undefined) motion = action;
+      if (key === hash('tap') || key === hash('fingers')) pointer.push(action);
+    },
+    update(inField: boolean) {
+      const frame = pointer.read();
+      const delta = motion;
+      motion = undefined;
+      capture.set(inField && method.read() === 'keys');
+      if (frame?.touch || !(delta || frame)) return;
+      const pressed = frame?.contacts[0]?.pressed;
+      if (capture.accept(pressed)) {
+        return { dx: delta?.dx ?? 0, dy: delta?.dy ?? 0, use: !!pressed };
+      }
+    },
+    clear() {
+      motion = undefined;
+      pointer.clear();
+      capture.set(false);
+    },
+  };
+}
+```
+
+Create one instance and call `push` from your input handler. Pass `true` to `update` only while playing with input focus. Apply the returned delta and use action to the player when present. Call `clear` on focus loss and shutdown. On desktop Defold changes the lock when the requested state changes. HTML5 waits for a fresh mouse press on the game canvas. The first click captures the pointer, the next interacts. Escape or a denied request leaves the pointer free until another click. An unsupported browser still accepts ordinary mouse input. Native phone builds skip mouse locking.
 
 ### Extending the first-person controller
 
@@ -373,7 +415,7 @@ Vector math uses Defold's `vmath` methods (`a.add(b)`, `a.sub(b)`, `v.mul(2)`, `
 - `picking` — `pickingFrame`, `screenRay`, `screenPoint` and `projectPoint` for perspective and orthographic cameras. See [camera picking and grid traversal](components.md#camera-picking-and-grid-traversal).
 - `arc-length` — `arcLength` maps distances to curve parameters. `polyline(points)` returns `length`, cumulative `distances` and `sample(metres)` for at least two points with distinct adjacent positions. Each sample gives `x, y, z` and a unit direction `dx, dy, dz`. Distances clamp to the endpoints.
 - `input` — [inputMethod](#switching-control-prompts) tracks the last control scheme used by one player.
-- `pointer` — [pointerInput](#mouse-and-touch-together) combines a bound mouse button and the touch stream once per update.
+- `pointer` — [pointerInput](#mouse-and-touch-together) combines a bound mouse button and the touch stream once per update. [mouseCapture](#capturing-the-mouse) manages mouse look on desktop and HTML5.
 - `stick` — [stickInput](#reading-analog-sticks) collects directional actions. `radialGain` applies a dead zone and limits diagonal movement.
 
 ### Optional post-processing (`stdlib/postfx/`)

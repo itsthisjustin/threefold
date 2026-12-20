@@ -9,6 +9,7 @@
 -- declared passes (main/generated/passes.lua; empty unless the scene declares some)
 -- (always written by the compiler; a literal require, so bob bundles it)
 local PASSES = require "main.generated.passes"
+local viewport = require "threefold.runtime.viewport"
 local run_passes, main_camera, draw_world, draw_gui   -- defined below
 
 local SHADOW_SIZE = sys.get_config_int("threefold.shadow_size", 2048)
@@ -291,7 +292,7 @@ function main_camera(self, w, h)
     else
         proj = vmath.matrix4_perspective(self.fov, w / h, self.near, self.far)
     end
-    return view, proj
+    return view, viewport.projection(proj, w, h)
 end
 
 function run_passes(self, w, h)
@@ -457,7 +458,7 @@ function draw_world(self, w, h, offset, tw, th)
         render.set_depth_mask(true)
         render.clear({ [graphics.BUFFER_TYPE_DEPTH_BIT] = 1 })
         local vproj = vmath.matrix4_perspective(self.viewmodel.fov or self.fov, w / h, self.viewmodel.near or 0.01, 10)
-        render.set_projection(vproj)
+        render.set_projection(viewport.projection(vproj, w, h))
         render.draw(self.viewmodel_pred, { frustum = vproj * view, constants = self.main_constants })
         render.set_projection(proj)
     end

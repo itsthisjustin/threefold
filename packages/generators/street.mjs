@@ -59,7 +59,7 @@ export function streetLights(root, plan) {
   root.add(sun, new THREE.HemisphereLight(night ? 0x9db7ff : 0xbddcff, 0x686d96, night ? .55 : clouds ? 2.3 : 1.42));
 }
 
-export function street(plan = streetPlan()) {
+export function street(plan = streetPlan(), { extended = false } = {}) {
   const b = builder(), r = rng(plan.seed).child('wear');
   const night = plan.time === 'night';
   const mats = new Map();
@@ -126,7 +126,12 @@ export function street(plan = streetPlan()) {
       }
     }
   }).emissiveMap;
-  b.panel(road, [0, 0, 0], 36, 36, { rotation: [-90, 0, 0] });
+  // A fitted diagonal camera sees farther up the street on tablets. Keep the
+  // center line, texture density and seeded detail in the play area unchanged.
+  const width = extended ? 56 : 36;
+  road.map.repeat.x = width / 36;
+  road.map.offset.x = (1 - road.map.repeat.x) / 2;
+  b.panel(road, [0, 0, 0], width, 36, { rotation: [-90, 0, 0] });
   const tufts = rng(plan.seed).child('grass');
   const grass = new THREE.MeshStandardMaterial({
     map: artwork(1536, 576, (g) => {
@@ -141,8 +146,18 @@ export function street(plan = streetPlan()) {
       }
     }).emissiveMap,
   });
+  const vergeWidth = extended ? width : 32;
+  const vergeDepth = extended ? 24 : 12;
+  grass.map.repeat.set(vergeWidth / 32, vergeDepth / 12);
+  grass.map.offset.x = (1 - grass.map.repeat.x) / 2;
   for (const side of [-1, 1]) {
-    b.panel(grass, [0, 0.045, side * 10.5], 32, 12, { rotation: [-90, 0, 0] });
+    b.panel(grass, [0, 0.045, side * (4.5 + vergeDepth / 2)], vergeWidth, vergeDepth, { rotation: [-90, 0, 0] });
+    if (extended) for (let i = 13; i <= 20; i++) {
+      for (const x of [-i * 1.33, i * 1.33]) {
+        box(mat('#999281'), x, 0.09, side * 5.39, 1.31, 0.16, 2.23);
+        box(cream, x, 0.095, side * 4.18, 1.31, 0.19, 0.17);
+      }
+    }
     for (let i = -12; i <= 12; i++) {
       box(mat(r.pick(['#938c79', '#a89b8c', '#999281'])), i * 1.33, 0.09, side * 5.39, 1.31, 0.16, 2.23);
       box(cream, i * 1.33, 0.095, side * 4.18, 1.31, 0.19, 0.17);

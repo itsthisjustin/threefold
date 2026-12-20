@@ -67,6 +67,22 @@ export async function waitForState(s, expected, timeout = 5) {
   }
 }
 
+// Let the renderer present the held frame while Playwright or the native
+// window capture runs. Older bundles and the browser preview lack this hook.
+export async function captureTourFrame(s, file, hold) {
+  if (!hold) return {file:await s.screenshot(file)};
+  const start = await s.run({cmd:'capture_frame', hold:true});
+  if (!Number.isInteger(start.frame)) throw Error(start.error || 'Could not hold the game frame');
+  let end, saved;
+  try {
+    saved = await s.screenshot(file);
+  } finally {
+    end = await s.run({cmd:'capture_frame', hold:false});
+  }
+  if (start.frame !== end.frame) throw Error('Game advanced during screenshot capture');
+  return {file:saved, frame:start.frame, clock:start.clock};
+}
+
 async function input(s, spec) {
   const { page } = s;
   if (spec.gamepad !== undefined) return browserGamepad(s, spec, waitForState);
@@ -299,7 +315,9 @@ export async function runTour(browser, url, steps, { target, outDir, fps, log = 
   const t0 = Date.now();
   const engine = target === 'defold' || target === 'native';
   try {
-    const hasPlayer = !!(await s.run({ cmd: 'state' })).player;
+    const initial = await s.run({ cmd: 'state', capabilities: true });
+    const hasPlayer = !!initial.player;
+    const holdCapture = engine && initial.capabilities?.capture_frame === true;
     let timing = null;
     if (fps && engine) timing = await s.run({ cmd: 'timing', fps });
     for (const [i, step] of steps.entries()) {
@@ -312,7 +330,9 @@ export async function runTour(browser, url, steps, { target, outDir, fps, log = 
         let res;
         switch (kind) {
           case 'screenshot':
-            try { r.file = await s.screenshot(path.join(outDir, `${step.screenshot}.png`)); } catch (e) {
+            try {
+              Object.assign(r, await captureTourFrame(s, path.join(outDir, `${step.screenshot}.png`), holdCapture));
+            } catch (e) {
               if (!e.unsupported) throw e;
               r.unverified = e.message; unverified.push(`screenshot ${step.screenshot}: ${e.message}`);
             }

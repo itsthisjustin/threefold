@@ -25,7 +25,8 @@ test('HUD, fonts, images, sound, bindings and project settings share a generated
   write('threefold.texture_profiles', 'path_settings { path: "**" profile: "ThreeFold" }\n');
   writeProjectAssets(root, {
     title: 'Station',
-    display: { html5ScaleMode:'stretch', highDpi:true, maxPixelRatio:2 },
+    display: { html5ScaleMode:'stretch', highDpi:true, maxPixelRatio:2, fitCamera:true },
+    shadowSize: 1024,
     main: 'main.ts',
     bundleId: 'games.station',
     limits: { meshes: 1024 },
@@ -44,6 +45,7 @@ test('HUD, fonts, images, sound, bindings and project settings share a generated
   assert.match(read('game.project'), /high_dpi = 1/);
   assert.match(read('game.project'), /scale_mode = stretch/);
   assert.match(read('game.project'), /max_pixel_ratio = 2/);
+  assert.match(read('game.project'), /\[threefold\]\nfit_camera = 1\nshadow_size = 1024/);
   assert.match(read('game.project'), /main_collection = \/boot.collectionc/);
   assert.match(read('boot.collection'), /hud.go[\s\S]*preview.collection[\s\S]*screen.go/);
   assert.match(read('hud.go'), /gui[\s\S]*rain.sound/);
@@ -114,14 +116,27 @@ test "$BUILD_TEST" != fail
       return report;
     }
     const debug = build('debug', '--variant', 'debug');
+    assert.equal(debug.entry, 'debug');
+    assert.equal(debug.projectOnly, false);
     assert.equal(debug.cached, false);
     assert.ok(!('lightIds' in debug));
     assert.match(read('.build/project/main/preview.script'), /require\("test"\)/);
     assert.match(read('.build/project/hud.gui_script'), /require\("checkHud"\)/);
+    const lines = JSON.parse(read('.build/project/.threefold-debug.json'));
+    assert.equal(lines.version, 1);
+    assert.ok(!JSON.stringify(lines).includes(root));
+    const entry = lines.files.find(f => f.source === 'game/test.ts');
+    assert.equal(entry.generated, 'test.lua');
+    const lua = read('.build/project/test.lua').split('\n');
+    const driver = lua.findIndex(line => line.includes('require("driver")')) + 1;
+    assert.ok(driver > 1 && entry.lines.some(([out, src]) => out === driver && src === 1));
+    assert.ok(!fs.existsSync(path.join(root, '.build/project/test.lua.map')));
+    assert.ok(!fs.existsSync(path.join(root, 'dist/html5/.threefold-debug.json')));
     const finish = read('.build/project/stdlib/postfx/finish.fp');
     assert.match(finish, /linkedShaft\(ray,farT,ivec2\(0,0\)/);
     assert.equal(read('.build/project/driver.lua'), 'return {}');
     assert.equal(build('release').cached, true);
+    assert.ok(!fs.existsSync(path.join(root, '.build/project/.threefold-debug.json')));
     assert.equal(read('.build/project/stdlib/postfx/finish.fp'), finish);
     assert.match(read('.build/project/main/preview.script'), /require\("start"\)/);
     assert.match(read('.build/project/hud.gui_script'), /require\("hud"\)/);
@@ -129,6 +144,51 @@ test "$BUILD_TEST" != fail
     // reachable from the selected entry, checked in Bellwether's release.
     assert.doesNotMatch(read('.build/project/hud.gui_script'), /checkHud/);
     assert.ok(!fs.existsSync(path.join(root, '.build/project/driver.lua')));
+    // The editor needs debug symbols on the regular game entry. It also runs
+    // its own platform-specific Bob pass, so it can skip the desktop bundle.
+    const game = build('play', '--target', 'native', '--variant', 'debug', '--entry', 'game', '--project-only');
+    assert.equal(game.cached, true);
+    assert.equal(game.entry, 'game');
+    assert.equal(game.platform, 'defold');
+    assert.equal(game.projectOnly, true);
+    assert.equal(game.dist, null);
+    assert.equal(fs.realpathSync(game.project), fs.realpathSync(path.join(root, '.build/project')));
+    assert.match(read('.build/project/main/preview.script'), /require\("start"\)/);
+    assert.match(read('.build/project/hud.gui_script'), /require\("hud"\)/);
+    assert.ok(!fs.existsSync(path.join(root, '.build/project/driver.lua')));
+    assert.ok(JSON.parse(read('.build/project/.threefold-debug.json')).files.some(f => f.source === 'game/start.ts'));
+    assert.equal(read('dist/html5/bundle'), 'release\n');
+    assert.ok(!fs.existsSync(path.join(root, 'dist/current')));
+    assert.match(build('fail', '--entry', 'debug').error, /requires --variant debug/);
+    assert.match(build('fail', '--entry', 'anything').error, /--entry game or debug/);
+    assert.match(build('fail', '--project-only').error, /HTML5/);
+    assert.match(build('fail', 'scene.ts', '--project-only').error, /standalone/);
+    const next = (...args) =>
+      build('play', '--target', 'native', '--variant', 'debug', '--entry', 'game', '--project-only', ...args);
+    // A normal script edit can reuse Bob's cache. The next export must still
+    // compile the edit and refresh the TypeScript mapping.
+    const state = '.build/project/build/default/_BobBuildState_';
+    write(state, 'initial');
+    write('game/start.ts', '\nexport function init() { print("new-game") }');
+    assert.equal(next().reusedBuild, true);
+    assert.equal(read(state), 'initial');
+    assert.match(read('.build/project/start.lua'), /new-game/);
+    assert.ok(JSON.parse(read('.build/project/.threefold-debug.json')).files
+      .find(f => f.source === 'game/start.ts').lines.some(([, src]) => src === 2));
+    // Do not carry forward a linked build resource, a different debug host,
+    // or a previous clean-build cache.
+    fs.symlinkSync(path.join(root, 'game/start.ts'), path.join(root, '.build/project/build/default/linked'));
+    assert.equal(next().reusedBuild, false);
+    assert.ok(!fs.existsSync(path.join(root, state)));
+    assert.match(read('game/start.ts'), /new-game/);
+    write(state, 'initial');
+    assert.equal(next('--entry', 'debug').reusedBuild, false);
+    assert.ok(!fs.existsSync(path.join(root, state)));
+    assert.match(read('.build/project/main/preview.script'), /require\("test"\)/);
+    write(state, 'initial');
+    assert.equal(next('--entry', 'debug', '--force').reusedBuild, false);
+    assert.ok(!fs.existsSync(path.join(root, state)));
+    write('game/start.ts', 'export function init() { print("release") }');
     write('.build/project/main/generated/scene.lua', 'truncated');
     assert.equal(build('repair').cached, false);
     assert.match(build('fail').error, /Defold build failed/);
@@ -138,13 +198,58 @@ test "$BUILD_TEST" != fail
   },
 );
 
-test('preview display settings accept only supported scale and DPI controls', () => {
+test('preview display settings accept only supported camera, scale and DPI controls', () => {
   assert.equal(displayOverrides(), '');
+  assert.equal(displayOverrides({fitCamera:false}), '[threefold]\nfit_camera = 0\n');
   assert.equal(displayOverrides({html5ScaleMode:'stretch', highDpi:true, maxPixelRatio:2}),
     '[display]\nhigh_dpi = 1\n\n[html5]\nscale_mode = stretch\nmax_pixel_ratio = 2\n');
   for (const options of [{highDpi:1},{scaleMode:'fit'},{html5ScaleMode:'fit\nfoo = 2'},
-                         {maxPixelRatio:Infinity},{maxPixelRatio:0},[],null])
+                         {maxPixelRatio:Infinity},{maxPixelRatio:0},{fitCamera:'yes'},[],null])
     assert.throws(() => displayOverrides(options), /display/);
+});
+
+test('fitCamera keeps mouse, touch, controls and the rendered game in the same coordinates after resize', t => {
+  const result = spawnSync('lua', ['-'], {cwd: ROOT, encoding: 'utf8', input: `
+    local enabled = false
+    sys = {get_config_int=function(key, fallback)
+        if key == 'threefold.fit_camera' then return enabled and 1 or 0 end
+        return fallback
+    end}
+    local function load() return dofile('preview/threefold/runtime/viewport.lua') end
+    local default = load()
+    local plain = {x=100,y=50}
+    default.input(plain)
+    assert(plain.x==100 and default.projection({m11=2},500,600).m11==2)
+    enabled = true
+    local fit = load()
+    local function close(a,b) assert(math.abs(a-b) < 1e-6, a .. ' ~= ' .. b) end
+    for _,size in ipairs({{1280,720},{2622,1206},{2420,1668},{402,874},{765,430}}) do
+        local w,h = size[1], size[2]
+        window = {get_size=function() return w,h end}
+        -- Project points with the adjusted matrix, then feed their window
+        -- positions through the same mapping as live Defold input.
+        local proj = fit.projection({m00=h/w,m11=1,m22=-2,m23=-1},w,h)
+        assert(proj.m22==-2 and proj.m23==-1)
+        close(proj.m00*w,proj.m11*h)
+        assert(proj.m11<=1 and proj.m00<=9/16+1e-6)
+        local function point(x,y)
+            return {x=640+(x-640)*proj.m00*16/9, y=360+(y-360)*proj.m11,
+                    dx=5*proj.m00*16/9, dy=-3*proj.m11, screen_x=42, screen_dy=2}
+        end
+        local a = point(858,657)
+        a.touch = {point(154,139),point(1152,92)}
+        fit.input(a)
+        close(a.x,858); close(a.y,657); close(a.dx,5); close(a.dy,-3)
+        close(a.touch[1].x,154); close(a.touch[1].y,139); close(a.touch[1].dx,5)
+        close(a.touch[2].x,1152); close(a.touch[2].y,92); close(a.touch[2].dy,-3)
+        assert(a.screen_x==42 and a.screen_dy==2 and a.touch[1].screen_x==42)
+    end
+    window.get_size = function() return 0,0 end
+    fit.input(plain)
+    assert(plain.x==100 and plain.y==50)
+  `});
+  if (result.error?.code === 'ENOENT') return t.skip('Lua unavailable');
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test('all lit mesh variants disable water and normal flow by default', () => {
@@ -169,6 +274,7 @@ test('camera exposure and flashlight changes reach every lit draw without per-me
     package.loaded['main.generated.passes'] = {}
     package.loaded['main.generated.scene'] = {lighting={background={.3,.4,.5}}}
     package.loaded['threefold.runtime.state'] = {}
+    package.path = 'preview/?.lua;' .. package.path
     sys = {get_config_int=function(_,n) return n end}
     graphics = {}
     vmath = {vector4=function(x,y,z,w) return {x=x,y=y,z=z,w=w} end,

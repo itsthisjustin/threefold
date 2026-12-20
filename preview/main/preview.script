@@ -27,6 +27,7 @@ local shaders = require("threefold.runtime.shaders")
 local state = require("threefold.runtime.state")
 local bridge = require("threefold.runtime.bridge")
 local interact = require("threefold.runtime.interact")
+local viewport = require("threefold.runtime.viewport")
 
 local READY_AFTER_FRAMES = 5
 
@@ -116,8 +117,21 @@ local function register_commands(self)
             stats = scene.stats,
         }
         if cmd and cmd.recording then result.audio_commands = state.audio_commands end
+        if cmd and cmd.capabilities then result.capabilities = { capture_frame = true } end
         if controls.snapshot then controls.snapshot(result) end
         return result
+    end)
+    -- A slow screenshot must not consume a jump or a catch window. Keep
+    -- presenting the same frame while the test driver reads it. Release
+    -- automatically if the driver goes away without resuming the game.
+    bridge.register("capture_frame", function(cmd)
+        if cmd.hold then
+            self.capture_until = socket.gettime() + 30
+            bridge.wait_frames(1)
+        else
+            self.capture_until = nil
+        end
+        return { frame = state.frame, clock = state.clock }
     end)
     bridge.register("timing", function(cmd)
         -- fixed update rate for tests (frames per second; 0 = display rate)
@@ -224,6 +238,13 @@ end
 
 function update(self, dt)
     if self.failed then return end
+    if self.capture_until then
+        if socket.gettime() < self.capture_until then
+            bridge.poll()
+            return
+        end
+        self.capture_until = nil
+    end
     dt = state.fixed_dt or dt
     state.frame = state.frame + 1
     state.clock = state.clock + dt
@@ -285,5 +306,6 @@ end
 
 function on_input(self, action_id, action)
     if self.failed then return end
+    viewport.input(action)
     interact.input(action_id, action)
 end

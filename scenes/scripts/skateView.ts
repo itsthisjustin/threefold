@@ -27,10 +27,12 @@ export function follow(s: Stats, park: Park, aspect: number, dt: number) {
   const rise = min(1, clearance);
   height += (s.y - 0.38 * rise - height) * (1 - exp(-11 * dt));
   focus += (s.y - 0.46 * rise - focus) * (1 - exp(-15 * dt));
-  // Offset the chase view so the deck never hides the rail it is lining up.
+  // Frame the whole deck and rooftop sign at rest on tall screens. Ease back
+  // to the offset chase view as we roll so the deck never hides the next rail.
+  const portrait = ease(max(0, min(1, (1 - aspect) / 0.3))) * (1 - chase);
   const speed = s.speed / 9.65;
-  const distance = 1.22 + 0.54 * chase + 0.22 * speed;
-  const side = 0.68 + 0.05 * chase - 0.17 * s.turn;
+  const distance = 1.22 + 0.54 * chase + 0.22 * speed + 0.1 * portrait;
+  const side = 0.68 + 0.05 * chase - 0.17 * s.turn - 0.31 * portrait;
   const x = s.x - distance * u + side * v,
     z = s.z - distance * v - side * u;
   // Clear the lip between the rear axle and the lens on a steep descent.
@@ -41,7 +43,7 @@ export function follow(s: Stats, park: Park, aspect: number, dt: number) {
     const obstruction = ground(park, s.x + (x - s.x) * f, s.z + (z - s.z) * f);
     eye = max(eye, agl + (obstruction - agl) / f + 0.36 + 0.52 * chase);
   }
-  const lead = 0.5 + 0.42 * chase;
+  const lead = 0.5 + 0.42 * chase - 0.43 * portrait;
   const vertical = ((43 + 7 * chase + speed * 5) * pi) / 180;
   const lens = math.tan(vertical * 0.5) * max(1, 0.81 / max(0.36, aspect));
   const fov = 2 * math.atan(lens);

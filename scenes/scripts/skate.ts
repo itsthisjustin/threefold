@@ -18,6 +18,7 @@ let left = false,
   grind = false,
   manual = false;
 let tracking = false,
+  airborneFinger = false,
   finger = 0,
   startX = 0,
   startY = 0,
@@ -65,7 +66,7 @@ function layout(self: Deck) {
   release(self.state);
   aspect = w / h;
   self.state.portrait = aspect < 1;
-  self.state.method = method.read(aspect < 1 ? 'touch' : 'keys');
+  self.state.method = method.read(aspect < 1 ? 'touch' : undefined);
   placePanels(self.props.labels, aspect, self.state.method === 'touch');
 }
 
@@ -214,32 +215,33 @@ function gestures(self: Deck, points: Contact[]) {
       if (p.id === rear) tail = p;
       if (p.id === front) t = p;
     }
-    if (
-      !tail ||
-      !t ||
-      (tail.released && !t.released) ||
-      math.abs(tail.x - startX) > 132 ||
-      math.abs(tail.y - startY) > 112
-    ) {
+    if (!tail || !t || math.abs(tail.x - startX) > 132 || math.abs(tail.y - startY) > 112) {
       s.pinned = false;
       return;
     }
-    pulled = t.y - nose > 84;
-    if (t.released) {
+    const flick = t.y - nose > 84;
+    if (tail.released || t.released) {
+      // Browsers can deliver two lifts a frame apart. If the tail goes
+      // first, the nose must already have crossed the line while pinned.
       s.pinned = false;
-      if (pulled) trick(self, 4);
-    }
+      if (flick && (t.released || pulled)) trick(self, 4);
+    } else pulled = flick;
     return;
   }
   for (const p of free) {
     if (p.pressed) {
       tracking = true;
+      airborneFinger = s.air;
       finger = p.id;
       startX = p.x;
       startY = p.y;
+      // Catch on contact. A thumb can stay down past the landing, especially
+      // on a slower display. Releasing it must not pop the board a second time.
+      if (s.catchable) trick(self, 0);
     }
     if (tracking && p.id === finger && p.released) {
       tracking = false;
+      if (airborneFinger && !s.air) continue;
       const dx = p.x - startX,
         dy = ((p.y - startY) * 1280) / (720 * aspect);
       if (math.max(math.abs(dx), math.abs(dy)) < 65) trick(self, 0);
@@ -298,7 +300,7 @@ export default defineScript<Deck['props'], Stats>({
   update(self, dt) {
     if (resize) layout(self);
     if (aspect === 0) return;
-    const next = method.read(self.state.portrait ? 'touch' : 'keys');
+    const next = method.read(self.state.portrait ? 'touch' : undefined);
     if (next !== self.state.method) {
       self.state.method = next;
       placePanels(self.props.labels, aspect, next === 'touch');

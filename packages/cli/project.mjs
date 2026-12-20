@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { ROOT } from '../scripts/build.mjs';
+import { DebugLines } from '../scripts/debug.mjs';
 import { buildComponents, installPerspective } from '../scripts/project.mjs';
 import { writeProjectAssets } from '../compiler/project-assets.mjs';
 import { writeDefold } from '../compiler/backends/defold.mjs';
@@ -45,19 +46,54 @@ function cachedScene(previous, key) {
     : null;
 }
 
-function replaceOutput(from, dest) {
+// Preserve Bob's incremental output only for repeated editor exports with
+// the same scene, entry and resource names. A removed module or a different
+// bootstrap must not leave a stale file available to a remote engine.
+function buildInputs(project, variant, entry) {
+  const names = fs.readdirSync(project, { recursive: true })
+    .filter(name => !generated.some(dir => name === dir || name.startsWith(dir + path.sep)))
+    .sort();
+  return createHash('sha256').update(JSON.stringify([variant, entry, names]))
+    .update(fs.readFileSync(path.join(project, 'game.project'))).digest('hex');
+}
+
+function safeBobCache(build) {
+  const plain = dir => fs.readdirSync(dir, { withFileTypes: true }).every(item => {
+    const file = path.join(dir, item.name);
+    return item.isDirectory() ? plain(file) : item.isFile() && fs.lstatSync(file).nlink === 1;
+  });
+  try {
+    const entries = fs.readdirSync(build, { withFileTypes: true });
+    return fs.lstatSync(build).isDirectory() && entries.length === 1 &&
+      entries[0].isDirectory() && entries[0].name === 'default' &&
+      fs.lstatSync(path.join(build, 'default', '_BobBuildState_')).isFile() && plain(build);
+  } catch {
+    return false;
+  }
+}
+
+function replaceOutput(from, dest, reuseBuild = false) {
   if (!fs.existsSync(dest)) return fs.renameSync(from, dest);
   if (!fs.existsSync(path.join(dest, marker)))
     throw Error('Refusing to overwrite an unmanaged directory: ' + dest);
   const backup = from + '-previous';
   fs.renameSync(dest, backup);
+  const prior = path.join(backup, 'build');
+  const next = path.join(from, 'build');
+  let moved = false;
   try {
+    if (reuseBuild && safeBobCache(prior)) {
+      fs.renameSync(prior, next);
+      moved = true;
+    }
     fs.renameSync(from, dest);
   } catch (error) {
+    if (moved) fs.renameSync(next, prior);
     fs.renameSync(backup, dest);
     throw error;
   }
   fs.rmSync(backup, { recursive: true, force: true });
+  return moved;
 }
 
 // Only cache an explicitly declared scene input set. Rebuild gameplay, data,
@@ -97,7 +133,7 @@ function sceneKey(config, file) {
   return hash.digest('hex');
 }
 
-async function sceneResources(project, config, api, warnings) {
+async function sceneResources(project, config, api, warnings, debugLines) {
   const spec = await api.loadSource(config.scene);
   if (config.main && spec.player) throw Error('Choose either a custom main or the scene player');
   if (config.flashlight && spec.player)
@@ -107,7 +143,10 @@ async function sceneResources(project, config, api, warnings) {
   if (config.main && Object.values(compiled.objects).some((o) => o.script))
     throw Error('Custom main replaces scene script dispatch. Omit main to run scene object scripts.');
   const scripts = path.join(project, '.scripts.lua');
-  if (!config.main) await api.compileScripts(spec, compiled, scripts);
+  if (!config.main) {
+    await api.compileScripts(spec, compiled, scripts, debugLines);
+    fs.rmSync(scripts + '.map', { force: true });
+  }
   const errors = compiled.diagnostics.filter((d) => d.level === 'error');
   if (errors.length)
     throw Error(errors.map((d) => [d.file, d.line, d.node, d.message].filter(Boolean).join(': ')).join('\n'));
@@ -169,26 +208,33 @@ export async function buildProject(root, flags, api) {
   for (const key of Object.keys(config.limits ?? {}))
     if (!['meshes', 'resources', 'sounds', 'drawCalls'].includes(key))
       throw Error('Unknown project limit: ' + key);
-  const target = flags.target ?? config.target ?? 'native';
+  const projectOnly = flags['project-only'] === true;
+  if ('project-only' in flags && !projectOnly) throw Error('Use --project-only without a value');
+  const target = flags.target ?? (projectOnly ? 'native' : config.target ?? 'native');
   const platform = target === 'native' ? api.nativePlatform : target === 'html5' ? 'wasm-web' : null;
-  if (!platform) throw Error('Expected native (supported host) or html5 target');
+  if (!platform && !(projectOnly && target === 'native')) throw Error('Expected native (supported host) or html5 target');
   if (!flags.output && 'output' in flags) throw Error('Expected --output followed by a directory');
   const variant = flags.variant ?? 'release';
   if (!['release', 'debug'].includes(variant)) throw Error('Expected release or debug variant');
+  if (projectOnly && target !== 'native') throw Error('--project-only cannot create an HTML5 bundle');
+  if ('entry' in flags && !['game', 'debug'].includes(flags.entry)) throw Error('Expected --entry game or debug');
+  if (flags.entry === 'debug' && variant !== 'debug') throw Error('--entry debug requires --variant debug');
+  if (flags.entry === 'debug' && !config.debug) throw Error('--entry debug requires a project debug entry');
+  const entry = flags.entry ?? (variant === 'debug' && config.debug ? 'debug' : 'game');
   const dest = path.resolve(root, flags.output ?? (target === 'native' ? 'dist/current' : 'dist/html5'));
   const build = path.join(root, '.build');
   const previous = path.join(build, 'project');
   if (dest === root || !dest.startsWith(root + path.sep) || dest.startsWith(build + path.sep) || dest === build)
     throw Error('Bundle output must be inside the project and outside .build');
-  for (const dir of [previous, dest])
+  for (const dir of projectOnly ? [previous] : [previous, dest])
     if (fs.existsSync(dir) && !fs.existsSync(path.join(dir, marker)))
       throw Error(
         'Refusing to overwrite an unmanaged directory: ' + dir + ' (choose a new output or move the old build)',
       );
   fs.mkdirSync(build, { recursive: true });
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  if (!projectOnly) fs.mkdirSync(path.dirname(dest), { recursive: true });
   const project = fs.mkdtempSync(path.join(build, 'stage-'));
-  const output = fs.mkdtempSync(path.join(path.dirname(dest), '.bundle-'));
+  const output = projectOnly ? undefined : fs.mkdtempSync(path.join(path.dirname(dest), '.bundle-'));
   const warnings = [];
   try {
     for (const name of [
@@ -208,12 +254,14 @@ export async function buildProject(root, flags, api) {
         fs.cpSync(path.join(previous, name), path.join(project, name), {
           recursive: true,
           mode: fs.constants.COPYFILE_FICLONE,
+          preserveTimestamps: projectOnly,
         });
-    const scene = cached ? last.scene : await sceneResources(project, config, api, warnings);
+    const debugLines = variant === 'debug' ? new DebugLines(root) : undefined;
+    const scene = cached ? last.scene : await sceneResources(project, config, api, warnings, debugLines);
     if (!cached && key && key !== sceneKey(config, file)) throw Error('Scene changed while compiling. Rebuild.');
     const files = key ? (last?.files ?? sceneFiles(project)) : undefined;
     const entries = {};
-    const debug = variant === 'debug' ? config.debug : undefined;
+    const debug = entry === 'debug' ? config.debug : undefined;
     if (config.main) entries['main/preview.script'] = debug?.main ?? config.main;
     if (config.hud) entries['hud.gui_script'] = debug?.hud ?? config.hud.script;
     const fixtures = debug?.fixtures ?? {};
@@ -222,6 +270,7 @@ export async function buildProject(root, flags, api) {
         source: config.scripts ?? 'game',
         project,
         entries,
+        debugLines,
         declarations: path.join(build, 'defold.d.ts'),
         external: [
           'main.generated.scene',
@@ -238,6 +287,20 @@ export async function buildProject(root, flags, api) {
     writeProjectAssets(project, { ...config, display: config.display ?? scene.display });
     const { lightIds, ...summary } = scene;
     if (config.effects) installPerspective({ project, passes: scene.passes, effects: config.effects, lightIds });
+    const publish = () => {
+      // Keep the editor's line map out of the runtime archive. On a project-only
+      // export the editor takes over the platform-specific build.
+      const inputs = projectOnly && key ? buildInputs(project, variant, entry) : undefined;
+      if (debugLines) fs.writeFileSync(path.join(project, '.threefold-debug.json'), JSON.stringify(debugLines));
+      fs.writeFileSync(path.join(project, marker), JSON.stringify({ key, scene, files, inputs }));
+      const reused = replaceOutput(project, previous, !!inputs && cached && last.inputs === inputs);
+      return {
+        ok: true, title: config.title, platform: projectOnly ? 'defold' : platform,
+        variant, entry, projectOnly, dist: projectOnly ? null : dest, project: previous,
+        cached, reusedBuild: !!reused, warnings, ...summary,
+      };
+    };
+    if (projectOnly) return publish();
     const log = path.join(build, 'bob.log');
     const args = [
       '-jar',
@@ -264,22 +327,11 @@ export async function buildProject(root, flags, api) {
         Error('Defold build failed. See ' + log + '\n' + text.trim().split('\n').slice(-16).join('\n')),
         { exitCode: 3 },
       );
-    fs.writeFileSync(path.join(project, marker), JSON.stringify({ key, scene, files }));
     fs.writeFileSync(path.join(output, marker), JSON.stringify({ title: config.title, platform, variant }));
-    replaceOutput(project, previous);
+    const result = publish();
     replaceOutput(output, dest);
-    return {
-      ok: true,
-      title: config.title,
-      platform,
-      variant,
-      dist: dest,
-      project: previous,
-      cached,
-      warnings,
-      ...summary,
-    };
+    return result;
   } finally {
-    for (const dir of [project, output]) fs.rmSync(dir, { recursive: true, force: true });
+    for (const dir of [project, output]) if (dir) fs.rmSync(dir, { recursive: true, force: true });
   }
 }

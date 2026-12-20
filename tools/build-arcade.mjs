@@ -15,9 +15,9 @@ const output = path.join(root, 'artifacts/arcade');
 
 export function stageArcade(projects, dest = output) {
   const entries = Object.entries(covers).map(([id, [genre]]) => {
-    const { title, controls, controller } = quickstarts[id];
+    const { title, controls, keyboard, touch, controller } = quickstarts[id];
     const bundle = findIndex(path.join(projects,id,'dist/html5'));
-    return { id, image: id + '.webp', genre, title, controls, controller, bundle };
+    return { id, image: id + '.webp', genre, title, controls, keyboard, touch, controller, bundle };
   });
   fs.cpSync(path.join(root, 'tools/arcade'), dest, {recursive:true});
   fs.mkdirSync(path.join(dest,'credits'), {recursive:true});

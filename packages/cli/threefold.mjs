@@ -65,7 +65,7 @@ function parseArgs(argv) {
     else if (a.startsWith('--')) {
       const [k, v] = a.slice(2).split('=');
       if (v !== undefined) flags[k] = v;
-      else if (['json', 'force', 'no-build', 'all', 'keep-state', 'behavior', 'behaviour', 'keep', 'unverified', 'video', 'claude', 'project'].includes(k)) flags[k] = true;
+      else if (['json', 'force', 'no-build', 'all', 'keep-state', 'behavior', 'behaviour', 'keep', 'unverified', 'video', 'claude', 'project', 'project-only'].includes(k)) flags[k] = true;
       else flags[k] = argv[++i];
     } else pos.push(a);
   }
@@ -233,7 +233,7 @@ export function compileSpec(spec) {
 // Resolve the scripts the compiled objects name (object.script becomes the
 // bundle key) and compile them to one Lua module at `out`. Problems become
 // diagnostics on the compiled scene (errors fail validate and compile).
-async function compileScripts(spec, compiled, out) {
+async function compileScripts(spec, compiled, out, debugLines) {
   const diag = (level, code, node, message) => compiled.diagnostics.push({ level, code, node, message });
   const wanted = [];
   if (spec.player && compiled.lighting.flashlight) wanted.push(resolveScript('threefold:flashlight', spec.file));
@@ -246,7 +246,7 @@ async function compileScripts(spec, compiled, out) {
   }
   if (compiled.diagnostics.some((d) => d.code === 'script' && d.level === 'error')) return null;
   const t = performance.now();
-  const res = await buildScripts(wanted, out);
+  const res = await buildScripts(wanted, out, { debugLines });
   for (const d of res.diagnostics) {
     const where = d.file ? `${path.relative(process.env.THREEFOLD_CWD || ROOT, d.file)}${d.line ? `:${d.line}:${d.col}` : ''}` : undefined;
     compiled.diagnostics.push({ level: d.level, code: 'script', node: where, message: d.message });
@@ -507,14 +507,16 @@ commands.build = async ({ pos, flags, sets }) => {
     const { buildProject } = await import('./project.mjs');
     if (Object.keys(sets).length) die(2, '--set requires an explicit scene file');
     const result = await buildProject(CWD, flags, {
-      loadSource, compileSpec, compileScripts, addPlayer, java: findJava(), nativePlatform: NATIVE_PLATFORM,
+      loadSource, compileSpec, compileScripts, addPlayer, java: flags['project-only'] ? undefined : findJava(), nativePlatform: NATIVE_PLATFORM,
     }).catch(error => die(error.exitCode ?? 1, error.message));
     emit(result, () => {
       for (const warning of result.warnings) console.warn(warning);
-      console.log(`Built ${result.title} (${result.platform}, ${result.variant}) -> ${result.dist}`);
+      console.log(`Built ${result.title} (${result.platform}, ${result.variant}) -> ${result.dist ?? result.project}`);
     });
     return;
   }
+  if ('entry' in flags || 'project-only' in flags)
+    die(2, '--entry and --project-only require a standalone threefold.config.ts project, without a scene argument');
   const spec = await loadSource(pos[0], sets);
   const r = await compileToDefold(spec, flags);
   const b = bobBundle();
@@ -1297,7 +1299,7 @@ commands.list = async ({ pos }) => {
     });
   }
   if (pos[0] === 'quickstarts') {
-    const entries = Object.entries(quickstarts).map(([id, { title, controls, controller }]) => ({ id, title, controls, controller }));
+    const entries = Object.entries(quickstarts).map(([id, { title, controls, keyboard, touch, controller }]) => ({ id, title, controls, keyboard, touch, controller }));
     return emit({ ok: true, quickstarts: entries }, () => {
       for (const { id, title } of entries) console.log(id.padEnd(16) + title + (id === 'bellwether' ? ' (default)' : ''));
     });
@@ -1615,6 +1617,8 @@ check
 build and look
   compile <source> [--force]      IR (generated/<id>/) + Defold resources (preview/)
   build [--target native|html5]   build threefold.config.ts (default native, --variant release|debug)
+    --entry game                  use the normal gameplay entry even in a debug build
+    --project-only                export .build/project without bundling (native target)
   build <source>                  compile, then bundle with bob (HTML5)
   render <source> [--target defold|browser] [--views a,b|all|orbit] [--output dir|file.png] [--no-build]
                                   screenshots (artifacts/<id>/<target>/<view>.png)

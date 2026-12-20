@@ -34,7 +34,7 @@ Choose a game and open **Controller guide** under the canvas. Press a button to 
 | After Hours | Steer and change speed with the left stick or D-pad. | Bottom jumps or catches, left kickflips, right shoves and top grinds. | Left bumper does a 360 flip, left trigger a heelflip and right bumper a manual. Start pauses and Back restarts. |
 | Last Stop | Move with the left stick or D-pad. Point the right stick to aim and fire at exposed enemies. | Bottom fires at the closest exposed target, left reloads, right dodges and top restarts. | Start pauses or resumes. |
 
-The games switch prompts as you move between keyboard, touch and controller input. [inputMethod](scripting.md#switching-control-prompts) filters idle stick movement and duplicate mouse events. In Bellwether, point at an object to see an action. The terminal and receiver keep their own controls while you inspect them.
+Phones and tablets show touch controls when the game opens. Prompts switch as you move between keyboard, touch and controller input. [inputMethod](scripting.md#switching-control-prompts) filters idle stick movement and duplicate mouse events. In Bellwether, point at an object to see an action. The terminal and receiver keep their own controls while you inspect them.
 
 Pixel Vale, Last Stop, Bellwether and Orchard Line draw a four-dot diagram for each face button. The colored dot marks the button to press. Disconnecting a controller pauses an active fight or skate run. Every game includes a [controller walkthrough](verification.md#testing-controller-input) you can run without a physical controller.
 
@@ -92,7 +92,7 @@ Fight diving bats, charging hounds and armored guards. Clear both banks and cros
 
 - **Move** with **A/D** or the arrow keys. **W**, **Up** or **Space** jumps.
 - **Strike** with **E** or the mouse button. Hold to chain a cut, a rising slash and a thrust while moving. Press **Shift** to dash.
-- **On touchscreens**, tap to show the controls. Move with your left thumb and use your right to jump, strike or dash.
+- **On touchscreens**, move with your left thumb and use your right to jump, strike or dash.
 - **Restart** with **F**, or tap to replay after a win or loss. **H** hides or restores the HUD for captures.
 
 ### Sprites and combat
@@ -129,10 +129,10 @@ Ride a board through a rooftop park at sunset. You have 90 seconds from your fir
 ### Try a first run
 
 1. Kickflip and steer slightly right toward the orange rail. Hold Grind as the wheels come down. Once the board locks on, release Grind. Steer off, brake, jump out or ride to the end.
-2. Jump into a 360 flip. Tap the catch button once the board has rotated for 50 extra points. Hold Manual as you land to keep the combo alive. Release before the balance meter fills. Pressing forward gives you more time.
+2. Jump into a 360 flip. Once the board has rotated, press Space or A, or touch the open play area to catch it for 50 extra points. The catch happens when your finger touches down. You can lift it after landing. Hold Manual as you land to keep the combo alive. Release before the balance meter fills. Pressing forward gives you more time.
 3. Pop a heelflip on the uphill face and clear the far side of the ramp for a transfer. Let the board roll on its wheels to bank the points. Each link adds to the multiplier. A late flip or a lost manual costs the unbanked combo.
 
-Land an ollie, both flips and a shove-it to fill the four stamps below the score. Start a called line and land the four tricks in the displayed order. A wrong trick or a bail sends you back to the first call. A 360 flip earns a separate bonus stamp. With touch, keep the first finger down until the flicking finger lifts. Mouse drags also work for single-finger tricks.
+Land an ollie, both flips and a shove-it to fill the four stamps below the score. Start a called line and land the four tricks in the displayed order. A wrong trick or a bail sends you back to the first call. A 360 flip earns a separate bonus stamp. On touchscreens, hold the tail while you flick the nose upward. Once the flick is complete, lift your fingers in either order. Mouse drags also work for single-finger tricks.
 
 The best score, stamps and called line progress save locally per seed. A restart clears the card and keeps the best score. Losing focus or disconnecting a controller pauses a run. Rotating the screen cancels unfinished gestures.
 
@@ -155,7 +155,7 @@ Survive two waves. Use parked cars as cover. Between waves, reach the green supp
 - **Move** with **WASD** or the arrow keys. **Shift** dodges.
 - **Fire** by clicking or tapping a target. Hold **E** or **Space** for the nearest exposed enemy. Press **R** to reload.
 - **On a controller**, move with the left stick and aim and shoot with the right. If a car blocks the shot and the aiming cone contains no other targets, you keep your ammunition.
-- **On touchscreens**, tap to reveal the stick and buttons. Steer with your left thumb and hold **Fire** with your right.
+- **On touchscreens**, steer with your left thumb and hold **Fire** with your right.
 - **Restart** with **F**, or tap to replay after a win or loss.
 
 ### Cover and targeting

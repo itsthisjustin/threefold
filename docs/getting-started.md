@@ -34,7 +34,7 @@ Start at the municipal depot desk. Move with WASD, look with the mouse and press
 
 Open the upper right drawer and take the fuse. Use the radio to install it. Tune with **A/D** or the mouse wheel, call with **E** and leave the receiver with **F**. Return to the CRT to file your report. Try a different seed for another assignment.
 
-On a touchscreen, tap the CRT to reveal the controls. Tap **Back** to leave the screen. Drag to look around, move with the left stick and tap objects to use them. Step back to give the drawer room to open. At the radio, tap the printed frequency, then **Call**. See the [touch walkthrough](starters.md#bellwether).
+On a touchscreen, tap the CRT to read the dispatch. Tap **Back** to leave the screen. Drag to look around, move with the left stick and tap objects to use them. Step back to give the drawer room to open. At the radio, tap the printed frequency, then **Call**. See the [touch walkthrough](starters.md#bellwether).
 
 These commands work from the SDK checkout.
 
@@ -54,7 +54,7 @@ Run `threefold list quickstarts --json` for the installed choices and controls. 
 |---|---|
 | `bellwether` (default) | Read a work order in the depot, restore the radio and file a report. See the [walkthrough](#2-try-bellwether). |
 | `skate` | [After Hours](starters.md#after-hours). Ride a rooftop park for 90 seconds. Use WASD to steer and change speed, Space to jump, J/K/L/V for tricks, E to grind and Shift to manual. A controller and touch controls work too. Press P to pause or F to restart. |
-| `sidescroller` | Pixel Vale. Move with A/D or arrows. Jump with W, Up or Space, hold E or the mouse to attack and press Shift to dash. Clear both banks to open the seal. The default encounter has nine enemies. Tap to reveal the movement and action buttons. |
+| `sidescroller` | Pixel Vale. Move with A/D or arrows. Jump with W, Up or Space, hold E or the mouse to attack and press Shift to dash. Clear both banks to open the seal. The default encounter has nine enemies. On touchscreens, move with your left thumb and attack with your right. |
 | `wave_shooter` | Last Stop. Move with WASD or arrows. Click or tap to aim and shoot. Hold E or Space to target the nearest exposed zombie. Dodge with Shift, reload with R and collect supplies between two waves. Touch controls include a movement stick, Dodge, Reload and Fire. |
 | `railway` | Orchard Line. Tap the rocks or hold X to dig. Select the mill with A or the market with D. Space starts or brakes. Press C to ride or return to the map. Press W at the bridge for a star. Deliver three loads. The on-screen controls also work by touch. |
 | `room` | The original lamp and hinged crate starter. |

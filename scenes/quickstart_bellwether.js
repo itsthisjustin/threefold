@@ -12,6 +12,7 @@ import { receiver, dispatchPlan } from 'threefold/generators/dispatch';
 export { params } from 'threefold/generators/dispatch';
 
 export const stage = false;
+export const display = { fitCamera: true };
 export const ao = {
   volumes: [{ position: [-3, 1.35, 11], size: [2.3, 2.9, 6] }],
   radius: 0.32, samples: 24, strength: 0.64,

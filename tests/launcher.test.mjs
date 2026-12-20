@@ -37,7 +37,9 @@ test('local Studio and the standalone Arcade ship their own artwork and fonts', 
   stageArcade(dir, out);
   const games = JSON.parse(read(path.join(out, 'games.json')));
   assert.equal(games.length, Object.keys(covers).length);
-  for (const { id, image, genre } of games) {
+  for (const { id, image, genre, keyboard, touch, controller, controls } of games) {
+    assert.ok(keyboard && touch && controller && keyboard !== touch, id);
+    assert.ok(controls.includes(keyboard) && controls.includes(touch), id);
     assert.ok(genre);
     assert.equal(read(path.join(out, id, 'index.html')), id);
     assert.equal(fs.readFileSync(path.join(out, 'images', image)).toString('ascii', 8, 12), 'WEBP');

@@ -8,7 +8,19 @@ if (game) {
   $('player').hidden = $('back').hidden = false;
   document.title = game.title + ' | ThreeFold Arcade';
   $('title').textContent = game.title;
-  $('help').textContent = game.controls;
+  // Match the game's primary pointer preference while keeping both guides available.
+  const coarse = matchMedia('(pointer: coarse)');
+  const fine = matchMedia('(pointer: fine)');
+  function showGuides() {
+    const touch = coarse.matches || (navigator.maxTouchPoints > 0 && !fine.matches);
+    $('help').textContent = touch ? game.touch : game.keyboard;
+    const other = $('alternate');
+    other.querySelector('summary').textContent = touch ? 'Keyboard guide' : 'Touch guide';
+    other.querySelector('p').textContent = touch ? game.keyboard : game.touch;
+  }
+  showGuides();
+  coarse.addEventListener('change', showGuides);
+  fine.addEventListener('change', showGuides);
   $('buttons').textContent = game.controller;
   window.addEventListener('gamepadconnected', () => { $('pad').open = true; });
   const frame = document.createElement('iframe');

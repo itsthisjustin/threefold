@@ -3,7 +3,7 @@
 [hidden]{display:none!important}
 body{color:#f5f6fa;background:radial-gradient(ellipse at 35% -30%,#202036,transparent 55%),#060609;margin:0 auto;padding:0 max(20px,3vw) 30px;max-width:1280px;font:16px/1.48 Geist,sans-serif;min-height:100dvh}
 a{color:inherit;text-decoration:none}
-header,.brand,.controls,.title{display:flex;align-items:center;justify-content:space-between;gap:16px}
+header,.brand,.controls>div,.title{display:flex;align-items:center;justify-content:space-between;gap:16px}
 header{height:80px;border-bottom:1px solid #292932}
 .brand{font-weight:670;font-size:20px;letter-spacing:-.7px;gap:8px}
 .brand span,#back{color:#a3a5ba;font-weight:440}
@@ -29,11 +29,13 @@ iframe{display:block;border:none;width:100%;height:100%;touch-action:none}
   #screen.responsive:fullscreen{height:100dvh;margin:0}
 }
 #screen.responsive:fullscreen iframe{width:100vw;height:100dvh}
-.controls{gap:28px;align-items:flex-start}
+.controls>div{margin-bottom:8px}
+.controls details{display:inline-block;vertical-align:top;margin-right:16px}
+.controls details[open]{display:block}
 .controls h1{font-size:25px;letter-spacing:-.042em;font-weight:600;margin:0 0 4px}
 summary{cursor:pointer;display:list-item;width:fit-content;margin:8px 0 4px;font-size:14px;color:#9eeade}
 summary:hover{text-decoration:underline}
 p{color:#bac0d0;max-width:82ch;margin:0}
 button{font:inherit;flex:none;background:#e2faf6;border:0;border-radius:9px;color:#0a2120;padding:10px 17px;cursor:pointer}
-@media(max-width:760px){header{height:66px}.game,.game:nth-child(-n+2){grid-column:1/-1}.controls{display:grid;gap:16px}.title{padding:13px 15px}.brand{font-size:18px}#back{font-size:14px}}
+@media(max-width:760px){header{height:66px}.game,.game:nth-child(-n+2){grid-column:1/-1}.controls button{font-size:14px;padding:9px 13px}.title{padding:13px 15px}.brand{font-size:18px}#back{font-size:14px}}
 @media(orientation:landscape) and (max-height:560px){body.playing{padding:0;display:flex;flex-direction:column}body.playing header{order:1;height:64px;padding:0 20px;border-top:1px solid #292932}body.playing main{width:100%}#screen{width:min(100%,100dvh * 16/9);min-width:0;margin:auto;border-radius:0}.controls{padding:20px}}

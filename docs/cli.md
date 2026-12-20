@@ -54,11 +54,25 @@ Commands that take a scene also accept `gen.<name>` for a generator or `starter.
 | Command | Description |
 |---|---|
 | `compile <source> [--force]` | Writes IR to `generated/<id>/` and Defold resources to `preview/`. Cached on source import graph, params, and compiler files. |
-| `build [--target native\|html5] [--variant release\|debug] [--output dir]` | Build the game in `threefold.config.ts`. Defaults to native release. |
+| `build [--target native\|html5] [--variant release\|debug] [--entry game\|debug] [--output dir]` | Build the game in `threefold.config.ts`. Defaults to a native release unless the project specifies a target. |
+| `build --project-only [--variant debug] [--entry game]` | Write the managed Defold project to `.build/project` and leave existing bundles alone. The editor can then run Bob for its selected platform. |
 | `build <source>` | Compiles and bundles the Defold project for HTML5 with `bob.jar`. |
 | `render <source> [--target defold\|browser] [--views a,b\|all\|orbit] [--output dir\|file.png] [--no-build]` | Captures screenshots to `artifacts/<id>/<target>/<view>.png` (default target: `defold`). |
 | `play <scene> [--host h] [--port n]` | Builds and serves the playable HTML5 game on localhost by default. |
 | `preview <source> [--port n]` | Starts a live Three.js visual preview without gameplay scripts (reload after edits). |
+
+### Debug a standalone game
+
+Run these from the folder containing `threefold.config.ts`. Choose the first command when another tool will build the exported project.
+
+```sh
+npx threefold build --project-only --variant debug --entry game
+npx threefold build --target html5 --variant debug --entry game
+```
+
+`--entry game` keeps the normal main and HUD even if the project configures a replay. A debug build without this flag still selects the configured debug overrides. Use `--entry debug` to require them explicitly. A release always uses the game entry.
+
+`--project-only` skips Java, Bob and bundling. Its JSON result includes `project`, `projectOnly: true` and `dist: null`. Use a separate build command for an HTML5 bundle. Repeated exports of a [cached scene](components.md) can retain Bob’s incremental files when the entry, resource names and project settings match. The result reports this as `reusedBuild`. Pass `--force` for a fresh export.
 
 ## Playtest, Diff & Release Verification
 

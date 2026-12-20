@@ -3,8 +3,32 @@ import assert from 'node:assert/strict';
 import { inputBindings } from '../packages/scripts/resources.mjs';
 import { actionBindings, keyAction, scriptInput } from '../packages/preview/tours/actions.mjs';
 import { controllerInput } from '../packages/preview/tours/gamepad.mjs';
-import { validateTour, matchPlayer, scriptFailures, tourCoverage, waitForState } from '../packages/preview/tours/run.mjs';
+import { validateTour, matchPlayer, scriptFailures, tourCoverage, waitForState, captureTourFrame } from '../packages/preview/tours/run.mjs';
 import { gesture, touchFrames } from '../packages/preview/tours/gesture.mjs';
+
+test('tour screenshots preserve the gameplay frame and release it even when capture fails', async () => {
+  let held = false, expired = false;
+  const session = {
+    async run({cmd,hold}) {
+      assert.equal(cmd,'capture_frame');
+      held = hold;
+      return {frame:(!held && expired) ? 48 : 43, clock:2.15};
+    },
+    async screenshot(file) {
+      assert.equal(held,true);
+      if (file === 'bad') throw Error('capture failed');
+      return file;
+    },
+  };
+  assert.deepEqual(await captureTourFrame(session,'flip.png',true), {file:'flip.png',frame:43,clock:2.15});
+  assert.equal(held,false);
+  await assert.rejects(captureTourFrame(session,'bad',true), /capture failed/);
+  assert.equal(held,false);
+  expired = true;
+  await assert.rejects(captureTourFrame(session,'late.png',true), /advanced during screenshot/);
+  assert.equal(held,false);
+  assert.deepEqual(await captureTourFrame({screenshot:async file=>file},'old.png',false), {file:'old.png'});
+});
 
 test('clean builds count checks only in executed steps of the selected tour', () => {
   const definitions = {

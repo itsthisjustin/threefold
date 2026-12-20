@@ -11,6 +11,7 @@ export const id = 'quickstart_railway';
 // Changing livery or season keeps the same work order and excavations.
 export const saveKey = ({seed}) => 'orchard_v1_' + seed;
 export const stage = false;
+export const display = { fitCamera: true };
 export const views = { ...scenery, valley:{...scenery.valley,viewmodel:true} };
 export const bindings = {
   keys:{ A:'mill',D:'market',SPACE:'go',C:'ride',X:'dig',W:'whistle',F:'restart' },

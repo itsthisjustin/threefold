@@ -8,7 +8,7 @@ import tstl from 'typescript-to-lua';
 import { ROOT, flatConstants } from './build.mjs';
 import { componentHooks, entryDiagnostics } from './entries.mjs';
 
-export function buildComponents({ source, project, entries, external = [], declarations, onWarning = console.warn }) {
+export function buildComponents({ source, project, entries, external = [], declarations, onWarning = console.warn, debugLines }) {
   const rootDir = path.resolve(source);
   const outDir = path.resolve(project);
   const files = fs.readdirSync(rootDir, { recursive: true }).filter(f => f.endsWith('.ts')).sort();
@@ -29,7 +29,7 @@ export function buildComponents({ source, project, entries, external = [], decla
   const options = {
     // TSTL resolves non-relative dependencies from the importing folder
     // without baseUrl, even when TypeScript already matched a paths entry.
-    baseUrl: rootDir, ignoreDeprecations: '6.0', paths,
+    baseUrl: rootDir, ignoreDeprecations: '6.0', paths, sourceMap: !!debugLines,
     target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.CommonJS,
     lib: ['lib.esnext.d.ts'], strict: true, skipLibCheck: true,
     types: ['@ts-defold/types'], typeRoots: [path.join(ROOT, 'node_modules')],
@@ -85,6 +85,16 @@ export function buildComponents({ source, project, entries, external = [], decla
     outputs.set(dest, 'local component = require("' + module + '")\n' +
       hooks.map(h => h + ' = component.' + h).join('\n') + '\n');
   }
+  const header = '-- Generated from TypeScript by ThreeFold.\n';
+  if (debugLines) {
+    const sources = debugLines.sources(program, tstl, modules);
+    for (const [name, map] of outputs) {
+      if (!name.endsWith('.lua.map')) continue;
+      const generated = name.slice(0, -4);
+      debugLines.add(generated, outputs.get(generated), map, sources, header);
+      outputs.delete(name);
+    }
+  }
   for (const file of outputs.keys()) {
     if (file.startsWith('..') || path.isAbsolute(file)) throw Error('Unexpected compiler output ' + file);
   }
@@ -96,7 +106,7 @@ export function buildComponents({ source, project, entries, external = [], decla
   for (const [file, code] of outputs) {
     const dest = path.join(outDir, file);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, '-- Generated from TypeScript by ThreeFold.\n' +
+    fs.writeFileSync(dest, header +
       code.replaceAll('require("threefold/runtime")', 'require("threefold.runtime.view")'));
   }
   return [...outputs.keys()];

@@ -27,6 +27,8 @@ For an example of a failing check, run `threefold compare scenes/room.js --max 0
 
 Tours drive the player in a fresh Defold instance. Use `--target defold` for HTML5 or `--target native` for a desktop bundle. Native tours with `input` steps are unverified by default. Add `--native-input actions` to test script behavior using the compiled action bindings. Review skipped steps and the `unverified` list.
 
+During a tour screenshot, the Defold preview holds ThreeFold’s script updates and animation clock while the browser or native capture tool reads the frame. The step records `frame` and `clock` in `tour.json`. A 30-second timeout releases the hold if the driver disconnects. Browser-only previews and older game bundles still capture live. This hold does not pause the platform audio mixer or the operating system.
+
 To capture a desktop tour, use macOS 14 or newer with the Swift command line tools and grant Screen Recording permission to the process running ThreeFold. The helper captures only the game window. If capture is unavailable, the tour marks screenshots unverified and continues with its other checks.
 
 This example uses the SDK fixture `scenes/room.js`. Add the following entry inside its existing `tours` object, where `enter` opens the door and walks inside.

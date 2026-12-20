@@ -160,7 +160,9 @@ const bonus = {
     ],
   },
 };
-const tap = { input: { touch: [[0.52, 0.55]] } };
+const catchThroughLanding = {
+  input: { touch: [[0.52, 0.55]], until: { objects: { deck: { air: false } } }, timeout: 2 },
+};
 const keys = ['Space', 'j', 'k', 'l'];
 const land = (action) => [action, until({ air: true }), until({ air: false, landed: true })];
 export const tours = {
@@ -240,12 +242,18 @@ export const tours = {
     { wait: 0.3 },
     { screenshot: 'tre_flip' },
     until({ catchable: true }),
-    tap,
-    until({ air: false }),
-    check({ trick: 'tre', landed: true, bonus: true, perfect: true }),
+    catchThroughLanding,
+    check({ air: false, pop: 1, trick: 'tre', landed: true, bonus: true, perfect: true }),
     { screenshot: 'bonus' },
     key('f'),
     check({ bonus: false, pinned: false, active: false }),
+    // An otherwise simultaneous release can straddle two input frames.
+    ...[[null, flick], [tail, null]].flatMap((lift) => [
+      ...land({ input: { fingers: [[tail, nose], [tail, flick], lift] } }),
+      check({ lastTrick: 'tre', bonus: true, pinned: false, trickLands: 1, bails: 0 }),
+      key('f'),
+      check({ bonus: false, pinned: false, active: false }),
+    ]),
   ],
   line: (options) => {
     const order = trickLine(options);

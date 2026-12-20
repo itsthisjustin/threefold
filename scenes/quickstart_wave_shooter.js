@@ -3,6 +3,8 @@ import { streetPlan, params as streetParams } from 'threefold/generators/street'
 import lastStop, { encounter, pad, spawn, views } from './showcase_wave_shooter.js';
 export { views };
 export const stage = false;
+export const display = { fitCamera: true };
+export const lighting = { shadows: { center: [0, 1, 0], radius: 16 } };
 export const params = {
   ...streetParams,
   crowd: { type: 'integer', min: 8, max: 18, default: 14, description: 'Enemies per wave' },

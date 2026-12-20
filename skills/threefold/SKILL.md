@@ -201,6 +201,7 @@ The SDK checkout includes `docs/starters.md` and `npm run arcade`. After a build
 - For wheel input, bind `WHEEL_UP` and `WHEEL_DOWN` in `mouse`. Test with `input: { wheel: 'up' }` or `'down'`.
 - After Hours uses `gen.deck` and `gen.skyline`. Scene `bindings` replace the defaults. Keys, gamepad, mouse and touch can each map to named actions. Use `pointerInput()` from `threefold/stdlib/pointer` to combine the bound mouse and touch actions. Call `push(action)` from `onInput` and `read()` once per update.
 
+- For first-person mouse look, create one `mouseCapture()` from `threefold/stdlib/pointer` per window. Use `capture.set(enabled)` and call `capture.accept(pressed)` only for mouse input after `pointerInput` has excluded touch. Release with `capture.set(false)` on focus loss and shutdown. Browsers need a fresh click to capture.
 - For adaptive prompts, use `inputMethod()` from `threefold/stdlib/input`. Feed every action with `push(action)`, read once per update and call `reset()` when a controller disconnects. The method returns `keys`, `touch` or `controller`. Touch wins over a mirrored click.
 - For controller axes, use `stickInput` from `threefold/stdlib/stick`. Push directional actions and read once in `update`. Bind `DISCONNECTED` to clear held controls when no release arrives.
 

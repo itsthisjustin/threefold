@@ -9,9 +9,34 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildScripts, resolveScript, ROOT } from '../packages/scripts/build.mjs';
+import { DebugLines } from '../packages/scripts/debug.mjs';
 import { scriptFor } from '../packages/compiler/compile.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'threefold-scripts-'));
+
+test('bundled script debug lines follow nested imports and count the generated header', async t => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const root = path.join(dir, 'Game With Spaces');
+  const folder = path.join(root, 'scenes/room');
+  fs.mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, 'bell.ts');
+  fs.writeFileSync(file, "import { ring } from './helper';\nexport default {\n  update() {\n    ring();\n  }\n};\n");
+  fs.writeFileSync(path.join(folder, 'helper.ts'), 'export function ring() {\n  print("ringing");\n}\n');
+  const debugLines = new DebugLines(root);
+  const out = path.join(dir, 'scripts.lua');
+  const result = await buildScripts([{ file, key: 'bell' }, resolveScript('threefold:hinge')], out, {
+    cacheDir: path.join(dir, 'cache'), debugLines,
+  });
+  assert.ok(result.ok, JSON.stringify(result.diagnostics));
+  const { files } = JSON.parse(JSON.stringify(debugLines));
+  assert.deepEqual(files.map(f => f.source).sort(), ['scenes/room/bell.ts', 'scenes/room/helper.ts']);
+  const lua = fs.readFileSync(out, 'utf8').split('\n');
+  const row = lua.findIndex(line => line.includes('print("ringing")')) + 1;
+  const helper = files.find(f => f.source.endsWith('/helper.ts'));
+  assert.equal(helper.generated, 'main/generated/scripts.lua');
+  assert.ok(row > 1 && helper.lines.some(([out, src]) => out === row && src === 2));
+});
 
 test('resolveScript: standard library, relative paths and errors', () => {
   assert.deepEqual(resolveScript('threefold:hinge'), { key: 'threefold:hinge', file: path.join(ROOT, 'stdlib/hinge.ts') });

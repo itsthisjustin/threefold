@@ -52,7 +52,8 @@ export default {
 
 - Use the [camera and spotlight API](#controlling-the-camera-and-spotlight) for scripted views and dynamic lighting. A custom entry calls `present(self)` each frame.
 - ThreeFold generates the boot collection, GUI resources, sound components, data modules and bindings. Use `notices` for a directory of credits, `shadowSize` for the shadow map and `limits` for project budgets.
-- For a custom main, `--variant debug` can select a replay entry in `debug.main`, a TypeScript GUI entry in `debug.hud`, and test modules in `debug.fixtures`. The debug GUI keeps the project's fonts and atlases, so it can check real text measurements. Release builds use the original entries and omit test fixtures.
+- For a custom main, `--variant debug` can select a replay entry in `debug.main`, a TypeScript GUI entry in `debug.hud`, and test modules in `debug.fixtures`. The debug GUI keeps the project's fonts and atlases, so it can check real text measurements. To debug the playable game, use [`--variant debug --entry game`](cli.md#debug-a-standalone-game). This keeps the original main and HUD and skips the fixtures. Release builds always use the original entries.
+- Debug exports include `.build/project/.threefold-debug.json`. This editor file maps generated Lua statements to TypeScript gameplay lines for component modules and bundled scene scripts. Each record lists project-relative paths and pairs of one-based line numbers, generated line first. The file contains no source text. The SDK writes it outside the bundle and omits it in release exports. A Three.js scene constructor runs during compilation, so the Defold debugger cannot break inside it.
 - For expensive custom-host scenes, set `sceneInputs: ['content']` to cache geometry. Include every file or directory affecting the scene and record environment-dependent options in `sceneVariant`. Use `--force` to regenerate. Gameplay and project assets rebuild each time.
 
 ## Controlling the camera and spotlight
@@ -82,7 +83,7 @@ Run `node tools/test-minimal.mjs` in the SDK to build two HTML5 games, check the
 
 ## Responsive layouts
 
-By default the HTML5 canvas fits the window at 16∶9. To make it fill the window, export `display` from a scene. A `display` block in `threefold.config.ts` takes precedence for standalone project builds. `threefold play` and `tour` read the scene export. The following settings are used in [After Hours](starters.md#after-hours).
+By default the HTML5 canvas fits the window at 16∶9 and uses Defold’s built-in dark theme around the game. To make it fill the window, export `display` from a scene. A `display` block in `threefold.config.ts` takes precedence for standalone project builds. `threefold play` and `tour` read the scene export. The following settings are used in [After Hours](starters.md#after-hours).
 
 ```js
 export const display = {
@@ -92,6 +93,8 @@ export const display = {
 };
 ```
 
+- Set `fitCamera: true` for a game with fixed framing, like Last Stop. The main camera and viewmodel keep the full logical picture visible. Wider windows show more world at the sides. Narrower ones show more above and below. Extend scenery past the screen edges. Leave this setting off for a camera that already adjusts its own field of view.
+- In this mode, scene scripts receive mouse and touch positions and deltas in the fitted 1280 × 720 frame. Taps outside it can be negative or larger than the logical size. For `pickingFrame` use `1280 / 720` and normalize using that frame. Raw screen coordinates and standalone Defold component input stay unchanged. Injected tour actions already use logical coordinates.
 - `html5ScaleMode` accepts `fit`, `downscale_fit` and `stretch`. The first two preserve the canvas aspect ratio. The second scales down only. With `stretch`, the Defold renderer uses the new aspect ratio for the projection. Your script controls the field of view and the positions of labels and other game objects.
 - `highDpi` enables high-resolution drawing. `maxPixelRatio` caps the HTML5 pixel ratio when high DPI is on. These map to [Defold project settings](https://defold.com/manuals/project-settings/#scale-mode).
 - In TypeScript, read `const [width, height] = window.get_size()`. Recompute the camera and controls when the aspect changes. Skip zero-sized windows. Input `x` and `y` still use the logical 1280 × 720 coordinates. Divide by 1280 and 720 to get the normalized point. Correct for aspect when comparing drag distances on different axes.

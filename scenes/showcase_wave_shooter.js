@@ -38,7 +38,7 @@ export default function lastStop({ playable = false, ...options } = {}) {
   const b = builder(),
     r = rng(options.seed ?? 331).child('crowd');
   const plan = streetPlan(options);
-  b.add(street(plan));
+  b.add(street(plan, { extended: playable }));
   streetLights(b.root, plan);
   const mats = new Map();
   function mat(color, emissiveIntensity = 0) {
@@ -150,6 +150,8 @@ export default function lastStop({ playable = false, ...options } = {}) {
   const count = options.crowd ?? 14;
   for (const { x, z } of encounter(plan, 0, count))
     figure(x, z, (Math.atan2(playerX - x, playerZ - z) * 180) / Math.PI + r.range(-14, 14));
+  // Paint beyond the HUD so the vignette has no visible edge on wide phones.
+  const scale = playable ? 1.5 : 1;
   layer(
     b,
     views.hero,
@@ -158,11 +160,14 @@ export default function lastStop({ playable = false, ...options } = {}) {
       1280,
       720,
       (g) => {
+        g.translate(640, 360);
+        g.scale(1 / scale, 1 / scale);
+        g.translate(-640, -360);
         const vignette = g.createRadialGradient(596, 343, 237, 596, 343, 760);
         vignette.addColorStop(0, '#17122900');
         vignette.addColorStop(1, '#110d24aa');
         g.fillStyle = vignette;
-        g.fillRect(0, 0, 1280, 720);
+        g.fillRect(640 * (1 - scale), 360 * (1 - scale), 1280 * scale, 720 * scale);
         if (playable) return;
         g.fillStyle = '#121816dd';
         g.fillRect(28, 26, 227, 63);
@@ -178,6 +183,7 @@ export default function lastStop({ playable = false, ...options } = {}) {
       },
       { transparent: true },
     ),
+    scale,
   );
   if (playable) {
     const [ex, ey, ez] = views.hero.eye, [x, y, z] = views.hero.target;

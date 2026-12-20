@@ -164,7 +164,7 @@ Use `lights: false` when the game owns the lighting circuits. With `collision: f
 
 ## Build a roadside scene
 
-Open [Road vehicles](https://threefold.build/studio#item=gen.vehicle) or [EZ Tree](https://threefold.build/studio#item=gen.tree) in Studio. These tools and the fracture example are standalone. The [full Bellwether campaign](https://threefold.build/bellwether#van) uses them alongside its own level data. The public Bellwether starter is the smaller dispatch scene.
+Open [Road vehicles](https://threefold.build/studio#item=gen.vehicle) or [EZ Tree](https://threefold.build/studio#item=gen.tree) in Studio. These tools and the fracture example are standalone. The full Bellwether campaign uses them alongside its own level data. The public Bellwether starter is the smaller dispatch scene.
 
 ```js
 import * as THREE from 'three';

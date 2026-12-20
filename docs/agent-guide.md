@@ -66,7 +66,7 @@ The skill follows the open Agent Skills format (`SKILL.md` with YAML frontmatter
 
 ### 3. Machine-readable web docs (`llms.txt`)
 
-Run `npm run site:build` from the SDK checkout and serve `.cache/site-dist/` at the website root. The build includes Studio and HTML guides alongside the original Markdown files. The `/llms.txt` index links to those text files so agents can read the workflow, examples and API directly.
+The [website repository](https://github.com/itsthisjustin/threefold-site) builds Studio and the HTML guides from a pinned SDK revision. [llms.txt](https://threefold.build/llms.txt) links to the original Markdown so agents can read the workflow, examples and API directly.
 
 ## Machine-friendly CLI design
 

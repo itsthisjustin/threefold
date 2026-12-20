@@ -43,7 +43,7 @@ export async function startPreviewServer({ root, source, sets = {}, port = 0, vi
     }
     if (studio && p === '/logo.webp') {
       res.writeHead(200, { 'Content-Type': 'image/webp' });
-      res.end(fs.readFileSync(path.join(root, 'site/images/logo.webp')));
+      res.end(fs.readFileSync(path.join(root, 'packages/preview/browser/logo.webp')));
       return true;
     }
     if (studio && p === '/studio') {
@@ -98,7 +98,7 @@ export async function startPreviewServer({ root, source, sets = {}, port = 0, vi
   };
   const server = await serve([
     ...optional,
-    ...(studio ? [['/fonts/', path.join(root, 'site/fonts')]] : []),
+    ...(studio ? [['/fonts/', path.join(root, 'packages/preview/browser/fonts')]] : []),
     ['/node_modules/', path.join(root, 'node_modules')],
     ['/packages/', path.join(root, 'packages')],
     ['/stdlib/', path.join(root, 'stdlib')],

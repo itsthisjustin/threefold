@@ -2,7 +2,7 @@
 
 **Three.js in, native Defold games out, built and verified by coding agents.**
 
-![Bellwether gameplay built with ThreeFold](docs/media/bellwether.gif)
+![Bellwether gameplay built with ThreeFold](https://threefold.build/docs/media/bellwether.gif)
 
 ThreeFold is a toolchain for making 3D games with a coding agent (Claude Code,
 Codex, Cursor and the like). You describe the world in ordinary
@@ -61,7 +61,7 @@ A good first prompt in a fresh clone:
 - **[Roadmap](docs/roadmap.md)** — Proposed milestones toward larger open-world, custom-shader, and third-person games.
 - **[Starter games](docs/starters.md)** — Build and play all five games with `npm run arcade`. Run `npm run arcade:check` for controls and phone layouts, then `npm run arcade:tours` for full walkthroughs of the built games.
 - **[Studio and generators](docs/generators.md)** — Author seeded assets, save recipes and start a project with the same parameters.
-- **Website** — Run `npm run site:preview` to serve the site locally. `npm run site:build` assembles the static site, browser Studio and linked guides in `.cache/site-dist/`. It renders `docs/*.md` to HTML at build time and keeps the Markdown at its original URLs. Serve this directory at the website root. `npm run site:check` verifies links, previews and downloads with Chromium and saves captures in `artifacts/site-check/`.
+- **Website** — [threefold-site](https://github.com/itsthisjustin/threefold-site) contains the public site, screenshots, and publishing instructions. It builds the online Studio and guides from a pinned SDK revision. Local Studio and Arcade run from this checkout.
 
 ## Quick start (humans)
 
@@ -135,7 +135,6 @@ probes. `scenes/` has a reference scene for each feature, with sample tours for 
 | `skills/` | Portable Agent Skill (`skills/threefold/SKILL.md`) for Claude Code, Codex, Cursor, Antigravity, etc. |
 | `tests/` | The test suite (`bin/threefold test`). |
 | `docs/` | Guides, CLI reference, design decisions, and diagnostics. |
-| `site/` | Static documentation website, real Defold render showcase, and `llms.txt`. |
 
 ## Status
 

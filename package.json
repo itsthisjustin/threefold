@@ -16,10 +16,7 @@
     "arcade:build": "node tools/build-arcade.mjs --build",
     "arcade:check": "node tools/check-arcade.mjs",
     "arcade:tours": "node tools/tour-arcade.mjs",
-    "arcade:serve": "node tools/build-arcade.mjs --serve",
-    "site:check": "node tools/check-site.mjs",
-    "site:build": "node tools/build-site.mjs",
-    "site:preview": "node tools/build-site.mjs --serve"
+    "arcade:serve": "node tools/build-arcade.mjs --serve"
   },
   "engines": {
     "node": ">=23.6"
@@ -58,7 +55,6 @@
   "devDependencies": {
     "@napi-rs/canvas": "^1.2.1",
     "@ts-defold/types": "1.2.90",
-    "marked": "18.4.2",
     "typescript": "6.0.2",
     "typescript-to-lua": "1.37.5"
   }

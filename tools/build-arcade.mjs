@@ -14,19 +14,18 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const output = path.join(root, 'artifacts/arcade');
 
 export function stageArcade(projects, dest = output) {
-  const entries = Object.entries(covers).map(([id, [image, genre]]) => {
+  const entries = Object.entries(covers).map(([id, [genre]]) => {
     const { title, controls, controller } = quickstarts[id];
     const bundle = findIndex(path.join(projects,id,'dist/html5'));
-    return { id, image, genre, title, controls, controller, bundle };
+    return { id, image: id + '.webp', genre, title, controls, controller, bundle };
   });
   fs.cpSync(path.join(root, 'tools/arcade'), dest, {recursive:true});
   fs.mkdirSync(path.join(dest,'credits'), {recursive:true});
   fs.copyFileSync(path.join(root, 'LICENSE'), path.join(dest,'credits','ThreeFold.txt'));
-  fs.cpSync(path.join(root, 'site/fonts'), path.join(dest,'fonts'), {recursive:true});
-  fs.mkdirSync(path.join(dest,'images'), {recursive:true});
-  for (const name of ['logo.webp','favicon.png']) fs.copyFileSync(path.join(root,'site',name === 'logo.webp' ? 'images' : '',name), path.join(dest,'images',name));
-  for (const { id, image, bundle } of entries) {
-    fs.copyFileSync(path.join(root,'site/images',image), path.join(dest,'images',image));
+  const branding = path.join(root, 'packages/preview/browser');
+  fs.cpSync(path.join(branding, 'fonts'), path.join(dest, 'fonts'), { recursive: true });
+  fs.copyFileSync(path.join(branding, 'logo.webp'), path.join(dest, 'images/logo.webp'));
+  for (const { id, bundle } of entries) {
     fs.copyFileSync(path.join(root,'scenes/sounds',id,'CREDITS.md'), path.join(dest,'credits',id+'.md'));
     fs.cpSync(bundle, path.join(dest,id), {recursive:true,filter:file=>!path.basename(file).startsWith('.')});
   }

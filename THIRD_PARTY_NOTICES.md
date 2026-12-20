@@ -18,18 +18,16 @@ Confirm permission with the author before redistributing those builds.
 
 Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)
 
-The website bundles `site/fonts/geist-latin.woff2` and
-`site/fonts/geist-mono-latin.woff2` under the
-[SIL Open Font License 1.1](site/fonts/OFL.txt). Keep the license with the
-fonts when distributing the site.
+The local Studio and Arcade use Geist and Geist Mono under the
+[SIL Open Font License 1.1](packages/preview/browser/fonts/OFL.txt).
+Keep the license with the fonts when distributing them.
 
 ## Three.js
 
 Copyright © 2010-2026 three.js authors
 
-The website bundles Three.js r187 in `site/vendor/three.core.js` and
-`site/vendor/three.module.js`. The [MIT license](site/vendor/three.LICENSE)
-accompanies both files.
+The SDK depends on [Three.js](https://github.com/mrdoob/three.js/blob/r187/LICENSE)
+under the MIT license. Keep its license with redistributed builds.
 
 ## EZ Tree and Three Piñata
 
@@ -51,13 +49,6 @@ include CC0 textures from TextureCan ([birch](https://www.texturecan.com/details
 ([oak](https://polyhaven.com/a/bark_brown_02), [willow](https://polyhaven.com/a/bark_willow_02)).
 
 Both projects were found through the [EZ Tree](https://threejsroadmap.com/assets/ez-tree) and [Three Piñata](https://threejsroadmap.com/assets/three-pinata) listings on Three.js Roadmap.
-
-## Marked
-
-[Marked](https://github.com/markedjs/marked) converts the SDK guides to HTML
-during the website build. The parser stays in the development toolchain.
-Copyright © 2018+ MarkedJS and © 2011–2018 Christopher Jeffrey.
-See its [license and bundled notices](https://github.com/markedjs/marked/blob/v18.4.2/LICENSE).
 
 ## Mulberry32
 

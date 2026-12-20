@@ -7,8 +7,15 @@
 // against itself. Transparent batches (glass) don't occlude.
 
 import { AO_DEFAULTS, buildBVH, bakeAO } from '../scene/ao.mjs';
+import { instancesAffectAO } from './instances.mjs';
+
+function requireExpanded(batches) {
+  if (batches.some(b => b.instances))
+    throw Error('Baking AO needs individual vertices. Use compile(ir, { bakedAO: true }).');
+}
 
 export function bakeBatchesAO(batches, opts = {}) {
+  requireExpanded(batches);
   const o = { ...AO_DEFAULTS, ...opts };
   const t0 = performance.now();
   const groups = new Map();
@@ -37,7 +44,7 @@ export function bakeInteriorAO(compiled, volumes, options = {}) {
   return bakeStaticAO(batches, volumes, options);
 }
 
-export function bakeStaticAO(batches, volumes, options) {
+export function bakeStaticAO(batches, volumes, options = {}) {
   const radius = options.radius ?? AO_DEFAULTS.radius;
   if (!Array.isArray(volumes) || !volumes.length) throw Error('ao.volumes must be a nonempty array');
   const boxes = volumes.map(({ position, size }) => {
@@ -59,6 +66,10 @@ export function bakeStaticAO(batches, volumes, options) {
   }
   const receivers = [], triangles = [];
   for (const batch of batches) {
+    if (batch.instances) {
+      if (instancesAffectAO(batch, volumes, radius)) requireExpanded([batch]);
+      continue;
+    }
     const p = batch.positions, indices = [];
     for (let i = 0; i < p.length; i += 9) {
       if (!intersects(p, i, radius)) continue;

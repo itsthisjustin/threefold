@@ -9,6 +9,7 @@
 // The output is backend-independent; backends/defold.mjs writes Defold files.
 
 import * as THREE from 'three';
+import { planInstances } from './instances.mjs';
 
 export const COMPILER_VERSION = '0.1.0';
 
@@ -39,12 +40,11 @@ export function motionGroups(ir) {
 /** Merge static geometry per (motion group, zone, material). */
 const srgbToLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
-export function batch(ir, groups, diag) {
-  const byId = new Map(ir.nodes.map((n) => [n.id, n]));
+export function batch(ir, groups, diag, selected = new Set()) {
   const batches = new Map();
   const v = new THREE.Vector3(), nn = new THREE.Vector3();
   for (const n of ir.nodes) {
-    if (!n.mesh) continue;
+    if (!n.mesh || (n.type === 'InstancedMesh.instance' && selected.has(n.parent))) continue;
     const g = ir.geometries[n.mesh.geometry];
     if (!g) continue;
     const group = groups.get(n.group);
@@ -93,7 +93,7 @@ export function batch(ir, groups, diag) {
         }
         batches.set(key, b);
       }
-      b.sources.add(n.parent && byId.get(n.parent)?.type === 'InstancedMesh' ? n.parent : n.id);
+      b.sources.add(n.type === 'InstancedMesh.instance' ? n.parent : n.id);
       // with a translated customDepthMaterial, that material casts the shadow (its own batch below)
       b.cast_shadow ||= n.cast_shadow !== false && !n.mesh.depth_material;
       if (n.in_viewmodel) b.viewmodel = n.in_viewmodel;
@@ -388,11 +388,12 @@ export function objects(ir) {
 }
 
 /** Run every stage. Returns { ir, groups, batches, bodies, objects, stats, diagnostics }. */
-export function compile(ir) {
+export function compile(ir, options) {
   const diagnostics = [...ir.diagnostics];
   const diag = (level, code, node, message) => diagnostics.push({ level, code, node, message });
   const groups = motionGroups(ir);
-  const batches = batch(ir, groups, diag);
+  const instances = planInstances(ir, groups, diag, options);
+  const batches = batch(ir, groups, diag, instances.selected).concat(instances.batches);
   const unlit = prims(ir, groups);
   const bodies = collision(ir, groups, diag);
   const objs = objects(ir);
@@ -409,6 +410,8 @@ export function compile(ir) {
     motion_groups: groups.size,
     batches: batches.length,
     unlit_batches: unlit.length,
+    model_batches: instances.batches.length,
+    model_instances: instances.batches.reduce((s, b) => s + b.instances.length, 0),
     draw_calls: batches.length + unlit.length,
     triangles: batches.reduce((s, b) => s + b.triangles, 0),
     vertices: batches.reduce((s, b) => s + b.positions.length / 3, 0),
@@ -418,6 +421,6 @@ export function compile(ir) {
     lights: ir.lights.length,
     zones: Object.keys(ir.zones).length,
   };
-  return { ir, groups, batches, prims: unlit, bodies, objects: objs, stats, diagnostics };
+  return { ir, groups, batches, instancing: instances.report, prims: unlit, bodies, objects: objs, stats, diagnostics };
 }
 export { bakeInteriorAO } from './ao.mjs';

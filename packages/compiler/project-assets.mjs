@@ -69,11 +69,24 @@ function displaySettings(options = {}) {
   return map;
 }
 
-export function displayOverrides(options) {
-  return settings('', displaySettings(options));
+// Each model copy and each set's local origin is a game object. Include
+// the host, boot collection, zone holders and independently moving groups.
+function modelSettings(stats) {
+  if (!stats?.model_instances) return {};
+  const models = stats.model_instances;
+  const objects = models + stats.model_batches + stats.motion_groups + stats.zones + 8;
+  if (objects > 2 ** 20) throw Error('Too many game objects for a Defold collection. Reduce the instance count or use expanded instances.');
+  return {
+    ...(models > 128 && { model: { max_count: models } }),
+    ...(objects > 1024 && { collection: { max_instances: objects } }),
+  };
 }
 
-export function writeProjectAssets(project, config) {
+export function displayOverrides(options, stats) {
+  return settings('', { ...displaySettings(options), ...modelSettings(stats) });
+}
+
+export function writeProjectAssets(project, config, stats, shaderTextures = []) {
   const { title, hud, sounds, bindings, data, notices, bundleId, effects, limits = {} } = config;
   if (typeof title !== 'string' || !/^[\w][\w .-]*$/.test(title)) throw Error('Invalid project title');
   if (bundleId && !/^[\w.-]+$/.test(bundleId)) throw Error('Invalid bundleId');
@@ -86,6 +99,7 @@ export function writeProjectAssets(project, config) {
   const display = displaySettings(config.display);
   const settingsMap = {
     ...display,
+    ...modelSettings(stats),
     project: { title },
     bootstrap: { main_collection: '/boot.collectionc' },
     display: { ...display.display, samples: config.samples ?? (effects ? 1 : 4) },
@@ -95,6 +109,26 @@ export function writeProjectAssets(project, config) {
   if (config.shadowSize !== undefined && ![1024, 2048, 4096].includes(config.shadowSize))
     throw Error('shadowSize must be 1024, 2048 or 4096');
   if (config.shadowSize) settingsMap.threefold = { ...settingsMap.threefold, shadow_size: count(config.shadowSize, 'shadowSize') };
+  if (limits.textureSize !== undefined) {
+    const size = count(limits.textureSize, 'limits.textureSize');
+    if (!Number.isInteger(Math.log2(size))) throw Error('limits.textureSize must be a power of two');
+    // Bob matches the first path. Keep data samplers, morph textures, baked
+    // environments and GUI atlases at their authored resolution.
+    const rules = shaderTextures.filter(id => /^tex_[a-f0-9]+$/.test(id)).map(id =>
+      `path_settings { path: "/main/textures/${id}.png" profile: "ThreeFold" }`);
+    rules.push('path_settings { path: "/main/textures/tex_*.png" profile: "Surface" }');
+    write('threefold.texture_profiles', rules.join('\n') + '\n' + read('threefold.texture_profiles') +
+      `\nprofiles {
+  name: "Surface"
+  platforms {
+    os: OS_ID_GENERIC
+    formats { format: TEXTURE_FORMAT_RGBA }
+    mipmaps: true
+    max_texture_size: ${size}
+    premultiply_alpha: false
+  }
+}\n`);
+  }
   for (const [k, section, key] of [
     ['meshes', 'mesh', 'max_count'],
     ['resources', 'resource', 'max_resources'],

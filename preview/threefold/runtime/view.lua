@@ -1,6 +1,12 @@
 -- Frame state shared by scene scripts and independent lifecycle components.
 local state = require("threefold.runtime.state")
 local M = {present = require("threefold.runtime.presentation").present}
+local instances = require("threefold.runtime.instances")
+M.getInstanceCount = instances.getInstanceCount
+M.getInstance = instances.getInstance
+M.setInstanceTransform = instances.setInstanceTransform
+M.setInstanceColor = instances.setInstanceColor
+M.setInstanceVisible = instances.setInstanceVisible
 
 function M.setCamera(camera)
     if camera then

@@ -58,7 +58,7 @@ This example uses the SDK fixture `scenes/room.js`. Add the following entry insi
 | `until: { objects: { door: { open: true } } }, timeout: 4` | Polls for a state match in Defold. Timeout defaults to five game seconds. |
 | `settle: true` | Waits for moving parts to finish (fails if blocked unless `expect: { blocked: [...] }`). |
 | `wait: seconds` | Waits in game clock seconds. |
-| `assert: { ... }` | Checks `inventory`, `objects`, `lights`, `player`, `inputFocus`, `flashlight`, `events`, `no_events`, `counts`, `animations`, `morphs`, `uniforms`, `sounds`, `audio`. |
+| `assert: { ... }` | Checks `inventory`, `objects`, `lights`, `player`, `inputFocus`, `flashlight`, `events`, `no_events`, `counts`, `animations`, `morphs`, `uniforms`, [`instances`](instancing.md#verify-the-output), `sounds`, `audio`. |
 | `animation: { clip, time \| loop \| stop }` | Holds, plays, or stops an animation clip. |
 | `reload: true` / `reset: true` | A reload relaunches the game with its saves. A reset clears saved progress and restores the world, inventory and player. |
 | `screenshot`, `view`, `camera`, `flashlight`, `fps` | Captures images, controls views/flashlight, or locks frame rate. |
@@ -231,6 +231,6 @@ Run both commands from the project root. Recordings default to the project's `re
 ## 5. Clean-room builds, evidence, and checkpoints
 
 - **`threefold verify-build <scene>`** — Copies the HTML5 and native bundles outside the workspace, checks SHA-256 manifests, scans for leaked workspace paths, and runs HTML5 tours and recordings with external network access blocked. Native runs do not block network access. Pass `--native-input actions` to exercise input tours on the desktop script host. Check the unverified list for skipped coverage. Audio and persistence checks count only when selected tours run the corresponding assertions successfully. Follow a reload with an assertion about the restored data.
-- **`threefold verify-resources [scene]` & `verify-geometry <scene>`** — Verifies SHA-256 manifests and lossless triangle-by-triangle batching.
+- **`threefold verify-resources [scene]` & `verify-geometry <scene>`** check SHA-256 manifests, triangle equivalence, shared Model geometry and the transforms and tints of each copy.
 - **`threefold evidence <scene>`** — Writes a unified `artifacts/<id>/evidence.json` aggregating structural, visual, behavioural, replay, and clean-launch proof. Rerun tours, `compare --behavior`, and `verify-build` after edits. Check the missing and stale entries even when the command succeeds.
 - **`threefold checkpoint save <scene>`** — Snapshots the last two verified builds (exact source, patch, recordings, tours, evidence, screenshots) into `.threefold/checkpoints/` and writes `.threefold/NEXT.md` for seamless handoff to the next session.

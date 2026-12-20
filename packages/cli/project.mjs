@@ -167,9 +167,14 @@ async function sceneResources(project, config, api, warnings, debugLines) {
   return {
     display: spec.display,
     stats: compiled.stats,
+    // A shader sampler may be a table indexed by exact texel coordinates.
+    shaderTextures: [...new Set(Object.values(compiled.ir.materials)
+      .flatMap(m => m.shader?.samplers.map(s => s.texture) ?? []).filter(Boolean))],
+    instancing: compiled.instancing,
     ao: compiled.ao,
     lightIds: compiled.lighting.point_lights.map(light => light.id),
-    passes: { skinned: compiled.batches.some((b) => b.skin), morph: compiled.batches.some((b) => b.morph) },
+    passes: { skinned: compiled.batches.some(b => b.skin), morph: compiled.batches.some(b => b.morph),
+      instanced: compiled.batches.some(b => b.instances && b.cast_shadow) },
   };
 }
 
@@ -207,7 +212,7 @@ export async function buildProject(root, flags, api) {
   if (config?.hud && !config.hud.script) throw Error('HUD requires a TypeScript script');
   if (!config?.scene || !config.title) throw Error('Project requires title and scene');
   for (const key of Object.keys(config.limits ?? {}))
-    if (!['meshes', 'resources', 'sounds', 'drawCalls'].includes(key))
+    if (!['meshes', 'resources', 'sounds', 'drawCalls', 'textureSize'].includes(key))
       throw Error('Unknown project limit: ' + key);
   const projectOnly = flags['project-only'] === true;
   if ('project-only' in flags && !projectOnly) throw Error('Use --project-only without a value');
@@ -285,8 +290,8 @@ export async function buildProject(root, flags, api) {
       if (!/^\w+$/.test(name)) throw Error('Invalid fixture name ' + name);
       fs.copyFileSync(source, path.join(project, name + '.lua'), fs.constants.COPYFILE_EXCL);
     }
-    writeProjectAssets(project, { ...config, display: config.display ?? scene.display });
-    const { lightIds, ...summary } = scene;
+    const { lightIds, shaderTextures, ...summary } = scene;
+    writeProjectAssets(project, { ...config, display: config.display ?? scene.display }, scene.stats, shaderTextures);
     if (config.effects) installPerspective({ project, passes: scene.passes, effects: config.effects, lightIds });
     const publish = () => {
       // Keep the editor's line map out of the runtime archive. On a project-only

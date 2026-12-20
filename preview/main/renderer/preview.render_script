@@ -41,6 +41,10 @@ function init(self)
     self.gui_pred = render.predicate({ "gui" })
     self.text_pred = render.predicate({ "text" })
     self.model_pred = render.predicate({ "model" })
+    if PASSES.instanced then
+        self.instanced_pred = render.predicate({ "model_instanced" })
+        self.instanced_double_pred = render.predicate({ "model_instanced_double" })
+    end
     self.double_pred = render.predicate({ "model_double" })
     self.double_noshadow_pred = render.predicate({ "model_double_noshadow" })
     self.noshadow_pred = render.predicate({ "model_noshadow" })   -- shadow: false (no shadow pass)
@@ -136,11 +140,13 @@ end
 
 -- The perspective installer omits a call when the scene doesn't use that
 -- override. Keep culling changes inside the shared function.
-local function draw_deformed_depth(self, material, front, double)
+local function draw_deformed_depth(self, material, front, double, frustum)
+    if not front then return end
+    local opts = { constants = self.shadow_constants, frustum = frustum }
     render.enable_material(material)
-    render.draw(front, { constants = self.shadow_constants })
+    render.draw(front, opts)
     render.disable_state(graphics.STATE_CULL_FACE)
-    render.draw(double, { constants = self.shadow_constants })
+    render.draw(double, opts)
     render.enable_state(graphics.STATE_CULL_FACE)
     render.disable_material()
 end
@@ -162,6 +168,7 @@ local function draw_depth(self, target, size, mtx_light)
     render.enable_state(graphics.STATE_CULL_FACE)
     render.draw(self.tf_cast_pred, { frustum = mtx_light, constants = self.shadow_constants })
     render.disable_material()
+    draw_deformed_depth(self, "threefold_instanced_shadow", self.instanced_pred, self.instanced_double_pred, mtx_light)
     -- translated customDepthMaterials run their own programs: with an identity view and the
     -- light's matrix as the projection, projectionMatrix * viewMatrix * modelMatrix is light clip space
     render.set_view(vmath.matrix4())
@@ -423,9 +430,11 @@ function draw_world(self, w, h, offset, tw, th)
     -- opaque pass
     render.disable_state(graphics.STATE_BLEND)
     render.draw(self.model_pred, opts)
+    if self.instanced_pred then render.draw(self.instanced_pred, opts) end
     render.draw(self.noshadow_pred, opts)
     render.disable_state(graphics.STATE_CULL_FACE)
     render.draw(self.double_pred, opts)
+    if self.instanced_double_pred then render.draw(self.instanced_double_pred, opts) end
     render.draw(self.double_noshadow_pred, opts)
     render.draw(self.skinned_double_pred, { constants = self.main_constants })
     render.draw(self.morph_double_pred, { constants = self.main_constants })
@@ -495,6 +504,12 @@ function on_message(self, message_id, message)
         self.ortho = message.ortho
         self.viewmodel = message.viewmodel   -- { fov, near } or nil
         if message.clear_color then self.clear_color = message.clear_color end
+    elseif message_id == hash("threefold_instance_lighting") then
+        local c = self.main_constants
+        c.instance_light_dir = message.light_dir
+        c.instance_light_color = message.light_color
+        c.instance_ambient = message.ambient
+        c.instance_fog_color = message.fog
     elseif message_id == hash("threefold_lights") then
         -- the light texture (threefold.runtime.lights) and its grid
         local c = self.main_constants

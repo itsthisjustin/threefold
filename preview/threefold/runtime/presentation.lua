@@ -1,6 +1,9 @@
 -- Native scene presentation shared by the preview and standalone Lua hosts.
 local scene = require("main.generated.scene")
 local state = require("threefold.runtime.state")
+local lights = require("threefold.runtime.lights")
+local probes = require("threefold.runtime.probes")
+local instances = require("threefold.runtime.instances")
 local function v4(t, w) return vmath.vector4(t[1], t[2], t[3], w or t[4] or 0) end
 
 local function mesh_urls()
@@ -9,8 +12,31 @@ local function mesh_urls()
     return out
 end
 
-local function apply_materials(self)
+-- Both the scene host and a custom TypeScript main use the same sun,
+-- local lights and probes. Initialize their GPU resources once.
+local function init_lighting()
     local L = scene.lighting
+    if L.shadows then
+        msg.post("@render:", "threefold_shadow", {
+            center = vmath.vector3(unpack(L.shadows.center)), radius = L.shadows.radius,
+            dir = vmath.vector3(unpack(L.sun_dir)),
+        })
+    end
+    lights.init(scene)
+    probes.init(scene)
+end
+
+local function apply_materials(self)
+    instances.init()
+    local L = scene.lighting
+    if scene.instances and #scene.instances > 0 then
+        msg.post("@render:", "threefold_instance_lighting", {
+            light_dir = v4(L.sun_dir, L.sun_intensity),
+            light_color = v4(L.sun_color, 1),
+            ambient = v4(L.ambient_color, L.ambient_intensity),
+            fog = v4(L.background, L.fog_density or 0),
+        })
+    end
     for i, m in ipairs(scene.meshes) do
         local url = self.urls[i]
         local mat = m.material
@@ -119,6 +145,7 @@ local function apply_spotlight(self, F)
 end
 
 return {
+    init_lighting = init_lighting,
     camera_rotation = camera_rotation,
     mesh_urls = mesh_urls,
     apply_materials = apply_materials,
@@ -132,7 +159,11 @@ return {
             self.urls = mesh_urls()
             apply_materials(self)
             apply_unlit()
+            init_lighting()
+            self.threefold_auto_lighting = true
         end
+        -- Custom hosts that provide their own URLs also schedule light updates.
+        if self.threefold_auto_lighting then lights.update() end
         local cam = state.camera
         if cam then
             send_camera(self, cam.eye, cam.target, cam.fov, cam)

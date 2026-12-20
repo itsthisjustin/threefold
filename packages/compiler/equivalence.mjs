@@ -6,11 +6,13 @@
 // transform applied). Positions, normals, UVs, colours, material and winding
 // are all compared; triangle order and corner rotation are canonicalised,
 // because batching legitimately reorders them. It also checks that the
-// emitted Defold .buffer files decode back to the batches.
+// emitted Defold .buffer and Model .glb files decode back to the batches.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
+import { splitGLB } from '../scene/glb.mjs';
+import { localMatrix } from './instances.mjs';
 
 const TOL = { position: 1e-4, normal: 1e-3, uv: 1e-4, color: 1e-3 };
 
@@ -44,10 +46,10 @@ function canonical(tri) {
 const triKey = (mat, t) => `${mat}|${t.map(keyOf).join('|')}`;
 
 /** World-space triangles from the IR, per material: [{ mat, corners: [c0, c1, c2] }]. */
-export function trianglesFromIR(ir) {
+export function trianglesFromIR(ir, shared = new Set()) {
   const out = [];
   for (const n of ir.nodes) {
-    if (!n.mesh) continue;
+    if (!n.mesh || (n.type === 'InstancedMesh.instance' && shared.has(n.parent))) continue;
     const g = ir.geometries[n.mesh.geometry];
     if (!g) continue;
     const m = M4(n.world), nm = new THREE.Matrix3().getNormalMatrix(m);
@@ -72,25 +74,85 @@ export function trianglesFromIR(ir) {
 export function trianglesFromBatches(batches, groups) {
   const out = [];
   for (const b of batches) {
-    const m = M4(groups.get(b.group).world), nm = new THREE.Matrix3().getNormalMatrix(m);
-    const n = b.positions.length / 3;
-    const idx = Array.from({ length: n }, (_, i) => i);
-    for (let t = 0; t < n; t += 3) {
-      out.push({ mat: b.material, corners: canonical([t, t + 1, t + 2].map((i) => corner(b.positions, b.normals, b.uvs, b.colors, idx[i], m, nm, true))) });
+    const base = M4(groups.get(b.group).world);
+    if (b.instances) base.multiply(localMatrix(b.base));
+    for (const copy of b.instances ?? [null]) {
+      const m = copy ? base.clone().multiply(localMatrix(copy)) : base;
+      const nm = new THREE.Matrix3().getNormalMatrix(m);
+      const n = b.indices?.length ?? b.positions.length / 3;
+      for (let t = 0; t < n; t += 3) {
+        out.push({ mat: b.material, corners: canonical([t, t + 1, t + 2].map(i =>
+          corner(b.positions, b.normals, b.uvs, b.colors, b.indices?.[i] ?? i, m, nm, true, null, copy?.color))) });
+      }
     }
   }
   return out;
 }
 
-function close(a, b, offset = 0) {
-  for (let i = 0; i < 3; i++) {
-    const x = a[i], y = b[(i + offset) % 3];
-    for (let k = 0; k < 3; k++) if (Math.abs(x[k] - y[k]) > TOL.position) return `position ${k}`;
-    for (let k = 3; k < 6; k++) if (Math.abs(x[k] - y[k]) > TOL.normal) return 'normal';
-    for (let k = 6; k < 8; k++) if (Math.abs(x[k] - y[k]) > TOL.uv) return 'uv';
-    for (let k = 8; k < 12; k++) if (Math.abs(x[k] - y[k]) > TOL.color) return 'color';
+function cornerDifference(x, y) {
+  for (let k = 0; k < x.length; k++) {
+    const field = k < 3 ? 'position' : k < 6 ? 'normal' : k < 8 ? 'uv' : 'color';
+    if (!(Math.abs(x[k] - y[k]) <= TOL[field])) return field;
   }
   return null;
+}
+
+function close(a, b, offset = 0) {
+  for (let i = 0; i < 3; i++) {
+    const difference = cornerDifference(a[i], b[(i + offset) % 3]);
+    if (difference) return difference;
+  }
+  return null;
+}
+
+// Verify the indexed shape once and the world transforms and tints in
+// source order. Expanding a large field into two complete corner streams
+// would defeat the memory savings, and also miss swapped gameplay indices.
+function checkModels({ ir, groups, batches }, problems) {
+  const shared = new Map();
+  for (const b of batches) if (b.instances) {
+    if (shared.has(b.sources[0])) problems.push(b.id + ': duplicate instance set');
+    shared.set(b.sources[0], []);
+  }
+  for (const n of ir.nodes) if (n.type === 'InstancedMesh.instance') shared.get(n.parent)?.push(n);
+  let triangles = 0;
+  const same = (a, b, tol) => a?.length === b?.length && (!a || a.every((v, i) => Math.abs(v - b[i]) <= tol));
+  for (const b of batches) if (b.instances) {
+    const nodes = shared.get(b.sources[0]);
+    if (!nodes.length || nodes.length !== b.instances.length) {
+      problems.push(b.id + ': instance count differs');
+      continue;
+    }
+    const geometry = nodes[0].mesh.geometry;
+    const g = ir.geometries[geometry], mat = ir.materials[b.material];
+    triangles += g.index.length / 3 * nodes.length;
+    if (!mat || !same(g.index, b.indices, 0) || b.triangles !== g.index.length / 3 * nodes.length) {
+      problems.push(b.id + ': material, triangle count or indices differ');
+      continue;
+    }
+    const a = g.attributes;
+    const uv = mat.uv_transform && ir.version >= 2 ? new THREE.Matrix3().fromArray(mat.uv_transform) : null;
+    const m = new THREE.Matrix4(), nm = new THREE.Matrix3();
+    if (!same(mat.light?.channel >= 1 ? a.uv1?.array : undefined, b.uv1, TOL.uv))
+      problems.push(b.id + ': second UV set differs');
+    for (const i of new Set(g.index)) {
+      const src = corner(a.position.array, a.normal?.array, a.uv?.array, a.color?.array, i, m, nm, mat.vertex_colors, uv);
+      const dst = corner(b.positions, b.normals, b.uvs, b.colors, i, m, nm, true);
+      const difference = cornerDifference(src, dst);
+      if (difference) { problems.push(b.id + ': vertex ' + i + ' ' + difference + ' differs'); break; }
+    }
+    const base = M4(groups.get(b.group).world).multiply(localMatrix(b.base));
+    for (const [i, n] of nodes.entries()) {
+      const pose = b.instances[i], world = base.clone().multiply(localMatrix(pose));
+      if (n.mesh.geometry !== geometry || n.mesh.materials[0] !== b.material ||
+          n.cast_shadow !== b.cast_shadow || !same(n.world, world.elements, TOL.position) ||
+          !same(n.mesh.instance_color, pose.color, TOL.color)) {
+        problems.push(b.id + ': instance ' + i + ' geometry, material, shadow, transform or color differs');
+        break;
+      }
+    }
+  }
+  return { shared, triangles };
 }
 
 /**
@@ -98,8 +160,10 @@ function close(a, b, offset = 0) {
  * problems: [...] } where problems name the material and what differs.
  */
 export function checkBatchEquivalence(compiled) {
-  const A = trianglesFromIR(compiled.ir), B = trianglesFromBatches(compiled.batches, compiled.groups);
   const problems = [];
+  const { shared, triangles } = checkModels(compiled, problems);
+  const A = trianglesFromIR(compiled.ir, shared);
+  const B = trianglesFromBatches(compiled.batches.filter(b => !b.instances), compiled.groups);
   if (A.length !== B.length) problems.push(`triangle count: IR ${A.length}, batches ${B.length}`);
   // bucket by quantised key, then match within tolerance (robust to rounding at bucket edges)
   const buckets = new Map();
@@ -126,7 +190,35 @@ export function checkBatchEquivalence(compiled) {
       `; first at [${t.corners[0].slice(0, 3).map((v) => v.toFixed(4)).join(', ')}]${near ? ` (${close(t.corners, near.corners)} differs)` : ''}`);
   }
   if (leftovers.length) problems.push(`${leftovers.length} batch triangle(s) with no source (${JSON.stringify(byMat(leftovers))})`);
-  return { ok: problems.length === 0, triangles: A.length, problems };
+  return { ok: problems.length === 0, triangles: triangles + A.length, problems };
+}
+
+function checkModelFile(b, projectDir, sources) {
+  const file = sources[b.id]?.glb;
+  if (!/^\/main\/render\/\w+\.glb$/.test(file)) throw Error('missing shared geometry reference');
+  const model = fs.readFileSync(path.join(projectDir, 'main/render', b.id + '.model'), 'utf8');
+  if (!model.includes('mesh: "' + file + '"')) throw Error('Model references the wrong GLB');
+  const { json, bin } = splitGLB(fs.readFileSync(path.join(projectDir, file)));
+  const primitive = json.meshes[0].primitives[0];
+  const streams = [
+    ['POSITION', b.positions, 3], ['NORMAL', b.normals, 3], ['TEXCOORD_0', b.uvs, 2],
+    ['COLOR_0', b.colors, 4], ['indices', b.indices, 1],
+  ];
+  if (b.uv1) streams.push(['TEXCOORD_1', b.uv1, 2]);
+  for (const [name, arr, size] of streams) {
+    const a = json.accessors[size === 1 ? primitive.indices : primitive.attributes[name]];
+    const view = json.bufferViews[a?.bufferView];
+    if (!a || !view || view.buffer !== 0 || a.componentType !== (size === 1 ? 5123 : 5126) ||
+        a.type !== (size === 1 ? 'SCALAR' : 'VEC' + size) || a.count * size !== arr.length ||
+        view.byteLength !== arr.byteLength || a.byteOffset || view.byteStride) throw Error(name + ' layout differs');
+    for (let i = 0; i < arr.length; i++) {
+      const offset = (view.byteOffset ?? 0) + arr.BYTES_PER_ELEMENT * i;
+      const got = size === 1 ? bin.readUInt16LE(offset) : bin.readFloatLE(offset);
+      const expected = size === 2 && i % 2 ? Math.fround(1 - arr[i]) : arr[i];
+      if (got !== expected) throw Error(name + '[' + i + '] differs');
+    }
+  }
+  return file;
 }
 
 /**
@@ -134,8 +226,17 @@ export function checkBatchEquivalence(compiled) {
  * optional UV swap for materials whose grain runs vertically).
  */
 export function checkBuffers(compiled, projectDir, uvSwapFor = () => false) {
-  const problems = [];
+  const problems = [], models = new Set();
+  let buffers = 0, sources;
   for (const b of compiled.batches) {
+    if (b.instances) {
+      try {
+        sources ??= JSON.parse(fs.readFileSync(path.join(projectDir, 'main/generated/sources.json'), 'utf8')).batches;
+        models.add(checkModelFile(b, projectDir, sources));
+      } catch (e) { problems.push(b.id + '.glb: ' + e.message); }
+      continue;
+    }
+    buffers++;
     const file = path.join(projectDir, 'main/render', `${b.id}.buffer`);
     if (!fs.existsSync(file)) { problems.push(`${b.id}.buffer: missing`); continue; }
     const streams = Object.fromEntries(JSON.parse(fs.readFileSync(file, 'utf8')).map((s) => [s.name, s.data]));
@@ -147,5 +248,5 @@ export function checkBuffers(compiled, projectDir, uvSwapFor = () => false) {
       for (let i = 0; i < arr.length; i++) if (Math.abs(got[i] - arr[i]) > 2e-6) { problems.push(`${b.id}.buffer: ${name}[${i}] = ${got[i]}, expected ${arr[i]}`); break; }
     }
   }
-  return { ok: problems.length === 0, buffers: compiled.batches.length, problems };
+  return { ok: problems.length === 0, buffers, models: models.size, problems };
 }

@@ -43,9 +43,9 @@ Commands that take a scene also accept `gen.<name>` for a generator or `starter.
 | Command | Description |
 |---|---|
 | `validate <source>` | Normalizes, compiles, and type-checks gameplay scripts; exits `1` on errors. |
-| `inspect <source>` | Reports batches (draw calls), [instance counts and representation](authoring.md#instanced-meshes), motion groups, collision bodies, interactive objects, lights, views, and tours. |
+| `inspect <source>` | Reports compiled triangles, batches, [instance counts and representation](authoring.md#instanced-meshes), motion groups, collision bodies, interactive objects, lights, views, and tours. [Draw counts are estimates](roadmap.md#geometry-baseline). |
 | `normalize <file.glb\|gltf> [--width m] [--pivot ...] [--out file]` | Validates a glTF model (units, handedness, bounds, normals, textures, hierarchy, collision fit) and writes a normalized copy without modifying the original. |
-| `verify-geometry <source>` | Proves semantic batching is lossless (triangle oracle) and `.buffer` files round-trip. |
+| `verify-geometry <source>` | Checks triangle equivalence, [shared shapes and ordered copies](instancing.md#verify-the-output), and the binary contents of `.buffer` and `.glb` resources. |
 | `verify-resources [source]` | Checks compiled and bundled files against SHA-256 manifests. |
 | `test` | Runs the ThreeFold test suite (`tests/*.test.mjs`). |
 

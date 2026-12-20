@@ -186,7 +186,7 @@ export function compileSpec(spec) {
   const t0 = performance.now();
   const ir = normalize(spec.root, { id: spec.id, source: spec.file, params: spec.params, views: spec.views, animations: spec.animations, autoplay: spec.autoplay, passes: spec.passes });
   const t1 = performance.now();
-  const compiled = compile(ir);
+  const compiled = compile(ir, { bakedAO: process.env.THREEFOLD_NO_AO ? false : spec.ao });
   const diag = (level, code, node, message) => compiled.diagnostics.push({ level, code, node, message });
   const { lighting, bounds } = deriveLighting(compiled, { player: spec.player ?? (spec.flashlight && { flashlight: spec.flashlight }), lighting: spec.lighting, shadows: spec.shadows, frame: spec.frame }, diag);
   const views = { ...autoViews(bounds), ...ir.views };
@@ -216,8 +216,8 @@ export function compileSpec(spec) {
       compiled.saveKey = key;
     } catch (e) { diag('error', 'saveKey', spec.id, e.message); }
   }
-  if (spec.display !== undefined) {
-    try { compiled.displayOverrides = displayOverrides(spec.display); }
+  if (spec.display !== undefined || compiled.stats.model_instances) {
+    try { compiled.displayOverrides = displayOverrides(spec.display, compiled.stats); }
     catch (e) { diag('error', 'display', spec.id, e.message); }
   }
   if (spec.bindings !== undefined) {
@@ -275,7 +275,7 @@ function writeGenerated(spec, compiled, key) {
   fs.writeFileSync(path.join(dir, 'scene.ir.bin'), bin);
   const summary = {
     format: 'threefold.compiled', version: 1, compiler: COMPILER_VERSION, key, source: path.relative(ROOT, spec.file), params: spec.params,
-    stats: compiled.stats, timing: compiled.timing,
+    stats: compiled.stats, timing: compiled.timing, instancing: compiled.instancing,
     batches: compiled.batches.map((b) => ({ id: b.id, group: b.group, zone: b.zone, material: b.material, triangles: b.triangles, sources: b.sources, bounds: b.bounds })),
     motion_groups: [...compiled.groups.values()].map((g) => ({ id: g.id, parent: g.parent, zone: g.zone, position: g.position, rotation: g.rotation })),
     collision: compiled.bodies.map((b) => ({ group: b.group, type: b.type, collision_group: b.collision_group, shapes: b.shapes, sources: b.sources })),
@@ -456,7 +456,7 @@ commands.validate = async ({ pos, sets }) => {
   const { errors, warnings } = report(compiled);
   const scripts = compiled.scripts?.keys.map(key => key.startsWith('threefold:') ? key
     : path.relative(path.dirname(spec.file), path.resolve(ROOT, key)).split(path.sep).join('/'));
-  emit({ ok: !errors.length, id: spec.id, errors, warnings, stats: compiled.stats, scripts }, () => {
+  emit({ ok: !errors.length, id: spec.id, errors, warnings, stats: compiled.stats, instancing: compiled.instancing, scripts }, () => {
     if (scripts) console.log('Gameplay entries:', scripts.join(', ') || 'none');
     printDiagnostics(compiled);
     console.log(`${errors.length ? 'INVALID' : 'valid'}: ${spec.id} (${errors.length} errors, ${warnings.length} warnings; ${compiled.stats.triangles} triangles, ${compiled.stats.batches} batches)`);
@@ -470,9 +470,7 @@ commands.inspect = async ({ pos, sets }) => {
   const out = {
     id: spec.id, source: spec.file, params: spec.params, stats: c.stats, timing: c.timing,
     saveKey: Object.values(c.objects).some(o => o.persistent) ? c.saveKey ?? spec.id : undefined,
-    instancing: c.ir.nodes.filter(n => n.instances != null).map(n => ({
-      id: n.id, count: n.instances, colors: n.instanceColors, representation: n.mesh ? 'expanded-shader' : 'expanded-static',
-    })),
+    instancing: c.instancing,
     zones: c.ir.zones, materials: Object.values(c.ir.materials).map((m) => ({ id: m.id, source: m.source })),
     motion_groups: [...c.groups.values()].map((g) => ({ id: g.id, parent: g.parent, zone: g.zone })),
     batches: c.batches.map((b) => ({ id: b.id, group: b.group, zone: b.zone, material: b.material, triangles: b.triangles, sources: b.sources.length })),
@@ -481,8 +479,8 @@ commands.inspect = async ({ pos, sets }) => {
   };
   emit(out, () => {
     const s = c.stats;
-    console.log(`${spec.id}: ${s.triangles} triangles, ${s.meshes} meshes -> ${s.batches} batches${s.unlit_batches ? ` + ${s.unlit_batches} unlit (points, lines, sprites)` : ''} = ${s.draw_calls} draw calls, ${s.motion_groups} motion groups, ${s.collision_shapes} collision shapes in ${s.collision_bodies} bodies, ${s.materials} materials, ${s.lights} lights, ${s.zones} zones`);
-    for (const inst of out.instancing) console.log(`  ${inst.id}: ${inst.count} instances (${inst.representation}${inst.colors ? ', per-instance colors' : ''})`);
+    console.log(`${spec.id}: ${s.triangles} triangles, ${s.meshes} meshes -> ${s.batches} batches${s.unlit_batches ? ` + ${s.unlit_batches} unlit (points, lines, sprites)` : ''}, ${s.draw_calls} estimated draws per pass, ${s.motion_groups} motion groups, ${s.collision_shapes} collision shapes in ${s.collision_bodies} bodies, ${s.materials} materials, ${s.lights} lights, ${s.zones} zones`);
+    for (const inst of out.instancing) console.log(`  ${inst.id}: ${inst.count} instances (${inst.representation}${inst.colors ? ', per-instance colors' : ''})${inst.reason ? ' — ' + inst.reason : ''}`);
     if (out.saveKey) console.log('Save key:', out.saveKey);
     console.log('zones:', Object.keys(c.ir.zones).join(', ') || '(none)');
     console.log('motion groups:'); for (const g of out.motion_groups) console.log(`  ${g.id}${g.parent ? ` (in ${g.parent})` : ''}`);
@@ -499,7 +497,7 @@ commands.compile = async ({ pos, flags, sets }) => {
   const target = flags.target || 'defold';
   if (target !== 'defold') die(2, `unknown target '${target}' (defold)`);
   const r = await compileToDefold(spec, flags);
-  emit({ ok: true, id: spec.id, cached: r.cached, key: r.key, generated: r.dir, stats: r.summary.stats, timing: r.summary.timing, warnings: r.warnings }, () => {
+  emit({ ok: true, id: spec.id, cached: r.cached, key: r.key, generated: r.dir, stats: r.summary.stats, instancing: r.summary.instancing, timing: r.summary.timing, warnings: r.warnings }, () => {
     for (const w of r.warnings) console.log(`warning: ${w.node ? w.node + ': ' : ''}${w.message}`);
     const s = r.summary.stats;
     console.log(`${r.cached ? 'up to date' : 'compiled'}: ${spec.id} -> ${path.relative(CWD, r.dir)} and preview/ (${s.batches} batches, ${s.triangles} triangles, ${s.motion_groups} motion groups, ${s.collision_shapes} collision shapes)`);
@@ -524,7 +522,7 @@ commands.build = async ({ pos, flags, sets }) => {
   const spec = await loadSource(pos[0], sets);
   const r = await compileToDefold(spec, flags);
   const b = bobBundle();
-  emit({ ok: true, id: spec.id, dist: b.dist, bob_ms: b.ms, cached: r.cached }, () => console.log(`bundled ${spec.id} -> ${b.dist} (${(b.ms / 1000).toFixed(1)} s)`));
+  emit({ ok: true, id: spec.id, dist: b.dist, bob_ms: b.ms, cached: r.cached, instancing: r.summary.instancing }, () => console.log(`bundled ${spec.id} -> ${b.dist} (${(b.ms / 1000).toFixed(1)} s)`));
 };
 
 commands.render = async ({ pos, flags, sets }) => {
@@ -1168,7 +1166,7 @@ commands['verify-geometry'] = async ({ pos, flags, sets }) => {
   emit({ ok, scene: spec.id, batches: compiled.batches.length, triangles: eq.triangles, equivalence: eq, buffers: buf, cached: r.cached }, () => {
     console.log(`${eq.ok ? 'ok    ' : 'FAILED'} batching: ${eq.triangles} triangles in ${compiled.batches.length} batches match the source`);
     for (const p of eq.problems) console.log(`         ${p}`);
-    console.log(`${buf.ok ? 'ok    ' : 'FAILED'} buffers: ${buf.buffers} .buffer files decode to the batches`);
+    console.log(`${buf.ok ? 'ok    ' : 'FAILED'} buffers: ${buf.buffers} .buffer and ${buf.models} shared .glb files decode to the batches`);
     for (const p of buf.problems.slice(0, 10)) console.log(`         ${p}`);
   });
   process.exit(ok ? 0 : 1);

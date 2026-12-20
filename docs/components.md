@@ -52,6 +52,7 @@ export default {
 
 - Use the [camera and spotlight API](#controlling-the-camera-and-spotlight) for scripted views and dynamic lighting. A custom entry calls `present(self)` each frame.
 - ThreeFold generates the boot collection, GUI resources, sound components, data modules and bindings. Use `notices` for a directory of credits, `shadowSize` for the shadow map and `limits` for project budgets.
+- For a memory-constrained target, set `limits: { textureSize: 256 }` to cap the longest edge of ordinary world textures during the Defold build. Choose a positive power of two. Omitting the limit preserves the original profile. This leaves source files, GUI atlases, fonts, morph data, environment maps and textures used by translated shaders alone. Use a separate build configuration for each target that needs different texture quality.
 - For a custom main, `--variant debug` can select a replay entry in `debug.main`, a TypeScript GUI entry in `debug.hud`, and test modules in `debug.fixtures`. The debug GUI keeps the project's fonts and atlases, so it can check real text measurements. To debug the playable game, use [`--variant debug --entry game`](cli.md#debug-a-standalone-game). This keeps the original main and HUD and skips the fixtures. Release builds always use the original entries.
 - Debug exports include `.build/project/.threefold-debug.json`. This editor file maps generated Lua statements to TypeScript gameplay lines for component modules and bundled scene scripts. Each record lists project-relative paths and pairs of one-based line numbers, generated line first. The file contains no source text. The SDK writes it outside the bundle and omits it in release exports. A Three.js scene constructor runs during compilation, so the Defold debugger cannot break inside it.
 - For expensive custom-host scenes, set `sceneInputs: ['content']` to cache geometry. Include every file or directory affecting the scene and record environment-dependent options in `sceneVariant`. Use `--force` to regenerate. Gameplay and project assets rebuild each time.
@@ -229,6 +230,8 @@ buildComponents({
 
 Reference the resulting components from a game object and GUI resource in the collection. Each entry exports named Defold callbacks. Imports share a module instance within the same Lua context. Include a shared script context in the project configuration when game and GUI share state directly.
 
+When you own the collection and renderer, see [instanced Models in custom collections](instancing.md#custom-defold-collections) for shared geometry and material overrides.
+
 ```ts
 // game/state.ts
 export const model = { score: 0 }
@@ -369,4 +372,13 @@ export const ao = {
 }
 ```
 
-In a custom build, call `bakeInteriorAO(compiled, volumes, options)` from `threefold/compiler` after compilation and before writing Defold resources. Each volume has `position` (center) and `size` (full extents) in static root coordinates. Options use the same radius, strength, samples and bias as the scene AO bake. The result reports `vertices` and `shaded`. Opaque static triangles just outside the box can cast contact shadows inside it. Moving and transparent meshes are excluded. Pair this with `bakeProbes` for indirect color. Large triangles need extra subdivisions or a texture for fine contact detail.
+In a custom build, pass the bake settings to the compiler so it can expand instance sets that could affect a room. Then bake before writing Defold resources.
+
+```js
+import { compile, bakeInteriorAO } from 'threefold/compiler'
+const compiled = compile(ir, { bakedAO: ao })
+const { volumes, ...options } = ao
+bakeInteriorAO(compiled, volumes, options)
+```
+
+Each volume has `position` (center) and `size` (full extents) in static root coordinates. Options use the same radius, strength, samples and bias as the scene AO bake. The result reports `vertices` and `shaded`. Opaque static triangles just outside the box can cast contact shadows inside it. Moving and transparent meshes are excluded. Pair this with `bakeProbes` for indirect color. Large triangles need extra subdivisions or a texture for fine contact detail.

@@ -3,6 +3,9 @@
 // the original positions with the object's world matrix.
 
 in highp vec4 position;
+#ifdef THREEFOLD_INSTANCED
+in highp mat4 mtx_world;
+#endif
 in highp vec2 texcoord0;
 
 out highp vec2 var_texcoord0;
@@ -12,7 +15,9 @@ uniform vs_uniforms
 {
     highp vec4 uv_transform;  // scale.xy and offset.zw after the authored UV transform
     highp vec4 wind;
+#ifndef THREEFOLD_INSTANCED
     highp mat4 mtx_world;
+#endif
     highp mat4 mtx_light;
 };
 

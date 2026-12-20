@@ -181,7 +181,7 @@ export function tourCoverage(definitions, runs) {
 const kinds = ['screenshot', 'view', 'camera', 'player', 'walk', 'look', 'use', 'input', 'reset', 'fps',
   'reload', 'interact', 'activate', 'settle', 'flashlight', 'wait', 'until', 'animation', 'assert', 'lighting'];
 const assertions = ['inventory','objects','lights','player','inputFocus','flashlight','events','no_events',
-  'counts','animations','morphs','sounds','audio','uniforms'];
+  'counts','animations','instances','morphs','sounds','audio','uniforms'];
 const devices = ['press','hold','mouse','wheel','point','click','touch','fingers','gamepad'];
 const isRecord = value => value && typeof value === 'object' && !Array.isArray(value);
 const kindOf = step => kinds.find(k => k in step);
@@ -218,6 +218,21 @@ export function validateTour(steps) {
           key === 'flashlight' ? typeof value === 'boolean' :
           key === 'events' || key === 'no_events' ? Array.isArray(value) && value.every(isRecord) : isRecord(value);
         if (!ok) throw Error('Invalid assert.' + key);
+      }
+      if (step.assert.instances && !Object.keys(step.assert.instances).length) throw Error('Expected an instance set');
+      for (const [id, rows] of Object.entries(step.assert.instances ?? {})) {
+        if (!isRecord(rows) || !Object.keys(rows).length) throw Error('Expected instance indices for ' + id);
+        for (const [i, v] of Object.entries(rows)) {
+          const label = id + '[' + i + ']';
+          if (!/^(0|[1-9]\d*)$/.test(i) || !Number.isSafeInteger(+i) || !isRecord(v) || !Object.keys(v).length)
+            throw Error('Invalid instance assertion for ' + label);
+          for (const [field, value] of Object.entries(v)) {
+            const size = { position: 3, rotation: 4, scale: 3, color: 3 }[field];
+            if (field === 'visible' ? typeof value !== 'boolean' :
+                !size || !Array.isArray(value) || value.length !== size || !value.every(Number.isFinite))
+              throw Error('Invalid instance assertion for ' + label + '.' + field);
+          }
+        }
       }
       for (const [key, range] of Object.entries(step.assert.audio ?? {}))
         if (!['level','left','right','output'].includes(key) || !Array.isArray(range) || range.length !== 2 ||
@@ -385,8 +400,12 @@ export async function runTour(browser, url, steps, { target, outDir, fps, log = 
           case 'animation': res = await s.run({ cmd: 'animation', ...step.animation }); break;
           case 'lighting': throw new Error('lighting states are not implemented yet (P3)');
           case 'assert': {
-            const st = await s.run({ cmd: 'state' });
+            const instances = step.assert.instances && Object.fromEntries(
+              Object.entries(step.assert.instances).map(([id, rows]) => [id, Object.keys(rows).map(Number)]));
+            if (instances && !engine) throw Error('Instance assertions require a Defold target');
+            const st = await s.run({ cmd: 'state', instances });
             const errs = [];
+            if (instances) matchNear(step.assert.instances, st.instances, 'instances', errs);
             // an item the player has none of is simply absent: expecting 0 matches that
             for (const key of ['inputFocus', 'flashlight']) {
               if (key in step.assert && step.assert[key] !== st[key])

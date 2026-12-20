@@ -53,12 +53,13 @@ A good first prompt in a fresh clone:
 - **[Getting Started](docs/getting-started.md)** — Setup, first render/tour, and starting your own standalone game project (`threefold init`).
 - **[Agent Guide](docs/agent-guide.md)** — How coding agents work with ThreeFold (skills, `AGENTS.md`, JSON output, exit codes, and the verification loop).
 - **[Authoring Guide](docs/authoring.md)** — Three.js scenes, `builder()`, PBR materials & UVs, lights & probes, glTF, rigs, skinning, morphs, viewmodels, sound, and functional contracts.
+- **[GPU instancing](docs/instancing.md)** covers shared Defold Models, editable copies, automatic fallback and measured performance.
 - **[Scripting Guide](docs/scripting.md)** — TypeScript-to-Lua gameplay scripts, `defineScript`, [animation events](docs/scripting.md#animation-events), hooks, runtime API, and `stdlib/`.
 - **[Verification Guide](docs/verification.md)** — Renders, browser vs Defold diffs, scripted tours, paired runs, record/replay, `verify-build`, `evidence`, and `checkpoint`.
 - **[CLI Reference](docs/cli.md)** — Every command, flag, and exit code.
 - **[Diagnostics](docs/diagnostics/README.md)** — Symptom-by-symptom troubleshooting recipes.
 - **[Design Decisions](docs/decisions.md)** — Architecture notes and engineering findings.
-- **[Roadmap](docs/roadmap.md)** — Proposed milestones toward larger open-world, custom-shader, and third-person games.
+- **[SDK roadmap](docs/roadmap.md)** — Current capabilities, triangle and batch counts from Studio and the starter games, and next steps for rendering performance and lighting.
 - **[Starter games](docs/starters.md)** — Build and play all five games with `npm run arcade`. Run `npm run arcade:check` for controls and phone layouts, then `npm run arcade:tours` for full walkthroughs of the built games.
 - **[Studio and generators](docs/generators.md)** — Author seeded assets, save recipes and start a project with the same parameters.
 - **Website** — [threefold-site](https://github.com/itsthisjustin/threefold-site) contains the public site, screenshots, and publishing instructions. It builds the online Studio and guides from a pinned SDK revision. Local Studio and Arcade run from this checkout.

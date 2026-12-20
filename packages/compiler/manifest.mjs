@@ -13,6 +13,7 @@ export const MANIFEST_VERSION = 1;
 export const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 const FORMATS = { '.buffer': 'defold-buffer', '.mesh': 'defold-mesh', '.collection': 'defold-collection', '.go': 'defold-gameobject', '.lua': 'lua',
+  '.glb': 'gltf-binary', '.model': 'defold-model',
   '.json': 'json', '.bin': 'binary', '.png': 'png', '.material': 'defold-material', '.vp': 'glsl', '.fp': 'glsl', '.wasm': 'wasm', '.js': 'javascript', '.html': 'html', '.arcd': 'defold-archive', '.arci': 'defold-archive-index', '.dmanifest': 'defold-manifest', '.projectc': 'defold-project' };
 
 /** Files under `dir` (relative to `root`), recursively, sorted. */

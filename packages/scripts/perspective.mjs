@@ -60,11 +60,12 @@ export function installPerspective({ project, passes = {}, effects = {}, lightId
     resources += `\nmaterials { name: "${id}" material: "/stdlib/postfx/${name}.material" }\n`
   }
   // Free unused shadow override samplers only when the scene proves them unnecessary.
-  for (const kind of ['skinned', 'morph']) {
+  for (const kind of ['skinned', 'morph', 'instanced']) {
     if (passes[kind] !== false) continue
     const name = 'threefold_' + kind + '_shadow'
     resources = resources.replace(new RegExp('materials\\s*\\{\\s*name: "' + name + '"[^}]*\\}'), '')
-    const call = '    draw_deformed_depth(self, "' + name + '", self.' + kind + '_pred, self.' + kind + '_double_pred)'
+    const frustum = kind === 'instanced' ? ', mtx_light' : ''
+    const call = '    draw_deformed_depth(self, "' + name + '", self.' + kind + '_pred, self.' + kind + '_double_pred' + frustum + ')'
     source = source.replace(call, '')
     if (source.includes(name) || resources.includes(name))
       throw Error('Renderer override changed for ' + kind)

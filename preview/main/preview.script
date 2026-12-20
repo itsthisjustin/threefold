@@ -20,9 +20,9 @@ local scripts = require("main.generated.scripts")
 local animation = require("threefold.runtime.animation")
 local skin = require("threefold.runtime.skin")
 local morph = require("threefold.runtime.morph")
+local instances = require("threefold.runtime.instances")
 local audio = require("threefold.runtime.audio")
 local lights = require("threefold.runtime.lights")
-local probes = require("threefold.runtime.probes")
 local shaders = require("threefold.runtime.shaders")
 local state = require("threefold.runtime.state")
 local bridge = require("threefold.runtime.bridge")
@@ -116,6 +116,7 @@ local function register_commands(self)
             player = p and { position = { p.position.x, p.position.y, p.position.z }, yaw = math.deg(p.yaw), pitch = math.deg(p.pitch) } or nil,
             stats = scene.stats,
         }
+        if cmd and cmd.instances then result.instances = instances.snapshot(cmd.instances) end
         if cmd and cmd.recording then result.audio_commands = state.audio_commands end
         if cmd and cmd.capabilities then result.capabilities = { capture_frame = true } end
         if controls.snapshot then controls.snapshot(result) end
@@ -158,6 +159,7 @@ local function register_commands(self)
     bridge.register("reset", function()
         self.test_actions = nil
         -- back to the initial state: objects and events
+        instances.reset()
         shaders.reset()           -- before the scripts' init, which may set uniforms
         state.camera, state.spotlight = nil, nil
         if controls.reset then controls.reset() end
@@ -205,12 +207,6 @@ function init(self)
     end
     self.view_name = name or "player"
 
-    local L = scene.lighting
-    if L.shadows then
-        msg.post("@render:", "threefold_shadow", {
-            center = v3(L.shadows.center), radius = L.shadows.radius, dir = v3(L.sun_dir),
-        })
-    end
     apply_materials(self)
     shaders.init(scene)       -- before the scripts' init, which may set uniforms
     apply_unlit()
@@ -227,8 +223,7 @@ function init(self)
         skin.init(scene, by_node)
     end
     audio.init(scene)
-    lights.init(scene)
-    probes.init(scene)
+    presentation.init_lighting()
     interact.init(scene.objects or {}, scene.persist and (scene.save_key or scene.asset) or nil, scripts, scene)
     register_commands(self)
     if controls.register then controls.register() end

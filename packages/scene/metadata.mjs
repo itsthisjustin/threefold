@@ -23,6 +23,7 @@ export const SHAPE = {
 export const METADATA = {
   id: { type: 'string', desc: 'Stable identifier: letters, digits, _ and -. Required on anything with behaviour (interaction, collectible, container, independent motion, lights the game switches).' },
   zone: { type: 'string', desc: 'Spatial zone this object and its descendants belong to (room, floor, street section). Used for batching, culling, lighting and acoustics. Inherited.' },
+  instances: { type: 'enum', values: ['auto', 'expanded', 'dynamic'], desc: 'InstancedMesh only. auto selects shared Models for compatible geometry, expanded bakes the copies, dynamic requires a shared Model and explicit id for runtime updates.' },
   motion: { type: 'enum', values: ['static', 'independent'], desc: 'independent: keeps its own transform in Defold (doors, drawers, collectibles, machine parts). static (default): may be merged into batches. interaction, collectible, container and inspectable imply independent.' },
   persistent: { type: 'boolean', desc: 'The runtime saves and restores this object\'s state (open/closed, collected, contents).' },
   collision: {

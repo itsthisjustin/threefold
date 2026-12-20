@@ -118,7 +118,7 @@ Use `--json` with commands such as `validate`, `inspect`, and `tour`. Help and p
 | `describe <asset-id>` | Parameter schema: type, default, min, max, allowed values, description. |
 | `schema metadata` | The `userData.threefold` metadata schema, as JSON. |
 | `validate <source>` | Normalizes and compiles; errors (unsupported materials, bad metadata) exit 1. |
-| `inspect <source>` | Batches (draw calls), motion groups, collision bodies, interactive objects, views, tours. |
+| `inspect <source>` | Compiled triangles, batches, estimated draw calls, motion groups, collision bodies, interactive objects, views, tours. |
 | `normalize <file.glb\|file.gltf>` | Validates a glTF model (units, handedness, origin, pivot, bounds, normals, back faces, material slots, texture dependencies, complexity, hierarchy, anchors, collision fit) and writes a normalised copy (`--width`, `--pivot`); the original is never touched. |
 | `compile <source> [--force]` | Writes the IR to `generated/<id>/` and the Defold resources into `preview/`. Cached on the source's import graph, parameters and compiler files. |
 | `build [--target native\|html5] [--variant release\|debug] [--entry game\|debug] [--output dir]` | Build the game in `threefold.config.ts`. A debug build uses configured test entries by default. Use `--entry game` to debug the playable game. |
@@ -134,7 +134,7 @@ Use `--json` with commands such as `validate`, `inspect`, and `tour`. Help and p
 | `verify-build <scene> [--tour …] [--recording file\|none] [--native none\|--native-input actions] [--keep]` | Copies the bundle outside the workspace, checks SHA-256, scans for workspace paths, serves it statically with the network blocked, runs all tours and recordings; then checks the native desktop bundle (copy, SHA-256, leak scan, tours with unrestricted network access); `verify-build.json` with what was not verified. |
 | `evidence <scene> [--reviewed "note"]` | The unified evidence report (`artifacts/<id>/evidence.json`): structural, resources, visual, behaviour per tour class, art substitution, replays, frame times, clean launch, known defects (`.threefold/defects.json`), unverified. Inspect missing and stale results separately. The exit status checks structure, behavior including art substitution, and clean launch. |
 | `checkpoint save <scene> [--next … --accept …] \| verify [latest\|previous] \| compare \| restore [name] [--to dir]` | Keeps the last two verified builds with the exact source (revision, patch, untracked files), recordings, tours, evidence and screenshots in `.threefold/checkpoints/`; writes `.threefold/NEXT.md`. Restore never touches the working tree. |
-| `verify-resources [source]`, `verify-geometry <source>` | SHA-256 manifests of compiled and bundled files (missing, truncated, corrupted, mismatched, unlisted); lossless batching, triangle by triangle, and `.buffer` round trip. |
+| `verify-resources [source]`, `verify-geometry <source>` | SHA-256 manifests of compiled and bundled files, lossless batching, instance transforms and colors, and `.buffer` and `.glb` round trips. |
 | `test` | The test suite (`tests/*.test.mjs`): compiler, scripts, playtests, probes, glTF input. |
 
 `<source>` is a scene or asset file (`.js`, `.mjs`, `.ts`) or a registered
@@ -227,6 +227,10 @@ The main fields:
 
 - `id`, `zone`, `persistent`, `shadow` (false = casts no sun shadow; every
   mesh casts by default, whatever Three.js `castShadow` says).
+- On an `InstancedMesh`, `instances: 'auto'` selects shared Models when compatible.
+  Use `'expanded'` to bake the geometry, or `'dynamic'` with an explicit `id` to
+  require [editable copies](docs/instancing.md). Check `inspect --json` for the
+  representation and any fallback reason.
 - `script: './scripts/x.ts' | 'threefold:<name>'` and `props: {...}`: the
   gameplay script the object runs (see Gameplay scripts).
 - `motion: 'independent'` makes its own game object. Anything with a
@@ -252,7 +256,7 @@ The main fields:
 ### Three.js support
 
 Meshes, groups, BufferGeometry (indexed or not, interleaved), InstancedMesh
-(expanded), MeshStandard/Physical (subset; warnings for clearcoat,
+(shared Models or expansion), MeshStandard/Physical (subset; warnings for clearcoat,
 transmission, sheen), Basic/Lambert/Phong/Toon (approximated, warned),
 vertex colors, material groups, Directional/Ambient/Hemisphere/Point/Spot
 lights, cameras (become views), ShaderMaterial and RawShaderMaterial
@@ -572,15 +576,14 @@ its position and direction every frame and re-lists the cells it reaches
 and colour (`setLight`). The reference: `scenes/lights.js` (12 point and 3
 spot lights).
 
-**Light probes** (indirect light for what moves, and for everything else
-inside them), as Three.js renders them:
+**Light probes** provide indirect lighting for moving and static objects.
 - `THREE.LightProbe`: its L2 spherical harmonics (× `intensity`; position
   ignored, as in Three.js) are added to every lit surface's indirect diffuse.
-- A **LightProbeGrid** (WebGLRenderer's `isLightProbeGrid`): a box of probes;
-  a fragment whose sample point (half a cell along its normal, as Three.js)
-  is inside gets the trilinear irradiance of the probes around it; with
-  several grids, the last by `priority` wins. Outside every grid, nothing
-  (as in Three.js, e.g. the underside of a ball on the floor).
+- A **LightProbeGrid** samples half a cell along the surface normal.
+  Inside a grid, Three.js and Defold blend up to eight neighboring
+  probes using trilinear interpolation.
+  For overlapping grids, the last by `priority` wins. Samples outside
+  every grid receive no grid lighting.
 - Three.js's own `LightProbeGrid` (examples/jsm) bakes on the GPU with
   WebGPU only; make grids with `probeGrid()` from `threefold/authoring`
   (the same object, with CPU data WebGLRenderer reads natively) and fill
@@ -600,13 +603,13 @@ bakeProbes(grid, root, { samples: 256, bounces: 2, exclude: (o) => o === ball })
   moving or switchable meshes and lights; `lights(light)` filters lights.
   Probes inside geometry come out dark (`stats.inside`); keep grids inside
   rooms. Specular and textures are not traced.
-- The reference: `scenes/probes.js` (a red/green room lit by one lamp, a
-  ball sliding between the walls; `--set probes=grid|global|none`,
-  `compare --tour slide`); `tests/probes.test.mjs` checks the bake against
+- Run `bin/threefold compare scenes/probes.js --tour slide --max-changed 0.001`
+  for a ball moving between red and green walls. Add `--set probes=pattern`
+  for overlapping grids. `tests/probes.test.mjs` checks the bake against
   analytic cases (uniform sky, half sky, the furnace with bounces) and an
   independent area-sampling integrator (emissive panel, occluder, point and
-  spot light, colour bleed), and the grid layout against Three.js's own
-  3D-texture lookup.
+  spot light, colour bleed). It checks both the CPU sampler and the lit
+  fragment shader against the Three.js 3D texture layout.
 
 ### Materials
 
@@ -699,6 +702,8 @@ export default defineScript<{ light: string; intensity: number }, { on: boolean 
   `emit`, `save`, `object(id)`, `objects()`, `send(id, message, data)`,
   `setEnabled`, `playerClearance(self, pos, rot)`, `clock`,
   `setLight(id, intensity, color)`, `getLight`, `setMorph`, `getMorph`,
+  `getInstanceCount`, `getInstance`, `setInstanceTransform`, `setInstanceColor`,
+  `setInstanceVisible` (zero-based indices, local coordinates, sRGB colors),
   `setUniform(target, name, value, index?)` (a translated ShaderMaterial's uniform),
   `meshes(self)` (for `go.set(url, 'emissive', ...)`), `player()`; and for a
   player script: `pick(from, to)` (the crosshair's ray), `rayHits`,
@@ -884,6 +889,6 @@ running scripts in the browser preview, functional contract helpers other
 than door, drawer, cabinet and item (write a script instead); for
 ShaderMaterials: hook materials (`surfaceMaterial`), render targets not
 drawn by a declared pass, cube / 3D textures as uniform values, passes
-changed from scripts, translated shaders on morph,
-instanced or viewmodel meshes, customDistanceMaterial, uniforms animated
+changed from scripts, translated shaders on morph or viewmodel meshes,
+customDistanceMaterial, uniforms animated
 by clips.

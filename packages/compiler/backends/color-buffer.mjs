@@ -1,6 +1,7 @@
 // Bake a rigid, solid-colour Three.js prop into one Defold .buffer.
 // Callers own the .mesh, material and project. No preview directory writes.
 import { Color, Vector3, Matrix3 } from 'three'
+import { instanceGLB } from './defold_instances.mjs'
 export function colorBuffer(root) {
   return bakeColorBuffer(root).streams
 }
@@ -54,4 +55,49 @@ export function bakeColorBuffer(root, {atlas} = {}) {
   })
   if(!p.data.length || p.data.length%9) throw Error('Expected non-empty triangle list')
   return {streams:uv?[p,n,c,uv]:[p,n,c],bounds}
+}
+
+// For custom Defold collections that already bake props with bakeColorBuffer.
+// Index whole vertices so hard edges, paint discontinuities and UV seams survive.
+// glTF colors are normalized. Custom shaders can multiply RGB back by rgbScale.
+export function colorBufferGLB(streams, {rgbScale=1} = {}) {
+  if (!Number.isFinite(rgbScale) || rgbScale<=0) throw Error('Expected a positive rgbScale')
+  const widths = new Map([['position',3], ['normal',3], ['color',4], ['texcoord0',2]])
+  const attributes = new Map()
+  let count
+  for (const {name,type,count:width,data} of streams) {
+    if (!widths.has(name) || attributes.has(name) || width!==widths.get(name) || type!=='float32')
+      throw Error('Invalid Model stream: '+name)
+    count ??= data.length/width
+    if (!count || count%3 || data.length!==count*width) throw Error('Expected matching triangle streams')
+    const values = Float32Array.from(data)
+    if (!values.every(Number.isFinite)) throw Error('Non-finite Model stream: '+name)
+    attributes.set(name,values)
+  }
+  const p=attributes.get('position'), n=attributes.get('normal'), c=attributes.get('color'), uv=attributes.get('texcoord0')
+  if (!p || !n || !c) throw Error('Expected position, normal and color streams')
+  const positions=[], normals=[], colors=[], uvs=[], indices=new Uint16Array(count)
+  const rows=new Map()
+  for (let i=0;i<count;i++) {
+    const pos=p.subarray(3*i,3*i+3), normal=n.subarray(3*i,3*i+3)
+    const tint=c.subarray(4*i,4*i+4), coords=uv ? uv.subarray(2*i,2*i+2) : [0,0]
+    const key=[...pos,...normal,...tint,...coords].join(',')
+    let index=rows.get(key)
+    if (index===undefined) {
+      index=rows.size
+      if (index>=65535) throw Error('Model exceeds 65,535 vertices')
+      rows.set(key,index)
+      const length=Math.hypot(...normal)
+      if (!length) throw Error('Zero-length Model normal')
+      const color=[tint[0]/rgbScale,tint[1]/rgbScale,tint[2]/rgbScale,tint[3]]
+      if (color.some(x=>x<0 || x>1)) throw Error('Model colors must be in [0, 1] after RGB scaling')
+      positions.push(...pos)
+      normals.push(normal[0]/length,normal[1]/length,normal[2]/length)
+      colors.push(...color)
+      uvs.push(...coords)
+    }
+    indices[i]=index
+  }
+  return instanceGLB({positions:Float32Array.from(positions), normals:Float32Array.from(normals),
+    colors:Float32Array.from(colors), uvs:Float32Array.from(uvs), indices})
 }

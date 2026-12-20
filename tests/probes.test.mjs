@@ -1,6 +1,7 @@
 // Light probes: the CPU bake (packages/authoring/probes.mjs) against analytic
 // answers and an independent reference integrator, the grid's atlas against
-// Three.js's own lookup, and the translation (normalize -> lighting data).
+// Three.js's own lookup, the translation (normalize -> lighting data) and
+// the lit fragment shader's interpolation of that data.
 //
 // The reference integrator below shares no code with the baker: it integrates
 // over the emitting/reflecting surfaces (area sampling, dω = cos θ dA / r²) with
@@ -8,12 +9,14 @@
 // BVH. A bug in one is not shared by the other.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { probeGrid, bakeProbes } from '../packages/authoring/index.mjs';
 import { irradianceAt, sampleGrid } from '../packages/authoring/probes.mjs';
 import { normalize } from '../packages/scene/index.mjs';
 import { compile } from '../packages/compiler/compile.mjs';
 import { buildProbeData } from '../packages/compiler/lighting.mjs';
+import { launch } from '../packages/preview/automation/session.mjs';
 
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} vs ${b} (tolerance ${tol})`);
 const coeffs = (probe) => probe.sh.coefficients.flatMap((c) => [c.x, c.y, c.z]);
@@ -192,7 +195,7 @@ function threeLookup(grid, pos, n) {
   return irradianceAt(c, n).map((v) => Math.max(0, v));
 }
 
-test('probe grid atlas: Three.js\'s lookup of the 3D texture equals the per-probe trilinear one (the Defold shader\'s)', () => {
+test('probe grid atlas: Three.js\'s lookup of the 3D texture equals the CPU sampler', () => {
   const g = probeGrid({ size: [3, 2, 4], position: [0.5, 1, -0.5], resolution: [4, 3, 5] });
   let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const r = g.resolution;
@@ -207,6 +210,67 @@ test('probe grid atlas: Three.js\'s lookup of the 3D texture equals the per-prob
     const a = sampleGrid(g, pos, n), b = threeLookup(g, pos, n);
     if (a === null) continue;
     for (let ch = 0; ch < 3; ch++) near(a[ch], b[ch], 1e-4, `lookup at ${pos.map((v) => v.toFixed(2))}`);
+  }
+});
+
+test('lit fragment shader blends probes continuously across all three axes', async (t) => {
+  // After the half-cell normal offset, the probe centres span [0, 1] on each
+  // axis. Use red and green ramps and a single blue corner. Its contribution
+  // depends on the product of all three interpolation weights.
+  const grid = probeGrid({ size: [2, 2, 2], position: [0.5, 1, 0.5], resolution: [2, 2, 2] });
+  for (let x = 0; x < 2; x++) for (let y = 0; y < 2; y++) for (let z = 0; z < 2; z++)
+    grid.setProbe(x, y, z, [x, y, x * y * z, ...Array(24).fill(0)]);
+  const probes = buildProbeData(normalize(new THREE.Group().add(grid), { id: 'gradient' }).lights);
+  // Run just the lookup so tone mapping and material settings cannot hide a bad weight.
+  const shader = readFileSync(new URL('../main/shaders/threefold.fp', import.meta.url), 'utf8');
+  const lookup = shader.match(/uniform highp sampler2D probe_data;.*?vec3 probe_irradiance\(.*?^}/ms)?.[0];
+  assert.ok(lookup, 'Could not locate the light probe lookup in threefold.fp');
+  const browser = await launch({ offline: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const pixels = await page.evaluate(({ lookup, probes }) => {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) throw Error('The light probe shader test requires WebGL 2');
+    const program = gl.createProgram();
+    function attach(type, code) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, code);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+      gl.attachShader(program, shader);
+    }
+    attach(gl.VERTEX_SHADER, `#version 300 es
+      void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0, 1); }`);
+    attach(gl.FRAGMENT_SHADER, `#version 300 es
+      precision highp float;
+      uniform vec4 probe_layout;
+      out vec4 out_fragColor;
+      ${lookup}
+      void main() {
+        float t = (gl_FragCoord.x - 0.5) / 8.0;
+        vec3 p = vec3(t, 1.0 - t, 0.25 + 0.5 * t);
+        out_fragColor = vec4(probe_irradiance(p, vec3(0, 1, 0)), 1);
+      }`);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+    gl.useProgram(program);
+    gl.uniform4fv(gl.getUniformLocation(program, 'probe_layout'), probes.layout);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    const data = new Float32Array(probes.width * probes.height * 4);
+    data.set(probes.data);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, probes.width, probes.height, 0, gl.RGBA, gl.FLOAT, data);
+    gl.viewport(0, 0, 9, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const pixels = new Uint8Array(9 * 4);
+    gl.readPixels(0, 0, 9, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    return Array.from(pixels);
+  }, { lookup, probes });
+  for (let i = 0; i < 9; i++) {
+    const f = i / 8;
+    const expected = threeLookup(grid, [f, 1 - f, 0.25 + 0.5 * f], [0, 1, 0]);
+    for (let c = 0; c < 3; c++) near(pixels[i * 4 + c] / 255, expected[c], 1 / 255, `sample ${i}, channel ${c}`);
   }
 });
 

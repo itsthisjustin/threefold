@@ -11,3 +11,7 @@ materials {
   name: "threefold_morph_shadow"
   material: "/main/materials/threefold_morph_shadow.material"
 }
+materials {
+  name: "threefold_instanced_shadow"
+  material: "/main/materials/threefold_instanced_shadow.material"
+}

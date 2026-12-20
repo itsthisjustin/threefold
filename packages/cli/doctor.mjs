@@ -106,7 +106,7 @@ function parseArgs(argv) {
 
 const capture = (cmd, args) => { try { return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } };
 
-function findJava() {
+export function findJava() {
   const env = process.env.JAVA;
   if (env && fs.existsSync(env)) return env;
   const base = '/Applications/Defold.app/Contents/Resources/packages';

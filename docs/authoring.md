@@ -1,6 +1,6 @@
 # Authoring Guide
 
-ThreeFold scenes and assets are standard JavaScript or TypeScript modules that build a `THREE.Object3D` tree. Three.js runs only at build time in Node (and in the optional browser preview); ThreeFold compiles the resulting scene graph into native Defold `.buffer`, `.mesh`, `.collection`, and Lua resources.
+ThreeFold scenes and assets are standard JavaScript or TypeScript modules that build a `THREE.Object3D` tree. Three.js runs at build time in Node and in the optional browser preview. ThreeFold compiles the scene graph into native Defold meshes, models, collections and Lua resources.
 
 ## Conventions
 
@@ -15,17 +15,16 @@ ThreeFold scenes and assets are standard JavaScript or TypeScript modules that b
 ## Instanced meshes
 
 Use `THREE.InstancedMesh.setMatrixAt()` and `setColorAt()` while building a scene.
-With a standard material the compiler bakes each tint into the batch's color
-stream. When the material enables vertex colors, the two RGB values multiply
-in linear space and the vertex alpha stays unchanged. Instances can share a
-material and batch even when their colors differ.
+Compatible opaque Standard and Physical materials share one indexed shape
+across copies. The Defold Model receives a transform and tint per copy.
+Tints multiply enabled vertex colors in linear space and preserve vertex alpha.
 
 Run `bin/threefold inspect scenes/instances.js --json` and check `instancing`.
-Each InstancedMesh reports its ID, count, whether it has colors, and how it
-was translated. `expanded-static` bakes transforms into ordinary geometry.
-`expanded-shader` repeats instance attributes per vertex for a custom shader.
-Both paths duplicate vertices. A single batch can still use memory proportional
-to the number of instances. Individual transforms and tints are fixed at build time.
+Look for `model`, `expanded-static` or `expanded-shader`. The report explains
+each fallback. Set `mesh.userData.threefold = { id: 'bars', instances: 'dynamic' }`
+to require editable copies, or `instances: 'expanded'` to force the original
+baked path. The default is `'auto'`. See [GPU instancing](instancing.md) for
+eligibility, TypeScript controls, storage and frame costs.
 
 Compare the [five bars](../scenes/instances.js) with
 `bin/threefold compare scenes/instances.js --views palette`.
@@ -122,7 +121,7 @@ References: `scenes/shaders.js`, `scenes/passes.js` (a shadow map, an HDR target
 - The first `DirectionalLight` becomes the sun with a 2048² PCF shadow map by default. A wide backdrop can leave very few shadow texels for the playable area. Set `export const lighting = { shadows: { center: [0, 1, 0], radius: 36 } }` to cover a 72 m square centred on the roof in After Hours. The browser preview and Defold use the same world-space centre and positive radius in metres. Leave room for long shadows and moving objects. Omit the setting to frame the scene automatically, or set `shadows` to `false` to disable sun shadows.
 - **Ambient:** `AmbientLight` and `HemisphereLight` become a sky/ground hemisphere fill.
 - **Point & Spot lights:** packed into a float texture with a 3D world-space light grid (up to 128 lights per cell). Always set `distance` so cells stay compact. The built-in flashlight can use a separate shadow map. Ordinary point and spot lights do not cast shadows. Lights inside moving objects update their position and grid cells every frame.
-- **Light probes:** `THREE.LightProbe` and `probeGrid()` + `bakeProbes(grid, root, { samples, bounces, exclude })` compute CPU-raytraced L2 spherical-harmonic indirect diffuse lighting (matching Three.js's `LightProbeGrid`).
+- **Light probes** — `bakeProbes(grid, root, { samples, bounces, exclude })` traces rays on the CPU and stores indirect diffuse lighting as L2 spherical harmonics. Pass a grid created with `probeGrid()` or a single `THREE.LightProbe`. Inside a grid, Three.js and Defold use [trilinear interpolation](roadmap.md#light-probe-interpolation) to blend up to eight neighboring probes.
 
 ## glTF, animation, rigs, skinning, and morphs
 

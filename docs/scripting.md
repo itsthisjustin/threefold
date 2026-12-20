@@ -384,6 +384,7 @@ Typed in `packages/scripts/types/runtime.d.ts`:
 
 - **Events & persistence:** `emit(self, event, data?)`, `save()`
 - **Objects & messaging:** `object(id)`, `objects()`, `send(id, message, data?)`, `setEnabled(self, enabled)`, `meshes(self)`
+- [**Model instances**](instancing.md#edit-individual-copies) use zero-based indices. Read with `getInstanceCount(id)` and `getInstance(id, index)`. For `instances: 'dynamic'` use `setInstanceTransform(id, index, pose)`, `setInstanceColor(id, index, rgb)` and `setInstanceVisible(id, index, visible)`.
 - **Time & physics:** `clock()`, `playerClearance(self, pos, rot)`
 - **Lights, uniforms & morphs:** `setLight(id, intensity, color?)`, `getLight(id)`, `setUniform(target, name, value, index?)`, `setMorph(mesh, target, weight)`, `getMorph(mesh, target)`
 - **Camera & dynamic spotlight:** `setCamera(camera?)` (`eye`, `target`, `fov`, `ortho`, `near`, `far`, `exposure`, `viewmodel`), `setSpotlight(light?)` (`position`, `direction`, `intensity`, `range`, `angle`, `penumbra`, `color`, `shadow`, `softRadius`, `bounce`). Also available in custom `buildComponents` game scripts without the first-person player library.

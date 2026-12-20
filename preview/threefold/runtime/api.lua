@@ -9,6 +9,12 @@ local audio = require("threefold.runtime.audio")
 
 local view = require("threefold.runtime.view")
 local M = {setCamera = view.setCamera, setSpotlight = view.setSpotlight}
+local instances = require("threefold.runtime.instances")
+M.getInstanceCount = instances.getInstanceCount
+M.getInstance = instances.getInstance
+M.setInstanceTransform = instances.setInstanceTransform
+M.setInstanceColor = instances.setInstanceColor
+M.setInstanceVisible = instances.setInstanceVisible
 
 M.registry = {}   -- id -> object record (self in scripts)
 M.host = nil      -- the script host (interact.lua), set by it
@@ -48,6 +54,7 @@ function M.setEnabled(obj, enabled)
     if not enabled and obj == M.host.focus then M.host.capture(nil) end
     obj.disabled = not enabled
     msg.post(obj.go, enabled and "enable" or "disable")
+    instances.enable_owner(obj.go, enabled)
 end
 
 function M.clock() return state.clock end
@@ -117,6 +124,7 @@ function M.meshes(obj)
             out[#out + 1] = { url = msg.url(nil, m.go, m.component or "mesh"), material = m.material.id }
         end
     end
+    instances.append_meshes(obj.go, out)
     return out
 end
 

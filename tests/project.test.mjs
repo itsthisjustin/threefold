@@ -19,6 +19,19 @@ function fixture(t) {
   return { root, write, read: (file) => fs.readFileSync(path.join(root, file), 'utf8') };
 }
 
+test('standalone texture limits preserve shader data and keep the default profile for non-surface files', t => {
+  const { root, write, read } = fixture(t);
+  write('game.project', '[project]\ntitle = old\n');
+  write('threefold.texture_profiles', fs.readFileSync(path.join(ROOT, 'preview/threefold.texture_profiles')));
+  const config = { title: 'Field', main: 'main.ts', limits: { textureSize: 256 } };
+  writeProjectAssets(root, config, undefined, ['tex_1f15d45a']);
+  const profiles = read('threefold.texture_profiles');
+  assert.match(profiles, /tex_1f15d45a\.png" profile: "ThreeFold"[\s\S]*tex_\*\.png" profile: "Surface"[\s\S]*path: "\*\*"/);
+  assert.match(profiles, /name: "Surface"[\s\S]*max_texture_size: 256/);
+  for (const textureSize of [-1, 0, 300, 1.5, '512'])
+    assert.throws(() => writeProjectAssets(root, { ...config, limits: { textureSize } }), /textureSize/);
+});
+
 test('HUD, fonts, images, sound, bindings and project settings share a generated collection', (t) => {
   const { root, write, read } = fixture(t);
   write('game.project', '[project]\ntitle = old\n[mesh]\nmax_count = 64\n');

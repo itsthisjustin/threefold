@@ -112,4 +112,6 @@ export function buildComponents({ source, project, entries, external = [], decla
   return [...outputs.keys()];
 }
 export { installPerspective } from './perspective.mjs';
+export { withInstancePasses } from './instance-passes.mjs';
+export { bakeColorBuffer, colorBufferGLB } from '../compiler/backends/color-buffer.mjs';
 export { dataModule, inputBindings } from './resources.mjs';

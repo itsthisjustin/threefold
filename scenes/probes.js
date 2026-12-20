@@ -6,7 +6,8 @@
 //
 //   bin/threefold compare scenes/probes.js --max-changed 0.01                 # the grid
 //   bin/threefold compare scenes/probes.js --set probes=global --max-changed 0.01
-//   bin/threefold compare scenes/probes.js --tour slide --max-changed 0.01    # the moving ball
+//   bin/threefold compare scenes/probes.js --tour slide --max-changed 0.001  # the moving ball
+//   bin/threefold compare scenes/probes.js --set probes=pattern --tour slide --max-changed 0.001
 //
 // The probes are baked by bakeProbes() (threefold/authoring) in the source
 // itself, so the browser preview (Three.js's own LightProbeGrid shader in

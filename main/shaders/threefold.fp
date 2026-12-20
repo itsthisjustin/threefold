@@ -22,6 +22,15 @@ in highp vec4 var_light_pos;
 
 out vec4 out_fragColor;
 
+#ifdef THREEFOLD_INSTANCED
+// Defold supplies these once per pass. A time-of-day change therefore
+// doesn't need new material overrides on every copy.
+#define light_dir instance_light_dir
+#define light_color instance_light_color
+#define ambient instance_ambient
+#define fog_color instance_fog_color
+#endif
+
 uniform fs_uniforms
 {
     mediump vec4 base_color;     // rgb + alpha
@@ -129,7 +138,7 @@ highp vec3 probe_irradiance(highp vec3 p, highp vec3 n)
         highp vec3 sp = (mx - mn) / res;
         highp vec3 f = clamp((p + n * sp * 0.5 - mn) / sp - 0.5, vec3(0.0), res - 1.0);
         highp vec3 i0 = floor(f);
-        highp vec3 t = step(0.5, f - i0);
+        highp vec3 t = f - i0;  // fractional distance between probe centres on each axis
         ivec3 r = ivec3(res + 0.5);
         highp vec3 gi = vec3(0.0);
         for (int c = 0; c < 8; c++)
@@ -628,10 +637,15 @@ void main()
     color += emit;
 
     // Fog (exponential squared, based on view distance)
-    if (params.w > 0.5)
+#ifdef THREEFOLD_INSTANCED
+    float fog_density = fog_color.w;
+#else
+    float fog_density = params.w > 0.5 ? params.z : 0.0;
+#endif
+    if (fog_density > 0.0)
     {
         float dist = length(camera_pos.xyz - var_position.xyz);
-        float fog_amount = 1.0 - exp(-params.z * params.z * dist * dist);
+        float fog_amount = 1.0 - exp(-fog_density * fog_density * dist * dist);
         fog_amount = clamp(fog_amount, 0.0, 1.0);
         color = mix(color, to_linear(fog_color.rgb), fog_amount);
     }

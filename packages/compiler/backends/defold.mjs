@@ -12,7 +12,10 @@
 // Why .buffer/.mesh rather than .glb + .model: a Defold model shares shader
 // constants across its materials (verified), it flattens glTF hierarchy, and
 // .buffer streams allow custom vertex attributes (baked light, tints) later.
-// The glTF backend (backends/gltf.mjs) exports interchange files.
+// Compatible InstancedMeshes use a single-primitive .glb and shared .model instead.
+
+import { createHash } from 'node:crypto';
+import { instanceGLB, instanceMaterial, litModelMaterial } from './defold_instances.mjs';
 
 import { encodePNG } from '../../scene/textures.mjs';
 import { samplerFilters, shaderFileName, shaderMaterialText, shaderMeshData, shaderWarnings } from './defold_shader.mjs';
@@ -233,6 +236,16 @@ export function writeDefold(compiled, opts) {
     fs.copyFileSync(path.join(ROOT, 'main', f), path.join(P, 'main', f));
   }
 
+  const litTemplate = fs.readFileSync(path.join(P, 'main/materials/threefold.material'), 'utf8');
+  const depthTemplate = fs.readFileSync(path.join(P, 'main/materials/threefold_shadow.material'), 'utf8');
+  for (const suffix of ['.vp', '.fp', '_shadow.vp']) {
+    const code = fs.readFileSync(path.join(P, 'main/shaders/threefold' + suffix), 'utf8');
+    fs.writeFileSync(path.join(P, 'main/shaders/threefold_instanced' + suffix),
+      code.replace('#version 140', '#version 140\n#define THREEFOLD_INSTANCED 1'));
+  }
+  fs.writeFileSync(path.join(P, 'main/materials/threefold_instanced_shadow.material'),
+    instanceMaterial(depthTemplate, 'model_instanced', true));
+
   // Keep two-sided opaque geometry in distinct predicates. Drawing a second
   // reversed copy of every fern would also duplicate the vertex buffers.
   // Reuse the lit declarations, changing only the resource identity and tag.
@@ -248,6 +261,20 @@ export function writeDefold(compiled, opts) {
         .replace('tags: "model' + pass + '"', 'tags: "' + tag + '"');
       if (!variant.includes('tags: "' + tag + '"')) throw Error('Missing model tag in ThreeFold material');
       fs.writeFileSync(path.join(P, output), variant);
+      variants.add(name);
+    }
+    return output;
+  }
+
+  function modelMaterial(casts, double, mat) {
+    const suffix = (double ? '_double' : '') + (casts ? '' : '_noshadow');
+    // Noncasters can reuse the existing color-only predicates.
+    const tag = (casts ? 'model_instanced' : 'model') + suffix;
+    const source = litModelMaterial(litTemplate, tag, mat, opts.lighting);
+    const name = 'threefold_instanced' + suffix + '_' + createHash('sha256').update(source).digest('hex').slice(0, 12);
+    const output = '/main/materials/' + name + '.material';
+    if (!variants.has(name)) {
+      fs.writeFileSync(path.join(P, output), source);
       variants.add(name);
     }
     return output;
@@ -325,6 +352,8 @@ export function writeDefold(compiled, opts) {
   const zoneGo = new Map();
   const comps = new Map([...groups.keys()].map((k) => [k, { components: [], embedded: [] }]));
   const meshes = [];
+  const instanceSets = [];
+  const shapes = new Map();
   const shaderMeshes = [];          // translated ShaderMaterials: not in `meshes` (no ThreeFold constants)
   const shaderFiles = new Set();
   const nodeById = new Map(ir.nodes.map((n) => [n.id, n]));
@@ -391,7 +420,7 @@ export function writeDefold(compiled, opts) {
     }
     const name = b.id;
     const uvSwap = !!(mp.uv_swap && ir.materials[b.material]?.uv !== 'world');
-    fs.writeFileSync(path.join(P, `main/render/${name}.buffer`), bufferJSON(b, uvSwap));
+    if (!b.instances) fs.writeFileSync(path.join(P, `main/render/${name}.buffer`), bufferJSON(b, uvSwap));
     const blend = mp.alpha < 0.999 || mp.blend;
     if (b.skin && blend) warnings.push(`${b.skin}: transparent skinned meshes are drawn opaque`);
     if (b.morph && !b.skin && blend) warnings.push(`${b.morph.node}: transparent meshes with morph targets are drawn opaque`);
@@ -403,18 +432,7 @@ export function writeDefold(compiled, opts) {
     const vmPass = b.viewmodel && !b.skin && !b.morph && !blend;
     const double = ir.materials[b.material]?.double_sided;
     const deform = b.skin ? '_skinned' : b.morph ? '_morph' : '';
-    const baseMaterial = vmPass ? '/main/materials/threefold_viewmodel.material'
-      : deform ? (double ? twoSidedMaterial(true, deform) : '/main/materials/threefold' + deform + '.material')
-      : blend ? '/main/materials/threefold_transparent.material'
-      : double ? twoSidedMaterial(b.cast_shadow !== false)
-      : b.cast_shadow === false ? '/main/materials/threefold_noshadow.material' : '/main/materials/threefold.material';
-    const material = withSampling(baseMaterial, ir.materials[b.material]?.sampling);
-    fs.writeFileSync(path.join(P, `main/render/${name}.mesh`), `material: ${q(material)}\nvertices: ${q(`/main/render/${name}.buffer`)}\n${textures.map((t) => `textures: ${q(t)}\n`).join('')}position_stream: "position"\nnormal_stream: "normal"\n`);
-    const c = comps.get(holder);
-    const comp = `mesh_${c.components.length}`;
-    c.components.push(`components {\n  id: ${q(comp)}\n  component: ${q(`/main/render/${name}.mesh`)}\n}\n`);
-    meshes.push({
-      go: holder.startsWith('zone:') ? zoneGo.get(b.zone) : goId.get(b.group), component: comp, batch: name,
+    const record = {
       material: {
         id: mp.id, base_color: mp.base_color, alpha: mp.alpha, roughness: mp.roughness, metallic: mp.metallic, emissive: mp.emissive,
         rain_exposure: ir.materials[b.material]?.rain_exposure,
@@ -429,8 +447,45 @@ export function writeDefold(compiled, opts) {
       cast_shadow: b.cast_shadow,
       skin: b.skin,
       morph,
-    });
-    sources.batches[name] = { go: meshes.at(-1).go, component: comp, material: b.material, uv_swap: uvSwap || undefined, zone: b.zone, triangles: b.triangles, sources: b.sources };
+    };
+    const baseMaterial = b.instances ? modelMaterial(b.cast_shadow, double, record.material)
+      : vmPass ? '/main/materials/threefold_viewmodel.material'
+      : deform ? (double ? twoSidedMaterial(true, deform) : '/main/materials/threefold' + deform + '.material')
+      : blend ? '/main/materials/threefold_transparent.material'
+      : double ? twoSidedMaterial(b.cast_shadow !== false)
+      : b.cast_shadow === false ? '/main/materials/threefold_noshadow.material' : '/main/materials/threefold.material';
+    const material = withSampling(baseMaterial, ir.materials[b.material]?.sampling);
+    const owner = holder.startsWith('zone:') ? zoneGo.get(b.zone) : goId.get(b.group);
+    const info = { material: b.material, zone: b.zone, triangles: b.triangles, sources: b.sources };
+    const c = comps.get(holder);
+    if (b.instances) {
+      const bytes = instanceGLB(b);
+      const hash = createHash('sha256').update(bytes).digest('hex');
+      if (!shapes.has(hash)) {
+        shapes.set(hash, `/main/render/${name}.glb`);
+        fs.writeFileSync(path.join(P, shapes.get(hash)), bytes);
+      }
+      const glb = shapes.get(hash);
+      const samplers = textures.map((t, i) => `  textures { sampler: "tex${i}" texture: ${q(t)} }`).join('\n');
+      fs.writeFileSync(path.join(P, 'main/render', name + '.model'),
+        `mesh: ${q(glb)}\nmaterials {\n  name: "surface"\n  material: ${q(material)}\n${samplers}\n}\n`);
+      fs.writeFileSync(path.join(P, 'main/render', name + '.go'),
+        `components { id: "model" component: "/main/render/${name}.model" }\n`);
+      let prefix = 'tf_' + name + '_';
+      while ([...used].some(id => id.startsWith(prefix))) prefix += '_';
+      const anchor = prefix + 'base';
+      (c.children ??= []).push(anchor);
+      const colors = b.instances.some(t => t.color) ? b.instances.map(t => (t.color ?? [1, 1, 1]).join(' ')).join(' ') : undefined;
+      const set = { ...record, id: b.sources[0], owner, prefix, colors, count: b.instances.length, dynamic: b.dynamic };
+      instanceSets.push({ set, anchor, batch: b });
+      sources.batches[name] = { ...info, go: anchor, prefix, component: 'model', glb, count: set.count };
+      continue;
+    }
+    fs.writeFileSync(path.join(P, `main/render/${name}.mesh`), `material: ${q(material)}\nvertices: ${q(`/main/render/${name}.buffer`)}\n${textures.map((t) => `textures: ${q(t)}\n`).join('')}position_stream: "position"\nnormal_stream: "normal"\n`);
+    const comp = `mesh_${c.components.length}`;
+    c.components.push(`components {\n  id: ${q(comp)}\n  component: ${q(`/main/render/${name}.mesh`)}\n}\n`);
+    meshes.push({ ...record, go: owner, component: comp, batch: name });
+    sources.batches[name] = { ...info, go: owner, component: comp, uv_swap: uvSwap || undefined };
   }
 
   // --- Points, Lines, Sprites (compile.mjs prims): unlit meshes, expanded in
@@ -501,12 +556,29 @@ export function writeDefold(compiled, opts) {
     const c = comps.get(g.id);
     const children = [...groups.values()].filter((x) => x.parent === g.id).map((x) => goId.get(x.id));
     if (g.id === rootGroup) children.push(...zoneGo.values());
+    children.push(...(c.children ?? []));
     const isRoot = g.id === rootGroup;
     const sc = g.scale.some((v) => Math.abs(v - 1) > 1e-5) ? g.scale : null;
     if (sc && c.embedded.length) warnings.push(`${g.id}: scaled game object with collision; Defold collision shapes ignore game object scale`);
     out.push(instance(goId.get(g.id), c.components.join('') + c.embedded.join(''), children, isRoot ? null : g.position, isRoot ? null : g.rotation, sc));
   }
-  for (const [zone, id] of zoneGo) out.push(instance(id, comps.get(`zone:${zone}`).components.join(''), []));
+  for (const [zone, id] of zoneGo) {
+    const c = comps.get(`zone:${zone}`);
+    out.push(instance(id, c.components.join(''), c.children ?? []));
+  }
+  for (const { set, anchor, batch } of instanceSets) {
+    const { position, rotation, scale } = batch.base;
+    const ids = batch.instances.map((_, i) => set.prefix + i);
+    out.push(instance(anchor, '', ids, position, rotation, scale));
+    batch.instances.forEach((pose, i) => {
+      const [x, y, z] = pose.position.map(f6), [a, b, c, w] = pose.rotation.map(f6), [sx, sy, sz] = pose.scale.map(f6);
+      out.push(`instances { id: "${ids[i]}" prototype: "/main/render/${batch.id}.go"
+  position { x: ${x} y: ${y} z: ${z} }
+  rotation { x: ${a} y: ${b} z: ${c} w: ${w} }
+  scale3 { x: ${sx} y: ${sy} z: ${sz} }
+}\n`);
+    });
+  }
   fs.writeFileSync(path.join(P, 'main/preview.collection'), out.join(''));
 
   // --- runtime data
@@ -540,6 +612,7 @@ export function writeDefold(compiled, opts) {
       probes: lighting.probes ? { ...lighting.probes, data: lighting.probes.data.join(' '), stats: undefined } : undefined,
     },
     meshes,
+    instances: instanceSets.map(({ set }) => set),
     shader_meshes: shaderMeshes,
     unlit,
     objects: objs,
@@ -562,11 +635,14 @@ export function writeDefold(compiled, opts) {
     stats: compiled.stats,
   };
   // declared passes (normalize: opts.passes): the render script runs them in order
-  fs.writeFileSync(path.join(P, 'main/generated/passes.lua'), `-- GENERATED by \`threefold compile\` from ${ir.source || ir.id}. Do not edit.\nreturn ${luaLiteral(passesData(ir, batches, warnings))}\n`);
+  const passes = passesData(ir, batches, warnings);
+  if (instanceSets.some(({ batch }) => batch.cast_shadow)) passes.instanced = true;
+  fs.writeFileSync(path.join(P, 'main/generated/passes.lua'), `-- GENERATED by \`threefold compile\` from ${ir.source || ir.id}. Do not edit.\nreturn ${luaLiteral(passes)}\n`);
   const controls = path.join(P, 'main/generated/controls.lua');
   if (opts.player) fs.copyFileSync(path.join(ROOT, 'stdlib/player-bridge.lua'), controls);
   else fs.writeFileSync(controls, 'return {}\n');
   fs.writeFileSync(path.join(P, 'main/generated/scene.lua'), `-- GENERATED by \`threefold compile\` from ${ir.source || ir.id}. Do not edit.\nreturn ${luaLiteral(scene)}\n`);
   fs.writeFileSync(path.join(P, 'main/generated/sources.json'), JSON.stringify(sources, null, 1));
-  return { warnings, meshes: meshes.length, gameObjects: groups.size + zoneGo.size, sources };
+  return { warnings, meshes: meshes.length, models: compiled.stats.model_instances,
+    gameObjects: groups.size + zoneGo.size + instanceSets.length + compiled.stats.model_instances, sources };
 }

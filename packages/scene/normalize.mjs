@@ -183,7 +183,9 @@ function expandInstances(obj, warn) {
     }
   }
   const src = g.index ? g.index.array : null, len = src ? src.length : n;
-  const start = g.drawRange?.start ?? 0, end = Math.min(len, start + (g.drawRange?.count ?? Infinity));
+  const start = Math.min(len, Math.max(0, g.drawRange.start));
+  // Drop an incomplete triangle per copy, before concatenating the copies.
+  const end = start + 3 * Math.floor(Math.max(0, Math.min(len - start, g.drawRange.count)) / 3);
   const index = new Uint32Array(N * (end - start));
   for (let k = 0; k < N; k++) for (let t = start; t < end; t++) index[k * (end - start) + t - start] = (src ? src[t] : t) + k * n;
   out.setIndex(new THREE.BufferAttribute(index, 1));
@@ -625,10 +627,11 @@ export function normalize(root, opts = {}) {
     return id;
   }
 
-  function geometryId(geom, where, uvMode, worldScale, matrixWorld) {
+  function geometryId(geom, where, uvMode, worldScale, matrixWorld, range) {
     // Box UVs depend on scale, world UVs on the whole placement.
-    const key = (uvMode === 'box' ? `${geom.uuid}|box|${worldScale.toArray().map((v) => v.toFixed(5)).join(',')}`
-      : uvMode === 'world' ? `${geom.uuid}|world|${matrixWorld.elements.map((v) => v.toFixed(5)).join(',')}` : geom.uuid);
+    const projection = uvMode === 'box' ? `|box|${worldScale.toArray().map((v) => v.toFixed(5)).join(',')}`
+      : uvMode === 'world' ? `|world|${matrixWorld.elements.map((v) => v.toFixed(5)).join(',')}` : '';
+    const key = geom.uuid + projection + (range ? `|range|${range.start}|${range.count}|${range.grouped}` : '');
     if (geoIds.has(key)) return geoIds.get(key);
     const diag = (level, code, message) => diagnostics.push({ level, code, node: where, message });
     let g = geom;
@@ -636,6 +639,15 @@ export function normalize(root, opts = {}) {
     if (uvMode === 'world') g = applyWorldUVs(geom, matrixWorld);
     const gir = geometryIR(g, diag);
     if (!gir) return null;
+    if (range) {
+      const end = Math.min(gir.index.length, range.start + range.count);
+      const groups = range.grouped ? gir.groups : [{ start: 0, count: gir.index.length, materialIndex: 0 }];
+      gir.groups = groups.flatMap(group => {
+        const start = Math.max(0, range.start, group.start);
+        const count = Math.floor((Math.min(end, group.start + group.count) - start) / 3) * 3;
+        return count > 0 ? [{ start, count, materialIndex: group.materialIndex }] : [];
+      });
+    }
     const id = `g${geoIds.size}`;
     ir.geometries[id] = gir;
     geoIds.set(key, id);
@@ -648,6 +660,15 @@ export function normalize(root, opts = {}) {
     const meta = raw ? { ...raw } : {};
     if (raw) for (const e of validateMetadata(raw, where)) diagnostics.push({ level: 'error', code: 'metadata', node: where, message: e });
 
+    if (meta.instances && !obj.isInstancedMesh)
+      diagnostics.push({ level: 'error', code: 'instancing', node: where, message: 'instances requires a THREE.InstancedMesh' });
+    if (meta.instances === 'dynamic' && !meta.id)
+      diagnostics.push({ level: 'error', code: 'instancing', node: where, message: 'dynamic instances need an explicit id' });
+    if (obj.isInstancedMesh && (!Number.isSafeInteger(obj.count) || obj.count < 0 ||
+        obj.count > obj.instanceMatrix.count || (obj.instanceColor && obj.count > obj.instanceColor.count))) {
+      diagnostics.push({ level: 'error', code: 'instancing', node: where, message: 'Invalid InstancedMesh count or too few instance matrices or colors' });
+      return;
+    }
     if (obj.visible === false) {
       diagnostics.push({ level: 'warning', code: 'hidden', node: where, message: 'invisible object (visible = false) is skipped with its children.' });
       return;
@@ -663,8 +684,8 @@ export function normalize(root, opts = {}) {
     // an instanced mesh whose material is a ShaderMaterial: its instances are expanded into one
     // geometry that keeps their own space, with the instance matrix (and colour, and any
     // InstancedBufferAttribute) per vertex, for the shader to apply as Three.js has it do
-    const shaderInstanced = obj.isMesh && (obj.isInstancedMesh || obj.geometry?.isInstancedBufferGeometry) && [].concat(obj.material).some((m) => m?.isShaderMaterial);
-    const objectSpace = obj.isMesh && (shaderInstanced || !obj.isInstancedMesh) && [].concat(obj.material, obj.customDepthMaterial ?? []).some((m) => m?.isShaderMaterial && m.userData?.threefold?.space !== 'world');
+    const shaderInstanced = obj.isMesh && (obj.isInstancedMesh || obj.geometry?.isInstancedBufferGeometry) && [].concat(obj.material).some((m) => m?.isShaderMaterial || m?.isMeshDepthMaterial);
+    const objectSpace = obj.isMesh && (shaderInstanced || !obj.isInstancedMesh) && [].concat(obj.material, obj.customDepthMaterial ?? []).some((m) => (m?.isShaderMaterial || m?.isMeshDepthMaterial) && m.userData?.threefold?.space !== 'world');
     const independent = meta.motion === 'independent' || (meta.motion !== 'static' && (behaviour || animated.has(obj) || bones.has(obj) || meta.audio || meta.viewmodel || objectSpace)) || !parentId;
     if (meta.viewmodel && (!parentId || inherited.viewmodel || inherited.group !== ir.nodes[0]?.id)) diagnostics.push({ level: 'error', code: 'viewmodel', node: where, message: 'a viewmodel must be a top-level group (a child of the root, not inside another moving object or viewmodel): it is placed at the camera every frame' });
     if (behaviour && meta.motion === 'static') diagnostics.push({ level: 'error', code: 'motion', node: where, message: 'objects with a script, interaction, collectible or container cannot be motion: "static"' });
@@ -694,6 +715,9 @@ export function normalize(root, opts = {}) {
       if (meta.acoustics) ir.zones[meta.zone].acoustics = meta.acoustics;
     }
     node.group = independent ? id : inherited.group;
+    // Keep parents before their synthetic children. Consumers use nodes[0]
+    // as the world even when the entire source is one InstancedMesh.
+    ir.nodes.push(node);
 
     if (obj.isMesh) {
       // morph targets: deltas in the geometry (morph_position/morph_normal), weights here;
@@ -711,14 +735,37 @@ export function normalize(root, opts = {}) {
       const modes = ids.map((m) => ir.materials[m].uv);
       const uvMode = (raw?.uv) || (modes.includes('world') ? 'world' : modes.includes('box') ? 'box' : 'keep');
       const ws = new THREE.Vector3(); obj.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), ws);
+      const range = obj.geometry.drawRange;
+      const partial = range.start || range.count < (obj.geometry.index ?? obj.geometry.attributes.position)?.count;
       if (obj.isInstancedMesh) {
         node.instances = obj.count;
         node.instanceColors = !!obj.instanceColor;
+        node.instanceMode = meta.instances ?? 'auto';
+        if (mats.some(m => m?.transparent)) node.instanceFallback = 'transparent material';
+        else if (mats.some(m => ![THREE.NormalBlending, THREE.NoBlending].includes(m.blending))) node.instanceFallback = 'custom blending';
+        else if (obj.customDepthMaterial || obj.customDistanceMaterial) node.instanceFallback = 'custom depth or distance material';
+        else if (mats.some(m => m.displacementMap)) node.instanceFallback = 'displacement map';
+        else if (partial) node.instanceFallback = 'partial draw range';
+      }
+      // displacementMap: the vertices move along their normals (once per geometry and material)
+      let geom = shaderInstanced ? expandInstances(obj, (message) => diagnostics.push({ level: 'warning', code: 'instancing', node: where, message })) : obj.geometry;
+      const dmat = mats.find((m) => displaced.has(m));
+      if (dmat) {
+        const key = `${geom.uuid}|${dmat.uuid}`;
+        if (!displaced.has(key)) {
+          const d = displaced.get(dmat);
+          const res = displaceGeometry(geom, d.img, { scale: d.scale, bias: d.bias, uvTransform: d.uv_transform, wrap: d.wrap });
+          if (res.error) diagnostics.push({ level: 'warning', code: 'texture', node: where, message: `displacementMap: ${res.error}; not displaced` });
+          displaced.set(key, res.error ? geom : res.geometry);
+        }
+        geom = displaced.get(key);
+        if (mats.filter((m) => displaced.has(m)).length > 1) diagnostics.push({ level: 'warning', code: 'texture', node: where, message: 'several materials of this mesh have displacement maps; the first displaces the whole mesh' });
       }
       if (obj.isInstancedMesh && !shaderInstanced) {
-        const gid = geometryId(obj.geometry, where, uvMode === 'world' ? 'box' : uvMode, ws, obj.matrixWorld);
+        const gid = geometryId(geom, where, uvMode, ws, obj.matrixWorld,
+          partial ? { ...range, grouped: Array.isArray(obj.material) } : undefined);
         const tint = obj.instanceColor ? new THREE.Color() : null;
-        for (let i = 0; i < obj.count; i++) {
+        for (let i = 0; gid && i < obj.count; i++) {
           const m = new THREE.Matrix4(); obj.getMatrixAt(i, m);
           const w = obj.matrixWorld.clone().multiply(m);
           const inst = { id: uniqueId(`${id}_${i}`), type: 'InstancedMesh.instance', parent: id, matrix: arr(m), world: arr(w), zone, motion: 'static', group: node.group, mesh: { geometry: gid, materials: ids } };
@@ -726,23 +773,14 @@ export function normalize(root, opts = {}) {
             obj.getColorAt(i, tint);
             inst.mesh.instance_color = srgb(tint);
           }
+          if (!inst.matrix.every(Number.isFinite) || (tint && !inst.mesh.instance_color.every(Number.isFinite)))
+            diagnostics.push({ level: 'error', code: 'instancing', node: where, message: 'invalid matrix or color at instance ' + i });
+          inst.cast_shadow = visitingPass === null && !node.in_viewmodel && (raw?.shadow ?? inherited.shadow) !== false;
+          if (visitingPass !== null) inst.pass = visitingPass;
+          if (node.in_viewmodel) inst.in_viewmodel = node.in_viewmodel;
           ir.nodes.push(inst);
         }
       } else {
-        // displacementMap: the vertices move along their normals (once per geometry and material)
-        let geom = shaderInstanced ? expandInstances(obj, (message) => diagnostics.push({ level: 'warning', code: 'instancing', node: where, message })) : obj.geometry;
-        const dmat = mats.find((m) => displaced.has(m));
-        if (dmat) {
-          const key = `${geom.uuid}|${dmat.uuid}`;
-          if (!displaced.has(key)) {
-            const d = displaced.get(dmat);
-            const res = displaceGeometry(geom, d.img, { scale: d.scale, bias: d.bias, uvTransform: d.uv_transform, wrap: d.wrap });
-            if (res.error) diagnostics.push({ level: 'warning', code: 'texture', node: where, message: `displacementMap: ${res.error}; not displaced` });
-            displaced.set(key, res.error ? geom : res.geometry);
-          }
-          geom = displaced.get(key);
-          if (mats.filter((m) => displaced.has(m)).length > 1) diagnostics.push({ level: 'warning', code: 'texture', node: where, message: 'several materials of this mesh have displacement maps; the first displaces the whole mesh' });
-        }
         const gid = geometryId(geom, where, uvMode, ws, obj.matrixWorld);
         if (gid) node.mesh = { geometry: gid, materials: ids };
         if (obj.isSkinnedMesh && gid) skinned.push([node, obj]);
@@ -824,7 +862,6 @@ export function normalize(root, opts = {}) {
     }
 
     if (inherited.pass !== undefined && inherited.pass !== null) { node.pass = inherited.pass; node.cast_shadow = false; }
-    ir.nodes.push(node);
     nodeById.set(id, node);
     objId.set(obj, id); idObj.set(id, obj);
     for (const child of obj.children) {
@@ -875,10 +912,11 @@ export function normalize(root, opts = {}) {
   }
 
   // The first motion group is the fixed Defold world. When the returned
-  // object itself has gameplay, give it an identity parent in the IR only.
+  // object itself has gameplay or its own instance transforms, give it an
+  // identity parent in the IR only, so the mesh can keep its transform.
   // Keep the real hierarchy and animation bindings rooted at the source.
   const rootMeta = root.userData?.threefold;
-  if (root.visible && BEHAVIOUR_KEYS.some(k => rootMeta?.[k])) {
+  if (root.visible && (root.isInstancedMesh || BEHAVIOUR_KEYS.some(k => rootMeta?.[k]))) {
     const world = new THREE.Group();
     world.name = 'threefold_world';
     const ids = new Set();

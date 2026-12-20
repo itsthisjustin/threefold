@@ -23,6 +23,8 @@ declare module 'threefold/runtime' {
   export interface Obj<P = any, S = any> {
     /** Stable id from the Three.js scene. */
     readonly id: string;
+    /** Original factory object id on a runtime copy. */
+    readonly template?: string;
     /** Its Defold game object (use with go.get_position(self.go), go.animate(self.go, ...)). */
     readonly go: hash;
     /** The `props` given in the scene. */
@@ -60,6 +62,8 @@ declare module 'threefold/runtime' {
     reachInside?: boolean;
     /** Set up state. Runs at start and again after a reset; emit no events here. */
     init?(self: Obj<P, S>): void;
+    /** A spawned copy is leaving the scene through destroyObject or a reset. Release its resources here. */
+    onDestroy?(self: Obj<P, S>): void;
     /** All saved fields have been restored. Rebuild derived state and visuals here. */
     onLoad?(self: Obj<P, S>): void;
     /** Every frame (dt in game seconds; fixed under record/replay). */
@@ -82,7 +86,7 @@ declare module 'threefold/runtime' {
      * The host registers a single window listener if any script uses this hook. */
     onWindow?(self: Obj<P, S>, event: number, data: { width?: number; height?: number }): void;
     /** Defold messages to the object's game object (physics contacts and the like), for
-     * game objects that carry /threefold/runtime/relay.script (the player's does). */
+     * game objects that carry /threefold/runtime/relay.script (the player and scripted spawnables do). */
     onDefoldMessage?(self: Obj<P, S>, messageId: hash, message: any): void;
   }
 
@@ -99,6 +103,22 @@ declare module 'threefold/runtime' {
   export function object<P = any, S = any>(id: string): Obj<P, S> | undefined;
   /** Every scripted object. */
   export function objects(): Obj[];
+  /** Pose in the parent's space, or world space with no parent. */
+  export interface SpawnOptions<P> {
+    position?: vmath.vector3;
+    rotation?: vmath.quaternion;
+    parent?: string;
+    /** Override individual defaults. Each copy receives its own props and script state. */
+    props?: Partial<P>;
+  }
+  /** Create a new object from an authored spawnable. Starts at the origin facing +Z by default. */
+  export function spawnObject<P = any, S = any>(template: string, id: string, options?: SpawnOptions<P>): Obj<P, S>;
+  /** Copy a spawnable or a live copy's pose, parent and props. Runs init with fresh state. */
+  export function cloneObject<P = any, S = any>(source: Obj<P, S> | string, id: string, options?: SpawnOptions<P>): Obj<P, S>;
+  /** Attach a spawned object to another object, or detach it by omitting parent. Keeps its world pose by default. */
+  export function reparentObject(copy: Obj | string, parent?: string, keepWorld?: boolean): void;
+  /** Remove a runtime object and its spawned children. Ids are reusable. */
+  export function destroyObject(copy: Obj | string): void;
   /** Call another object's onMessage (synchronously); returns what it returns. */
   export function send(id: string, message: string, data?: any, from?: Obj): any;
   /** Send subsequent input exclusively to an enabled script with onInput.

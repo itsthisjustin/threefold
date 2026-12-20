@@ -75,6 +75,12 @@ The installed CLI pins an SDK download in the game’s `package.json`. If you us
 
 Use `npm run studio` to change parameters and save variations. Use `npm run preview` to inspect the Three.js artwork. TypeScript gameplay runs in Defold through `npm run play` or `npm run tour`. Rebuild after editing by restarting the play command.
 
+## Update a game
+
+The CLI and SDK ship together. Inside your game, run `threefold update --check` to see the installed, pinned and published versions. Run `threefold update` to update the game. Commit `package.json` and `package-lock.json` together.
+
+Run `threefold update --global` to update the standalone installation for new games. Existing games keep their pins. For CLI versions before 0.1.2, repeat the global npm install command above once. See [CLI updates](cli.md#update-the-cli-and-sdk) for linked SDKs and editor installations.
+
 ## Next steps
 
 - [Build a generated scene](generators.md) or try the optional AstrobotanyJS greenhouse.

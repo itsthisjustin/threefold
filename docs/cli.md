@@ -21,8 +21,27 @@ Use `--json` with commands such as `list`, `describe`, `validate`, `tour`, and `
 | `init [dir] [--quickstart id] [--set key=value] [--force]` | Creates a project pinned to the installed SDK version. Bellwether is the default (`package.json`, `scenes/main.js`, `scenes/scripts/terminal.ts`, `AGENTS.md`, `CLAUDE.md`, `.agents/skills/threefold/SKILL.md`). |
 | `skill [show\|install [dir]]` | Shows the Agent Skill path or installs `SKILL.md` (`--claude` for `~/.claude/skills/threefold`, `--project` for `.agents/skills/threefold`, default `~/.agents/skills/threefold`). |
 | `--version` | Prints the SDK version. |
+| `update [--check] [--project\|--global]` | Checks or updates the CLI and SDK together. Accepts `--json`. |
 | `setup [--no-browser]` | Prepares the Defold builder and the matching Chromium for screenshots and tests. Use `--no-browser` to skip Chromium. |
 | `doctor` | Checks Java 25+, the builder, Node.js, dependencies, headless Chromium and the preview project. |
+
+### Update the CLI and SDK
+
+The CLI and compiler ship as a single package. Use the global `threefold` command for updates. If your CLI predates 0.1.2, run `npm install -g https://threefold.build/downloads/threefold.tgz` once to get the update command.
+
+```bash
+threefold update --check       # read-only, shows the active scope and published version
+threefold update --project     # update this npm game only
+threefold update --global      # update the standalone install only
+```
+
+Inside an npm game, `threefold update` replaces its pinned ThreeFold archive in `package.json`, updates `package-lock.json` and installs the matching CLI and SDK. Review and commit both files together. Direct game commands such as `threefold build` prefer the installed project CLI. Run `npm install` after pulling changes from a teammate.
+
+Outside a game, `threefold update` updates the global npm installation. Use `--project` in scripts to prevent falling back to the global install. The editor’s private CLI follows the editor release. Linked development SDKs, custom dependency sources and projects using another package manager retain their existing setup.
+
+The updater reads [release metadata](https://threefold.build/downloads/threefold.json), verifies the versioned archive’s size and SHA-256 and checks npm’s integrity value before editing a game. It runs npm with lifecycle scripts disabled. It skips downgrades. Normal builds never check for updates. Run `threefold setup` if a release requires new build tools or Chromium.
+
+With `--json`, inspect `scope`, `status` and `changed`. A successful check can report `current`, `available`, `ahead` or `skipped`. A completed installation reports `updated`. Network, verification and installation failures exit nonzero.
 
 ## Discovery
 

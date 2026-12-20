@@ -11,7 +11,19 @@ local state = require("threefold.runtime.state")
 local api = require("threefold.runtime.api")
 local animation = require("threefold.runtime.animation")
 
-local M = {}
+local M = { spawn = require("threefold.runtime.spawn") }
+
+-- Callbacks may create and destroy copies. Iterate a stable list for the
+-- duration of each dispatch. Retired entries are disabled immediately.
+local function ordered_objects()
+    if not M.ordered then M.ordered = api.objects() end
+    return M.ordered
+end
+
+local function records()
+    if not M.factories then return pairs(state.objects) end
+    return ipairs(ordered_objects())
+end
 
 -- call a script hook; a script error becomes a "script_error" event (tours
 -- fail on it) and a log line, instead of stopping the game
@@ -39,6 +51,8 @@ function M.init(objects, save_key, scripts, scene)
     api.scene = scene
     api.host = M
     M.by_go = {}
+    M.factories = scene.factories
+    M.ordered = nil
     M.animation_listeners = {}
     api.registry = {}
     api.save_hook = M.save
@@ -66,12 +80,13 @@ function M.init(objects, save_key, scripts, scene)
         M.by_go[gid] = rec
     end
     table.sort(M.animation_listeners, function(a, b) return a.id < b.id end)
+    M.spawn.init(scene)
     -- Defold provides one listener for the whole window. Only claim it
     -- when requested, so scenes using window.set_listener directly keep it.
     for _, rec in pairs(state.objects) do
         if rec.script and rec.script.onWindow then
             window.set_listener(function(_, event, data)
-                for _, obj in pairs(state.objects) do
+                for _, obj in records() do
                     if obj.script and obj.script.onWindow and not obj.disabled then
                         call(obj, "onWindow", event, data or {})
                     end
@@ -80,7 +95,7 @@ function M.init(objects, save_key, scripts, scene)
             break
         end
     end
-    for _, rec in pairs(state.objects) do call(rec, "init") end
+    for _, rec in records() do call(rec, "init") end
     M.load()
 end
 
@@ -89,15 +104,15 @@ function M.update(dt)
     local pending = animation.take_events()
     if pending then
         for _, e in ipairs(pending) do
-            for _, rec in ipairs(M.animation_listeners) do
+            for _, rec in ipairs(M.factories and ordered_objects() or M.animation_listeners) do
                 -- Keep the tour log and subsequent listeners isolated from mutations.
-                if not rec.disabled then call(rec, "onAnimation", {
+                if not rec.disabled and rec.script and rec.script.onAnimation then call(rec, "onAnimation", {
                     type = e.type, clip = e.clip, time = e.time, event = e.event, reversed = e.reversed or false
                 }) end
             end
         end
     end
-    for _, rec in pairs(state.objects) do
+    for _, rec in records() do
         if rec.script and rec.script.update and not rec.disabled then call(rec, "update", dt) end
     end
 end
@@ -106,7 +121,7 @@ end
 -- scripts losing input so they can clear held movement and buffered actions.
 function M.capture(owner)
     if owner ~= nil then
-        assert(api.registry[owner.id] == owner and not owner.disabled and owner.script and owner.script.onInput,
+        assert(api.registry[owner.id] == owner and not owner.retiring and not owner.disabled and owner.script and owner.script.onInput,
             "captureInput needs an enabled object with an onInput hook")
     end
     local before = M.focus
@@ -114,7 +129,7 @@ function M.capture(owner)
     assert(not M.notifying, "Cannot change input focus inside onInputFocus")
     M.focus = owner
     M.notifying = true
-    for _, rec in pairs(state.objects) do
+    for _, rec in records() do
         local was, now = not before or rec == before, not owner or rec == owner
         if was ~= now and rec.script and rec.script.onInputFocus and not rec.disabled then
             call(rec, "onInputFocus", now)
@@ -139,7 +154,7 @@ function M.input(action_id, action)
         call(M.focus, "onInput", action_id, action)
         return
     end
-    for _, rec in pairs(state.objects) do
+    for _, rec in records() do
         if rec.script and rec.script.onInput and not rec.disabled then
             call(rec, "onInput", action_id, action)
             -- Never send the key that opened a panel straight back to it.
@@ -331,8 +346,12 @@ end
 --- Restore every object to its initial state (transform, enabled, its
 -- script's init), empty the
 -- event log, and forget saved state (the "reset" command).
-function M.reset_all()
+function M.reset_all(reset_instances)
     M.focus = nil
+    M.spawn.reset()
+    -- A copy's onDestroy can still return a pool slot before all handles
+    -- are invalidated and the authored init hooks acquire new ones.
+    if reset_instances then reset_instances() end
     -- clear the log first, so anything the restore emitted would show up
     for i = #state.events, 1, -1 do state.events[i] = nil end
     for _, rec in pairs(state.objects) do
@@ -346,7 +365,7 @@ function M.reset_all()
     end
     -- A script may hide or reposition siblings. Restore the whole scene
     -- first so iteration order cannot undo those initialisation decisions.
-    for _, rec in pairs(state.objects) do call(rec, "init") end
+    for _, rec in records() do call(rec, "init") end
     M.reset()
 end
 

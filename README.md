@@ -4,7 +4,7 @@
 
 [Quick start](#quick-start-humans) · [For coding agents](#for-coding-agents) · [ThreeFold vs. ThreeRT](#why-choose-threefold-over-threert)
 
-![Bellwether gameplay built with ThreeFold](https://threefold.build/docs/media/bellwether.gif)
+![ThreeFold gameplay montage with Bellwether on a TV beside an Xbox, Last Stop on a MacBook, Orchard Line on an iPad, After Hours on an iPhone, and Pixel Vale on a Nintendo Switch](https://threefold.build/docs/media/showcase.gif)
 
 ThreeFold is a toolchain for making 3D games with a coding agent (Claude Code,
 Codex, Antigravity and others). You describe the world in ordinary
@@ -45,6 +45,12 @@ connection to the running game.
   stays detailed and its drawer and fuse still move independently. Defold
   loads those resources directly. The native game needs no JavaScript engine
   to rebuild or traverse the Three.js scene.
+- **Choose what needs to move during play.** In the [freight example](docs/spawning.md),
+  TypeScript creates two parcels with separate collision and pick targets.
+  Both ride the wagon until the player unloads one. For scenery, the
+  [pine forest](docs/instancing.md#automatic-sharing) drops from 65,724
+  to 1,235 stored vertices while keeping six batches. Its source uses
+  ordinary Three.js meshes.
 - **Catch bugs that a correct render can hide.** Move the drawer a few inches
   and the fuse might become impossible to pick up. Run `npm run tour` in the
   starter. The [touch tour](scenes/quickstart_bellwether.js) backs the player
@@ -74,7 +80,8 @@ The details depend on the [ThreeFold compiler](docs/authoring.md) and the
 | Capability | ThreeFold | ThreeRT |
 |---|---|---|
 | Animated characters | Samples [clips](docs/authoring.md#gltf-animation-rigs-skinning-and-morphs) at build time. Defold interpolates the tracks and runs skinning and morphs on the GPU. | Runs Three.js animation code live. The path tracer also tracks skeletal and morph deformation. |
-| GPU instancing | Shares compatible `InstancedMesh` geometry in lit and shadow passes. `inspect` explains fallbacks. [Dynamic sets](docs/instancing.md#edit-individual-copies) have a fixed count and editable transforms, tints and visibility. | Keeps the Three.js instance API. Update matrices and colors with [`setMatrixAt` and `setColorAt`](https://github.com/meshy-dev/ThreeRT/blob/main/webgpu/HYBRID.md#instance-change-tracking) during play. |
+| Runtime objects | [Spawn, clone, reparent and destroy](docs/spawning.md) rigid objects from compiled templates. Each copy has its own script state. | Keeps the Three.js scene graph live in JavaScript. |
+| GPU instancing | Shares compatible repeated meshes and `InstancedMesh` geometry in lit and shadow passes. Edit transforms and tints or [reuse pool slots](docs/instancing.md#reuse-pool-slots). `inspect` explains fallbacks. | Keeps the Three.js instance API. Update matrices and colors with [`setMatrixAt` and `setColorAt`](https://github.com/meshy-dev/ThreeRT/blob/main/webgpu/HYBRID.md#instance-change-tracking) during play. |
 | Materials | Compiles [metalness and roughness maps](docs/authoring.md#materials-uvs-and-textures). Warns on clearcoat, transmission and sheen. | The [path tracer](https://github.com/meshy-dev/ThreeRT/blob/main/packages/three/README.md#supported-threejs-surface) supports those additional `MeshPhysicalMaterial` properties. |
 | Lighting | Uses [environment lighting and baked probes](docs/authoring.md#lighting-and-light-probes) with shadow maps for the sun and one dynamic spotlight. | Offers WebGPU rasterization, hardware path tracing and [experimental hybrid lighting](https://github.com/meshy-dev/ThreeRT/blob/main/webgpu/HYBRID.md) on supported GPUs. |
 | Custom rendering | Translates supported [GLSL shaders and declared passes](docs/authoring.md#custom-shaders-and-render-passes) into Defold materials and render targets. | Runs `WebGPURenderer` and Three.js Shading Language (TSL) node materials on the WebGPU path. |
@@ -128,6 +135,7 @@ A good first prompt in a fresh clone:
 - **[Agent Guide](docs/agent-guide.md)** — How coding agents work with ThreeFold (skills, `AGENTS.md`, JSON output, exit codes, and the verification loop).
 - **[Authoring Guide](docs/authoring.md)** — Three.js scenes, `builder()`, PBR materials & UVs, lights & probes, glTF, rigs, skinning, morphs, viewmodels, sound, and functional contracts.
 - **[GPU instancing](docs/instancing.md)** covers shared Defold Models, editable copies, automatic fallback and measured performance.
+- **[Runtime objects](docs/spawning.md)** covers TypeScript factories, collision, picking and parenting.
 - **[Scripting Guide](docs/scripting.md)** — TypeScript-to-Lua gameplay scripts, `defineScript`, [animation events](docs/scripting.md#animation-events), hooks, runtime API, and `stdlib/`.
 - **[Verification Guide](docs/verification.md)** — Renders, browser vs Defold diffs, scripted tours, paired runs, record/replay, `verify-build`, `evidence`, and `checkpoint`.
 - **[CLI Reference](docs/cli.md)** — Every command, flag, and exit code.
@@ -154,7 +162,9 @@ cd my-game && npm install
 npm run play
 ```
 
-The CLI installs from a versioned npm archive. Each new game pins its SDK in `package.json`. For source contributions, follow the [checkout instructions](AGENTS.md#setup-a-fresh-clone). Commands starting with `bin/threefold` run in that checkout.
+The CLI and SDK ship in one versioned npm archive. Inside a game, `threefold update --check` compares the installed package, the pin and the lockfile with the published release. Run `threefold update` to update that game, or `threefold update --global` for the standalone CLI. A global update leaves existing games on their pinned versions. [See how updates work](docs/cli.md#update-the-cli-and-sdk).
+
+For source contributions, follow the [checkout instructions](AGENTS.md#setup-a-fresh-clone). Commands starting with `bin/threefold` run in that checkout.
 
 The default quickstart is **Bellwether**. Read the terminal’s work order, find a fuse, tune the radio and report back. Run `threefold list quickstarts` or try `threefold init after-hours --quickstart skate`. [See all quickstarts and controls](docs/getting-started.md#3-choose-a-quickstart).
 

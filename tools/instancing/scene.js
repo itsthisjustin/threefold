@@ -8,7 +8,8 @@ export default function benchmark() {
   const shape = process.env.TF_INSTANCE_SHAPE || (mode === 'compare' ? 'hex' : 'box');
   if (!Number.isInteger(count) || count < 1 || count > 10000 || !['box', 'hex'].includes(shape) ||
       !['auto', 'dynamic', 'expanded', 'compare', 'moving'].includes(mode)) throw Error('Invalid instance benchmark settings');
-  const { root, views } = field({ count, shape, mode: mode === 'compare' || mode === 'moving' ? 'dynamic' : mode });
+  const meshes = process.env.TF_INSTANCE_MESHES === '1';
+  const { root, views } = field({ count, shape, meshes, mode: mode === 'compare' || mode === 'moving' ? 'dynamic' : mode });
   if (mode === 'compare') {
     views.field.fov = 42; // Leave room for the readout on 4:3 tablets.
     const model = root.children[0];

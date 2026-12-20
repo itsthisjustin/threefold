@@ -14,6 +14,12 @@ ThreeFold scenes and assets are standard JavaScript or TypeScript modules that b
 
 ## Instanced meshes
 
+Ordinary meshes can [share geometry automatically](instancing.md#automatic-sharing).
+For effects that appear and disappear, set `instances: 'pool'` on a named
+`InstancedMesh` and [acquire slots](instancing.md#reuse-pool-slots) in TypeScript.
+For an object with its own script and collision, mark a rigid group with
+`spawnable: { capacity: 24 }` and [spawn copies](spawning.md) as needed.
+
 Use `THREE.InstancedMesh.setMatrixAt()` and `setColorAt()` while building a scene.
 Compatible opaque Standard and Physical materials share one indexed shape
 across copies. The Defold Model receives a transform and tint per copy.
@@ -117,6 +123,14 @@ export const passes = [
 References: `scenes/shaders.js`, `scenes/passes.js` (a shadow map, an HDR target and a finish pass), and `scenes/swingverse_city.js` (a production city drawn through 13 passes). Full details are in [AGENTS.md](../AGENTS.md).
 
 ## Lighting and light probes
+
+Built-in materials use the Three.js ACES filmic curve and sRGB transfer
+functions by default. Lit, shared, skinned, morph and unlit surfaces use
+the same color transform. Custom shaders still control their own output.
+To compare the original Narkowicz fit, export
+`const lighting = { toneMapping: 'legacy' }`. The browser reference always
+uses Three.js. The [probe comparison](roadmap.md#light-probe-interpolation)
+measures the effect on a lit room.
 
 - The first `DirectionalLight` becomes the sun with a 2048² PCF shadow map by default. A wide backdrop can leave very few shadow texels for the playable area. Set `export const lighting = { shadows: { center: [0, 1, 0], radius: 36 } }` to cover a 72 m square centred on the roof in After Hours. The browser preview and Defold use the same world-space centre and positive radius in metres. Leave room for long shadows and moving objects. Omit the setting to frame the scene automatically, or set `shadows` to `false` to disable sun shadows.
 - **Ambient:** `AmbientLight` and `HemisphereLight` become a sky/ground hemisphere fill.

@@ -44,7 +44,7 @@ export function batch(ir, groups, diag, selected = new Set()) {
   const batches = new Map();
   const v = new THREE.Vector3(), nn = new THREE.Vector3();
   for (const n of ir.nodes) {
-    if (!n.mesh || (n.type === 'InstancedMesh.instance' && selected.has(n.parent))) continue;
+    if (!n.mesh || selected.has(n.type === 'InstancedMesh.instance' ? n.parent : n.id)) continue;
     const g = ir.geometries[n.mesh.geometry];
     if (!g) continue;
     const group = groups.get(n.group);
@@ -376,7 +376,7 @@ export function objects(ir) {
   for (const n of ir.nodes) {
     if (n.group !== n.id || !n.parent) continue;
     const o = { id: n.id, zone: n.zone };
-    for (const k of ['interaction', 'container', 'collectible', 'inspectable', 'lock', 'power', 'persistent', 'anchors', 'custom']) if (n[k] !== undefined) o[k] = n[k];
+    for (const k of ['interaction', 'container', 'collectible', 'inspectable', 'lock', 'power', 'persistent', 'anchors', 'custom', 'spawnable']) if (n[k] !== undefined) o[k] = n[k];
     if (n.contract) { const { warnings, ...c } = n.contract; o.contract = c; }
     Object.assign(o, scriptFor(n));
     // the motion group it moves with (a drawer for its contents)
@@ -385,6 +385,46 @@ export function objects(ir) {
     out[n.id] = o;
   }
   return out;
+}
+
+// A factory instantiates a single rigid game object. Never silently drop
+// separately bound components or child groups from its copies.
+function planFactories(ir, groups, batches, unlit, bodies, diag) {
+  const templates = new Map(ir.nodes.filter(n => n.spawnable).map(n => [n.id, n.spawnable.capacity ?? 0]));
+  if (!templates.size) return {};
+  const invalid = (id, message) => diag('error', 'spawnable', id, 'Spawnable objects require ' + message);
+  for (const g of groups.values()) {
+    if (templates.has(g.parent)) invalid(g.parent, 'a single motion group. Spawn and parent independent children separately.');
+    if (templates.has(g.id)) {
+      if (!g.parent) invalid(g.id, 'a child of the world root. Wrap the template in a group.');
+      for (let p = g; p; p = groups.get(p.parent)) {
+        if (p.scale.some(s => Math.abs(s - 1) > 1e-5)) {
+          invalid(g.id, 'unit object and parent scales. Scale the geometry inside the group.');
+          break;
+        }
+      }
+    }
+  }
+  for (const n of ir.nodes) {
+    if (!templates.has(n.group)) continue;
+    if (n.in_viewmodel || n.audio || n.pass !== undefined || n.type?.endsWith('Light') || n.instances != null)
+      invalid(n.group, 'ordinary world meshes without lights, audio emitters or instance sets.');
+  }
+  for (const clip of ir.animations ?? []) {
+    for (const t of clip.tracks) if (templates.has(t.node)) invalid(t.node, 'a transform independent of animation clips.');
+  }
+  let spawn_capacity = 0, spawn_meshes = 0, spawn_bodies = 0;
+  for (const cap of templates.values()) spawn_capacity += cap;
+  if (2 * spawn_capacity + groups.size + 8 > 2 ** 20)
+    diag('error', 'spawnable', ir.nodes[0].id, 'Spawn capacity exceeds the Defold collection limit including same-frame replacements.');
+  for (const batch of [...batches, ...unlit]) {
+    if (!templates.has(batch.group)) continue;
+    if (batch.skin || batch.morph || batch.kind || batch.depth || ir.materials[batch.material]?.shader)
+      invalid(batch.group, 'rigid meshes with standard materials.');
+    spawn_meshes += templates.get(batch.group);
+  }
+  for (const body of bodies) spawn_bodies += templates.get(body.group) ?? 0;
+  return { factories: templates.size, spawn_capacity, spawn_meshes, spawn_bodies };
 }
 
 /** Run every stage. Returns { ir, groups, batches, bodies, objects, stats, diagnostics }. */
@@ -405,6 +445,7 @@ export function compile(ir, options) {
     if (s.type === 'box') objs[b.group].target = { center: s.position, size: s.size, rotation: s.rotation };
   }
   const stats = {
+    ...planFactories(ir, groups, batches, unlit, bodies, diag),
     nodes: ir.nodes.length,
     meshes: ir.nodes.filter((n) => n.mesh).length,
     motion_groups: groups.size,

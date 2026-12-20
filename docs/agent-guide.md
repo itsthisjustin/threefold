@@ -6,6 +6,8 @@ ThreeFold is designed from the ground up for coding agents (Claude Code, Codex, 
 
 [Copy the installation prompt](https://threefold.build/#agents) into your agent or [read it directly](https://threefold.build/install.txt). It checks the current installation, installs the CLI if needed, runs `threefold setup` and checks the result with `threefold doctor --json`. See [Getting Started](getting-started.md) for the terminal commands.
 
+Use `threefold update --check --json` to compare the installed SDK with the published release on CLI 0.1.2 or later. When asked to upgrade a game, run `threefold update --project` from its folder and review both npm files. Use `threefold update --global` only for the standalone installation. Preserve local development links. [Update details](cli.md#update-the-cli-and-sdk).
+
 ## Game source
 
 Build the world in Three.js (JS or TS). Write all new game behavior in TypeScript,

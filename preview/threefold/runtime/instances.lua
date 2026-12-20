@@ -19,10 +19,11 @@ function M.init()
         }
         sets[data.id] = set
         ordered[#ordered + 1] = set
+        if data.pool then set.pool = { next = 0, free = {}, active = {} } end
         local next_color = data.colors and data.colors:gmatch("%S+")
         -- The shadow material override still needs the cutout parameters.
         local cutout = data.cast_shadow and data.material.tex_params2[2] > 0 and data.material.tex_params[1] > 0
-        if next_color or cutout then
+        if next_color or cutout or set.pool then
             local tex, alpha
             if cutout then
                 tex = vmath.vector4(unpack(data.material.tex_params))
@@ -30,6 +31,10 @@ function M.init()
             end
             for i = 0, set.count - 1 do
                 local url = model_url(set, i)
+                if set.pool then
+                    set.hidden[i] = true
+                    msg.post(url, "disable")
+                end
                 if cutout then
                     go.set(url, "tex_params", tex)
                     go.set(url, "tex_params2", alpha)
@@ -60,9 +65,7 @@ local function lookup(id, index)
     return set
 end
 
-local function edit(id, index)
-    local set = lookup(id, index)
-    if not set.dynamic then error("Set instances: 'dynamic' on " .. id .. " to edit its copies", 3) end
+local function remember(set, index)
     local initial = set.edits[index]
     if not initial then
         local go_id = go.get_id(set.prefix .. index)
@@ -73,6 +76,13 @@ local function edit(id, index)
         set.edits[index] = initial
     end
     return set, initial
+end
+
+local function edit(id, index)
+    local set = lookup(id, index)
+    if set.pool then error("Use an acquired handle to update pooled instances", 3) end
+    if not set.dynamic then error("Set instances: 'dynamic' on " .. id .. " to edit its copies", 3) end
+    return remember(set, index)
 end
 
 function M.getInstanceCount(id)
@@ -93,8 +103,7 @@ local function finite(n)
     return type(n) == "number" and n > -math.huge and n < math.huge
 end
 
-function M.setInstanceTransform(id, index, pose)
-    local _, initial = edit(id, index)
+local function transform(initial, pose)
     local p, q, s = pose.position, pose.rotation, pose.scale
     if p then assert(finite(p.x) and finite(p.y) and finite(p.z), "Invalid instance position") end
     if q then
@@ -109,12 +118,25 @@ function M.setInstanceTransform(id, index, pose)
     if s then go.set_scale(s, initial.go) end
 end
 
-function M.setInstanceColor(id, index, rgb)
-    local set, initial = edit(id, index)
+function M.setInstanceTransform(id, index, pose)
+    local _, initial = edit(id, index)
+    transform(initial, pose)
+end
+
+local function check_color(rgb)
     for i = 1, 3 do assert(finite(rgb[i]) and rgb[i] >= 0 and rgb[i] <= 1, "Expected sRGB components in [0, 1]") end
+end
+
+local function color(set, index, initial, rgb)
     local tint = vmath.vector4(rgb[1], rgb[2], rgb[3], 1)
     go.set(initial.url, "instance_color", tint)
     set.colors[index] = tint
+end
+
+function M.setInstanceColor(id, index, rgb)
+    local set, initial = edit(id, index)
+    check_color(rgb)
+    color(set, index, initial, rgb)
 end
 
 function M.setInstanceVisible(id, index, visible)
@@ -123,6 +145,56 @@ function M.setInstanceVisible(id, index, visible)
     if visible == (not set.hidden[index]) then return end
     set.hidden[index] = not visible or nil
     if not set.disabled then msg.post(initial.url, visible and "enable" or "disable") end
+end
+
+local function restore(set, index, initial)
+    go.set_position(initial.position, initial.go)
+    go.set_rotation(initial.rotation, initial.go)
+    go.set_scale(initial.scale, initial.go)
+    go.set(initial.url, "instance_color", initial.color or vmath.vector4(1, 1, 1, 1))
+    set.colors[index] = initial.color
+end
+
+-- An object identity check keeps an old timer or callback from releasing a
+-- new occupant of the same index. Free slots are a stack, no per-frame scan.
+local function active(handle)
+    local set = handle and sets and sets[handle.id]
+    assert(set and set.pool and set.pool.active[handle.index] == handle, "Expected a live instance handle")
+    return set, handle.index, set.edits[handle.index]
+end
+
+local function update(set, index, initial, values)
+    if values.color then check_color(values.color) end
+    transform(initial, values)
+    if values.color then color(set, index, initial, values.color) end
+end
+
+function M.acquireInstance(id, values)
+    local set = find(id)
+    local pool = assert(set.pool, "Set instances: 'pool' on " .. id .. " to acquire copies")
+    local index = pool.free[#pool.free] or pool.next
+    if index >= set.count then return nil end
+    local _, initial = remember(set, index)
+    -- Validate all inputs before consuming a slot or making it visible.
+    if values then update(set, index, initial, values) end
+    if #pool.free > 0 then table.remove(pool.free) else pool.next = index + 1 end
+    local handle = { id = id, index = index }
+    pool.active[index], set.hidden[index] = handle, nil
+    if not set.disabled then msg.post(initial.url, "enable") end
+    return handle
+end
+
+function M.updateInstance(handle, values)
+    local set, index, initial = active(handle)
+    update(set, index, initial, values)
+end
+
+function M.releaseInstance(handle)
+    local set, index, initial = active(handle)
+    if not set.disabled then msg.post(initial.url, "disable") end
+    set.hidden[index], set.pool.active[index] = true, nil
+    restore(set, index, initial)
+    table.insert(set.pool.free, index)
 end
 
 -- Defold enable/disable messages do not propagate to child game objects.
@@ -152,14 +224,15 @@ end
 function M.reset()
     for _, set in ipairs(ordered or {}) do
         for i, initial in pairs(set.edits) do
-            go.set_position(initial.position, initial.go)
-            go.set_rotation(initial.rotation, initial.go)
-            go.set_scale(initial.scale, initial.go)
-            go.set(initial.url, "instance_color", initial.color or vmath.vector4(1, 1, 1, 1))
-            set.colors[i] = initial.color
-            if set.hidden[i] and not set.disabled then msg.post(initial.url, "enable") end
+            restore(set, i, initial)
+            if not set.disabled then
+                if set.pool and not set.hidden[i] then msg.post(initial.url, "disable")
+                elseif not set.pool and set.hidden[i] then msg.post(initial.url, "enable") end
+            end
+            set.hidden[i] = set.pool and true or nil
         end
-        set.edits, set.hidden = {}, {}
+        set.edits = {}
+        if set.pool then set.pool = { next = 0, free = {}, active = {} } end
         if set.disabled then enable_set(set, true) end
     end
 end

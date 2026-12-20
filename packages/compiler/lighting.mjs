@@ -18,6 +18,8 @@ import { playerLight } from '../../stdlib/flashlight.mjs';
 import * as THREE from 'three';
 import { buildLightGrid } from './lightgrid.mjs';
 
+export const TONE_MAPPINGS = ['three', 'legacy'];
+
 export function sceneBounds(compiled) {
   const box = new THREE.Box3();
   const m = new THREE.Matrix4();
@@ -27,6 +29,13 @@ export function sceneBounds(compiled) {
     m.fromArray(g.world);
     const bb = new THREE.Box3(new THREE.Vector3(...b.bounds.min), new THREE.Vector3(...b.bounds.max)).applyMatrix4(m);
     box.union(bb);
+  }
+  // Match Box3.setFromObject in the Three.js preview. Point sizes are
+  // screen dependent. Sprites use the unit quad before billboard rotation.
+  for (const n of compiled.ir.nodes) {
+    if (!n.prim || n.pass !== undefined) continue;
+    const bb = new THREE.Box3().setFromArray(n.prim.positions ?? [-.5, -.5, 0, .5, .5, 0]);
+    box.union(bb.applyMatrix4(m.fromArray(n.world)));
   }
   return box;
 }
@@ -62,7 +71,10 @@ export function deriveLighting(compiled, opts = {}, diag = () => {}) {
     fog_density: 0,
   };
   const suns = ir.lights.filter((l) => l.type === 'directional');
-  const { shadows, ...overrides } = opts.lighting ?? {};
+  const { shadows, toneMapping = TONE_MAPPINGS[0], ...overrides } = opts.lighting ?? {};
+  if (!TONE_MAPPINGS.includes(toneMapping))
+    diag('error', 'tone-mapping', 'lighting.toneMapping', 'Choose "three" for Three.js ACES filmic or "legacy" for the original ThreeFold look.');
+  L.toneMapping = toneMapping;
   const frame = sunFrame(bounds, shadows, diag);
   if (suns.length) {
     const s = suns[0];

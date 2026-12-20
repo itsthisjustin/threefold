@@ -27,7 +27,7 @@ export const IR_FORMAT = 'threefold.scene';
 // group applies its own transform during batching.
 export const IR_VERSION = 2;
 
-const BEHAVIOUR_KEYS = ['script', 'interaction', 'collectible', 'container', 'inspectable'];
+const BEHAVIOUR_KEYS = ['script', 'interaction', 'collectible', 'container', 'inspectable', 'spawnable'];
 
 function srgb(color) {
   const c = new THREE.Color();
@@ -662,8 +662,8 @@ export function normalize(root, opts = {}) {
 
     if (meta.instances && !obj.isInstancedMesh)
       diagnostics.push({ level: 'error', code: 'instancing', node: where, message: 'instances requires a THREE.InstancedMesh' });
-    if (meta.instances === 'dynamic' && !meta.id)
-      diagnostics.push({ level: 'error', code: 'instancing', node: where, message: 'dynamic instances need an explicit id' });
+    if (['dynamic', 'pool'].includes(meta.instances) && !meta.id)
+      diagnostics.push({ level: 'error', code: 'instancing', node: where, message: meta.instances + ' instances need an explicit id' });
     if (obj.isInstancedMesh && (!Number.isSafeInteger(obj.count) || obj.count < 0 ||
         obj.count > obj.instanceMatrix.count || (obj.instanceColor && obj.count > obj.instanceColor.count))) {
       diagnostics.push({ level: 'error', code: 'instancing', node: where, message: 'Invalid InstancedMesh count or too few instance matrices or colors' });
@@ -676,6 +676,7 @@ export function normalize(root, opts = {}) {
 
     const id = uniqueId(meta.id || (parentId ? `${parentId}.${obj.name || obj.type.toLowerCase()}` : obj.name || 'root'));
     const zone = meta.zone || inherited.zone || null;
+    const autoInstance = meta.autoInstance ?? inherited.autoInstance;
     const behaviour = BEHAVIOUR_KEYS.some((k) => meta[k]);
     // A translated ShaderMaterial reads position and normal in the mesh's own space, as
     // Three.js passes them: such a mesh keeps its transform (its own game object) rather
@@ -688,7 +689,7 @@ export function normalize(root, opts = {}) {
     const objectSpace = obj.isMesh && (shaderInstanced || !obj.isInstancedMesh) && [].concat(obj.material, obj.customDepthMaterial ?? []).some((m) => (m?.isShaderMaterial || m?.isMeshDepthMaterial) && m.userData?.threefold?.space !== 'world');
     const independent = meta.motion === 'independent' || (meta.motion !== 'static' && (behaviour || animated.has(obj) || bones.has(obj) || meta.audio || meta.viewmodel || objectSpace)) || !parentId;
     if (meta.viewmodel && (!parentId || inherited.viewmodel || inherited.group !== ir.nodes[0]?.id)) diagnostics.push({ level: 'error', code: 'viewmodel', node: where, message: 'a viewmodel must be a top-level group (a child of the root, not inside another moving object or viewmodel): it is placed at the camera every frame' });
-    if (behaviour && meta.motion === 'static') diagnostics.push({ level: 'error', code: 'motion', node: where, message: 'objects with a script, interaction, collectible or container cannot be motion: "static"' });
+    if (behaviour && meta.motion === 'static') diagnostics.push({ level: 'error', code: 'motion', node: where, message: 'objects with behaviour or spawnable templates cannot be motion: "static"' });
     if ((behaviour || meta.persistent) && !raw?.id) diagnostics.push({ level: 'error', code: 'id-required', node: where, message: 'objects with behaviour or persistent state need an explicit userData.threefold.id' });
 
     const node = {
@@ -707,7 +708,7 @@ export function normalize(root, opts = {}) {
     for (const w of meta.contract?.warnings || []) diagnostics.push({ level: 'warning', code: 'contract', node: where, message: w });
     if (meta.viewmodel) node.viewmodel = { fov: meta.viewmodel.fov ?? null, near: meta.viewmodel.near ?? 0.01 };
     if (inherited.viewmodel || meta.viewmodel) node.in_viewmodel = inherited.viewmodel || id;
-    for (const k of ['collision', 'script', 'props', 'interaction', 'container', 'collectible', 'inspectable', 'lock', 'power', 'persistent', 'anchors', 'acoustics', 'audio', 'custom', 'contract', 'visual']) {
+    for (const k of ['collision', 'script', 'props', 'interaction', 'container', 'collectible', 'inspectable', 'lock', 'power', 'persistent', 'anchors', 'acoustics', 'audio', 'custom', 'contract', 'visual', 'spawnable']) {
       if (meta[k] !== undefined) node[k] = meta[k];
     }
     if (meta.zone) {
@@ -741,6 +742,8 @@ export function normalize(root, opts = {}) {
         node.instances = obj.count;
         node.instanceColors = !!obj.instanceColor;
         node.instanceMode = meta.instances ?? 'auto';
+      } else if (autoInstance !== undefined) node.autoInstance = autoInstance;
+      if (obj.isInstancedMesh || autoInstance !== false) {
         if (mats.some(m => m?.transparent)) node.instanceFallback = 'transparent material';
         else if (mats.some(m => ![THREE.NormalBlending, THREE.NoBlending].includes(m.blending))) node.instanceFallback = 'custom blending';
         else if (obj.customDepthMaterial || obj.customDistanceMaterial) node.instanceFallback = 'custom depth or distance material';
@@ -781,7 +784,8 @@ export function normalize(root, opts = {}) {
           ir.nodes.push(inst);
         }
       } else {
-        const gid = geometryId(geom, where, uvMode, ws, obj.matrixWorld);
+        const gid = geometryId(geom, where, uvMode, ws, obj.matrixWorld,
+          partial && !shaderInstanced ? { ...range, grouped: Array.isArray(obj.material) } : undefined);
         if (gid) node.mesh = { geometry: gid, materials: ids };
         if (obj.isSkinnedMesh && gid) skinned.push([node, obj]);
         // Three.js draws shadows with customDepthMaterial when there is one (else its default
@@ -872,7 +876,7 @@ export function normalize(root, opts = {}) {
         visit(child, parentId, inherited);
         continue;
       }
-      visit(child, id, { zone, group: node.group, shadow: raw?.shadow ?? inherited.shadow, viewmodel: node.in_viewmodel, pass: inherited.pass });
+      visit(child, id, { zone, group: node.group, shadow: raw?.shadow ?? inherited.shadow, autoInstance, viewmodel: node.in_viewmodel, pass: inherited.pass });
     }
   }
 

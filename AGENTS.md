@@ -117,6 +117,7 @@ Use `--json` with commands such as `validate`, `inspect`, and `tour`. Help and p
 | `init [dir] [--quickstart id] [--set key=value] [--force]` | Defaults to Bellwether. Use `list quickstarts` for choices.  Scaffolds a standalone ThreeFold game project (`package.json`, starter scene, TypeScript script, `AGENTS.md`, `CLAUDE.md`, and `.agents/skills/threefold/SKILL.md`). |
 | `skill [show\|install [dir]]` | Prints or installs the portable ThreeFold Agent Skill (`--claude` for `~/.claude/skills/threefold`, `--project` for `.agents/skills/threefold`, default `~/.agents/skills/threefold`). |
 | `--version` | Prints the installed SDK version. |
+| `update [--check] [--project\|--global]` | Compares or updates the packaged CLI and SDK. A game keeps its own version and lockfile. Linked checkouts and the editor’s private install are managed separately. |
 | `setup [--no-browser]` | Reuses Game Tools or downloads the pinned builder. Installs Chromium unless skipped. |
 | `doctor` | Checks Java 25+, Bob, Node, compiler dependencies, headless Chromium and the preview project. |
 | `list quickstarts`, `list generators` | Installed games and parameterized authoring tools. Use `--json` for controls and IDs. |
@@ -234,6 +235,13 @@ The main fields:
 
 - `id`, `zone`, `persistent`, `shadow` (false = casts no sun shadow; every
   mesh casts by default, whatever Three.js `castShadow` says).
+- Add `spawnable: { capacity: 24 }` and an explicit id to a rigid mesh or
+  group for [runtime copies](docs/spawning.md). Scene scripts call
+  `spawnObject`, `cloneObject`, `reparentObject` and `destroyObject`.
+- Large static sets of matching meshes share geometry automatically.
+  Set `autoInstance: false` to keep a subtree merged, or `true` to also
+  consider small sets. Use `instances: 'pool'` on a named `InstancedMesh`
+  for `acquireInstance`, `updateInstance` and `releaseInstance`.
 - On an `InstancedMesh`, `instances: 'auto'` selects shared Models when compatible.
   Use `'expanded'` to bake the geometry, or `'dynamic'` with an explicit `id` to
   require [editable copies](docs/instancing.md). Check `inspect --json` for the

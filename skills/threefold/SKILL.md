@@ -46,6 +46,8 @@ tour in Defold.
 
 Prefer the project’s local `node_modules/.bin/threefold` when present. Otherwise use `threefold` on PATH. For SDK development use `bin/threefold` inside the source repository. If asked to install the CLI, use the [install prompt](https://threefold.build/install.txt) or the [manual instructions](https://threefold.build/docs.html#sdk-setup).
 
+For version checks use `threefold update --check --json` with CLI 0.1.2 or later. Only update when asked. Use `threefold update --project` inside a game to sync its CLI, SDK and npm lockfile or use `threefold update --global` for the standalone install. Preserve linked SDKs and custom pins.
+
 Use `--json` with commands such as `validate`, `inspect`, and `tour`. Help and preview messages are text.
 
 Exit codes: `0` ok, `1` invalid or failed, `2` usage error, `3` build or capture failed, `4` environment problem (run `threefold doctor`).
@@ -138,6 +140,12 @@ export default function myScene() {
 - `probeGrid(opts)` + `bakeProbes(grid, root, opts)`: CPU raytraced L2 SH light probes.
 - `functional.door|drawer|cabinet|item`: behaviour-owning contracts with swappable visuals (`--visual graybox` vs `final`).
 - `convertThin(root)`: converts `Points`/`Lines`/`Sprites` into static lit geometry if collision/shadows are needed.
+
+### Repeated and spawned objects
+
+- ThreeFold automatically shares large static batches of ordinary meshes with identical geometry, material, zone and shadow settings. `autoInstance: false` keeps a subtree merged. `autoInstance: true` also considers smaller sets. Check `threefold inspect <scene> --json` and `threefold verify-geometry <scene>`.
+- On a named `THREE.InstancedMesh` use `instances: 'dynamic'` for indexed transform, tint and visibility edits. Use `instances: 'pool'` for hidden slots. `acquireInstance(id, edit)` returns a handle or `undefined` when full. Use `updateInstance(handle, edit)` and `releaseInstance(handle)`. Reset invalidates handles.
+- For scripts, collision and picking, give a rigid object an explicit `id` and `spawnable: { capacity: 24 }`. Use `spawnObject(templateId, id, options)`, `cloneObject(source, id, options)`, `reparentObject(copy, parentId?)` and `destroyObject(copy)` from `threefold/runtime` in scene scripts. The authored template stays in the scene. Copies have fresh state and are removed on reset. Test in Defold.
 
 ### Custom shaders and render passes
 

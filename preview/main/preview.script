@@ -161,11 +161,10 @@ local function register_commands(self)
     bridge.register("reset", function()
         self.test_actions = nil
         -- back to the initial state: objects and events
-        instances.reset()
         shaders.reset()           -- before the scripts' init, which may set uniforms
         state.camera, state.spotlight = nil, nil
         if controls.reset then controls.reset() end
-        interact.reset_all()
+        interact.reset_all(instances.reset)
         animation.reset()
         audio.reset()
         for _, hook in ipairs(state.reset_hooks) do hook() end

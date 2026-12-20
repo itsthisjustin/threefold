@@ -380,6 +380,12 @@ Give independently animated panels their own motion groups. Custom shaders need 
 
 ## Runtime API (`threefold/runtime`)
 
+For [runtime objects](spawning.md) use `spawnObject`, `cloneObject`,
+`reparentObject` and `destroyObject` in scene scripts. A copy runs `init`
+with fresh state and `onDestroy` on removal or reset. For visual copies
+use [instance pools](instancing.md#reuse-pool-slots) with `acquireInstance`,
+`updateInstance` and `releaseInstance`.
+
 Typed in `packages/scripts/types/runtime.d.ts`:
 
 - **Events & persistence:** `emit(self, event, data?)`, `save()`

@@ -17,6 +17,15 @@ declare module 'threefold/runtime' {
   /** Per-instance multiplier, each sRGB channel in [0, 1]. */
   export function setInstanceColor(id: string, index: number, rgb: [number, number, number]): void
   export function setInstanceVisible(id: string, index: number, visible: boolean): void
+  /** A live slot from an InstancedMesh with instances: 'pool'. Keep the returned object itself. */
+  export interface InstanceHandle { readonly id: string; readonly index: number }
+  export type InstanceEdit = Partial<Omit<InstanceState, 'visible'>>
+  /** Returns undefined at capacity. Released slots start from their authored transform and color. */
+  export function acquireInstance(id: string, edit?: InstanceEdit): InstanceHandle | undefined
+  /** Change an active pool slot, with the same units and sRGB tint as an indexed edit. */
+  export function updateInstance(handle: InstanceHandle, edit: InstanceEdit): void
+  /** Hide the slot and invalidate the handle, including after that slot is acquired again. */
+  export function releaseInstance(handle: InstanceHandle): void
   /** World-space camera. Vertical fov in radians, ortho is the vertical span in metres. */
   export interface Camera {
     eye: vmath.vector3

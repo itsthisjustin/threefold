@@ -16,9 +16,20 @@ try {
   const paths = execFileSync('git', ['ls-files', '-z', '--', 'LICENSE', 'README.md', 'THIRD_PARTY_NOTICES.md',
     'assets', 'bin/threefold', 'main', 'packages', 'preview', 'scenes', 'skills/threefold', 'stdlib'],
     { cwd: SDK, encoding: 'utf8' }).split('\0').filter(Boolean);
-  // These distribution-specific entry points can be tested in a worktree
-  // before the new files are staged. Do not glob other untracked files.
-  for (const name of ['packages/installation.mjs', 'packages/cli/bob.mjs']) if (!paths.includes(name)) paths.push(name);
+  // Keep local installation tests useful while new runtime files are
+  // unstaged. Explicit paths only, so a scratch scene or generated game
+  // can never be picked up by scanning the working tree.
+  const inputs = [
+    'packages/installation.mjs', 'packages/cli/bob.mjs', 'packages/cli/update.mjs',
+    'main/shaders/threefold_color.glsl', 'preview/threefold/runtime/spawn.lua',
+    'scenes/freight.js', 'scenes/instance_pool.js', 'scenes/pines.js',
+    'scenes/scripts/parcel.ts', 'scenes/scripts/pool.ts', 'scenes/scripts/wagon.ts',
+  ];
+  for (const name of inputs) {
+    if (!fs.existsSync(path.join(SDK, name))) throw Error(`Missing CLI input ${name}`);
+    if (!paths.includes(name)) paths.push(name);
+  }
+  paths.sort();
   for (const name of paths) {
     const src = path.join(SDK, name);
     if (!fs.lstatSync(src).isFile() || /(^|\/)(\.|node_modules\/)|\.(jar|exe|dmg|zip|tgz)$/i.test(name))
@@ -26,7 +37,7 @@ try {
     fs.mkdirSync(path.dirname(path.join(stage, name)), {recursive:true});
     fs.copyFileSync(src, path.join(stage, name));
   }
-  for (const required of ['packages/installation.mjs', 'packages/cli/bob.mjs', 'preview/game.project',
+  for (const required of ['preview/game.project',
     'main/render.render', 'stdlib/player.ts', 'scenes/quickstart_bellwether.js', 'skills/threefold/SKILL.md']) {
     if (!paths.includes(required)) throw Error(`Missing tracked file ${required}`);
   }

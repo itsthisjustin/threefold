@@ -142,6 +142,8 @@ async function sceneResources(project, config, api, warnings, debugLines) {
     throw Error('Set flashlight on the scene player when using the standard host');
   if (config.flashlight) spec.flashlight = config.flashlight;
   const compiled = api.compileSpec(spec);
+  if (config.main && compiled.stats.factories)
+    throw Error('Spawnable objects require scene script dispatch. Omit the custom main.');
   if (config.main && Object.values(compiled.objects).some((o) => o.script))
     throw Error('Custom main replaces scene script dispatch. Omit main to run scene object scripts.');
   const scripts = path.join(project, '.scripts.lua');

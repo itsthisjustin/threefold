@@ -67,5 +67,14 @@ test('the published layout compiles the Bellwether starter including TypeScript 
   const lua = fs.readFileSync(path.join(game,'.threefold/work',generated),'utf8');
   assert.match(lua, /\["lua_modules\.threefold\.stdlib\.atlas"\]\s*=\s*function/);
   assert.equal(fs.existsSync(path.join(sdk,generated)), false);
+  // The production package must resolve the same shared colors and runtime
+  // modules as the source checkout, including examples with TS behaviors.
+  for (const file of ['main/shaders/threefold_color.glsl', 'preview/threefold/runtime/spawn.lua',
+    'scenes/scripts/parcel.ts', 'scenes/scripts/pool.ts', 'scenes/scripts/wagon.ts']) {
+    assert.ok(fs.statSync(path.join(sdk,file)).isFile(), file);
+  }
+  for (const scene of ['freight', 'instance_pool', 'pines']) {
+    run(game,cli,'compile',path.join(sdk,'scenes',scene + '.js'));
+  }
   assert.equal(fs.existsSync(path.join(sdk,'generated')), false);
 });

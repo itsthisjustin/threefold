@@ -218,7 +218,7 @@ export function compileSpec(spec) {
       compiled.saveKey = key;
     } catch (e) { diag('error', 'saveKey', spec.id, e.message); }
   }
-  if (spec.display !== undefined || compiled.stats.model_instances) {
+  if (spec.display !== undefined || compiled.stats.model_instances || compiled.stats.factories) {
     try { compiled.displayOverrides = displayOverrides(spec.display, compiled.stats); }
     catch (e) { diag('error', 'display', spec.id, e.message); }
   }
@@ -483,7 +483,8 @@ commands.inspect = async ({ pos, sets }) => {
   emit(out, () => {
     const s = c.stats;
     console.log(`${spec.id}: ${s.triangles} triangles, ${s.meshes} meshes -> ${s.batches} batches${s.unlit_batches ? ` + ${s.unlit_batches} unlit (points, lines, sprites)` : ''}, ${s.draw_calls} estimated draws per pass, ${s.motion_groups} motion groups, ${s.collision_shapes} collision shapes in ${s.collision_bodies} bodies, ${s.materials} materials, ${s.lights} lights, ${s.zones} zones`);
-    for (const inst of out.instancing) console.log(`  ${inst.id}: ${inst.count} instances (${inst.representation}${inst.colors ? ', per-instance colors' : ''})${inst.reason ? ' — ' + inst.reason : ''}`);
+    if (s.factories) console.log(`  ${s.factories} factories, capacity for ${s.spawn_capacity} copies with ${s.spawn_meshes} meshes and ${s.spawn_bodies} bodies`);
+    for (const inst of out.instancing) console.log(`  ${inst.id}: ${inst.count} ${inst.source === 'meshes' ? 'repeated meshes' : 'instances'} (${inst.representation}${inst.colors ? ', per-instance colors' : ''})${inst.reason ? ' — ' + inst.reason : ''}${inst.savedVertices ? ', ' + inst.savedVertices + ' fewer vertices' : ''}`);
     if (out.saveKey) console.log('Save key:', out.saveKey);
     console.log('zones:', Object.keys(c.ir.zones).join(', ') || '(none)');
     console.log('motion groups:'); for (const g of out.motion_groups) console.log(`  ${g.id}${g.parent ? ` (in ${g.parent})` : ''}`);
@@ -1656,6 +1657,8 @@ build and look
 
 toolchain
   setup [--no-browser]            install the Defold builder and headless Chromium
+  update [--check] [--project|--global]
+                                  sync the project CLI and SDK, or the global install outside a game
   doctor                          check Java, Bob, Node.js, dependencies and Chromium
   --version                       installed ThreeFold version
 

@@ -10,6 +10,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import * as THREE from 'three';
 import { splitGLB } from '../scene/glb.mjs';
 import { localMatrix } from './instances.mjs';
@@ -49,7 +50,7 @@ const triKey = (mat, t) => `${mat}|${t.map(keyOf).join('|')}`;
 export function trianglesFromIR(ir, shared = new Set()) {
   const out = [];
   for (const n of ir.nodes) {
-    if (!n.mesh || (n.type === 'InstancedMesh.instance' && shared.has(n.parent))) continue;
+    if (!n.mesh || shared.has(n.type === 'InstancedMesh.instance' ? n.parent : n.id)) continue;
     const g = ir.geometries[n.mesh.geometry];
     if (!g) continue;
     const m = M4(n.world), nm = new THREE.Matrix3().getNormalMatrix(m);
@@ -109,17 +110,25 @@ function close(a, b, offset = 0) {
 // source order. Expanding a large field into two complete corner streams
 // would defeat the memory savings, and also miss swapped gameplay indices.
 function checkModels({ ir, groups, batches }, problems) {
-  const shared = new Map();
+  const shared = new Set(), sets = new Map();
   for (const b of batches) if (b.instances) {
-    if (shared.has(b.sources[0])) problems.push(b.id + ': duplicate instance set');
-    shared.set(b.sources[0], []);
+    const nodes = [];
+    for (const id of b.sources) {
+      if (shared.has(id)) problems.push(b.id + ': duplicate instance set');
+      shared.add(id);
+      sets.set(id, nodes);
+    }
   }
-  for (const n of ir.nodes) if (n.type === 'InstancedMesh.instance') shared.get(n.parent)?.push(n);
+  // Reconstruct source order independently of the batch's copy order.
+  for (const n of ir.nodes) {
+    if (n.type === 'InstancedMesh.instance') sets.get(n.parent)?.push(n);
+    else if (n.mesh) sets.get(n.id)?.push(n);
+  }
   let triangles = 0;
   const same = (a, b, tol) => a?.length === b?.length && (!a || a.every((v, i) => Math.abs(v - b[i]) <= tol));
   for (const b of batches) if (b.instances) {
-    const nodes = shared.get(b.sources[0]);
-    if (!nodes.length || nodes.length !== b.instances.length) {
+    const nodes = sets.get(b.sources[0]);
+    if (!nodes?.length || nodes.length !== b.instances.length) {
       problems.push(b.id + ': instance count differs');
       continue;
     }
@@ -144,7 +153,9 @@ function checkModels({ ir, groups, batches }, problems) {
     const base = M4(groups.get(b.group).world).multiply(localMatrix(b.base));
     for (const [i, n] of nodes.entries()) {
       const pose = b.instances[i], world = base.clone().multiply(localMatrix(pose));
-      if (n.mesh.geometry !== geometry || n.mesh.materials[0] !== b.material ||
+      if ((b.repeated && (n.id !== b.sources[i] || n.group !== b.group || n.zone !== b.zone)) ||
+          (n.mesh.geometry !== geometry && !isDeepStrictEqual(ir.geometries[n.mesh.geometry], g)) ||
+          n.mesh.materials[0] !== b.material ||
           n.cast_shadow !== b.cast_shadow || !same(n.world, world.elements, TOL.position) ||
           !same(n.mesh.instance_color, pose.color, TOL.color)) {
         problems.push(b.id + ': instance ' + i + ' geometry, material, shadow, transform or color differs');

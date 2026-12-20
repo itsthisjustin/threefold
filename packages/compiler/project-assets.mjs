@@ -69,21 +69,31 @@ function displaySettings(options = {}) {
   return map;
 }
 
-// Each model copy and each set's local origin is a game object. Include
-// the host, boot collection, zone holders and independently moving groups.
-function modelSettings(stats) {
-  if (!stats?.model_instances) return {};
-  const models = stats.model_instances;
-  const objects = models + stats.model_batches + stats.motion_groups + stats.zones + 8;
-  if (objects > 2 ** 20) throw Error('Too many game objects for a Defold collection. Reduce the instance count or use expanded instances.');
+// Include the host, zone holders, instance origins and motion groups.
+// Deletion is deferred until the end of a frame. Reserve room for one
+// complete replacement of a factory's live set (including a scene reset).
+function meshCapacity(stats) {
+  return (stats.batches ?? 0) + (stats.unlit_batches ?? 0) - (stats.model_batches ?? 0) + 2 * (stats.spawn_meshes ?? 0);
+}
+
+function poolSettings(stats) {
+  if (!stats?.model_instances && !stats?.factories) return {};
+  const models = stats.model_instances ?? 0;
+  const objects = models + (stats.model_batches ?? 0) + stats.motion_groups + stats.zones + 8 + 2 * (stats.spawn_capacity ?? 0);
+  if (objects > 2 ** 20) throw Error('Too many game objects for a Defold collection. Reduce the spawn capacity or instance count.');
+  const meshes = meshCapacity(stats);
+  const bodies = (stats.collision_bodies ?? 0) + 2 * (stats.spawn_bodies ?? 0) + 1;
   return {
+    ...(stats.factories > 128 && { factory: { max_count: stats.factories } }),
+    ...(meshes > 512 && { mesh: { max_count: meshes } }),
+    ...(bodies > 128 && { physics: { max_collision_object_count: bodies } }),
     ...(models > 128 && { model: { max_count: models } }),
     ...(objects > 1024 && { collection: { max_instances: objects } }),
   };
 }
 
 export function displayOverrides(options, stats) {
-  return settings('', { ...displaySettings(options), ...modelSettings(stats) });
+  return settings('', { ...displaySettings(options), ...poolSettings(stats) });
 }
 
 export function writeProjectAssets(project, config, stats, shaderTextures = []) {
@@ -99,7 +109,7 @@ export function writeProjectAssets(project, config, stats, shaderTextures = []) 
   const display = displaySettings(config.display);
   const settingsMap = {
     ...display,
-    ...modelSettings(stats),
+    ...poolSettings(stats),
     project: { title },
     bootstrap: { main_collection: '/boot.collectionc' },
     display: { ...display.display, samples: config.samples ?? (effects ? 1 : 4) },
@@ -109,6 +119,8 @@ export function writeProjectAssets(project, config, stats, shaderTextures = []) 
   if (config.shadowSize !== undefined && ![1024, 2048, 4096].includes(config.shadowSize))
     throw Error('shadowSize must be 1024, 2048 or 4096');
   if (config.shadowSize) settingsMap.threefold = { ...settingsMap.threefold, shadow_size: count(config.shadowSize, 'shadowSize') };
+  if (stats?.factories && limits.meshes !== undefined && limits.meshes < meshCapacity(stats))
+    throw Error('limits.meshes is too low for the declared spawn capacity and same-frame replacements');
   if (limits.textureSize !== undefined) {
     const size = count(limits.textureSize, 'limits.textureSize');
     if (!Number.isInteger(Math.log2(size))) throw Error('limits.textureSize must be a power of two');

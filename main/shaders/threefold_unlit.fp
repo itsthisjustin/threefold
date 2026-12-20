@@ -20,10 +20,7 @@ uniform fs_uniforms
 
 uniform mediump sampler2D tex0;
 
-vec3 to_linear(vec3 c)
-{
-    return pow(max(c, vec3(0.0)), vec3(2.2));
-}
+#include "/main/shaders/threefold_color.glsl"
 
 void main()
 {
@@ -39,7 +36,5 @@ void main()
         float fog_amount = clamp(1.0 - exp(-params.z * params.z * var_dist * var_dist), 0.0, 1.0);
         color = mix(color, to_linear(fog_color.rgb), fog_amount);
     }
-    color = clamp((color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14), 0.0, 1.0);
-    color = pow(color, vec3(1.0 / 2.2));
-    out_fragColor = vec4(color, c.a);
+    out_fragColor = vec4(display_color(color), c.a);
 }

@@ -24,6 +24,9 @@ light probes on device and test what real-time ray tracing adds to the fjord.
   support script-controlled uniforms, render targets, depth reads and
   post-processing. Source comments refer to shader translation as “R1, Path A”.
 - The compiler batches static geometry by material, motion group and zone.
+  [Factories](spawning.md) let scene scripts create, clone, parent and
+  remove rigid objects with collision and picking. [Pools](instancing.md#reuse-pool-slots)
+  recycle Model slots for visual effects.
   It supports [skinning, morphs and sampled clips](authoring.md#gltf-animation-rigs-skinning-and-morphs).
   Scripts can [edit mesh and texture buffers](components.md#editing-mesh-and-texture-resources-at-runtime)
   and [control the camera](components.md#controlling-the-camera-and-spotlight).
@@ -95,7 +98,8 @@ from measurements on a Mac and a physical iPad.
 
 ### GPU instancing
 
-**Available.** Compatible `THREE.InstancedMesh` sets now share indexed geometry
+**Available.** Large groups of [ordinary meshes](instancing.md#automatic-sharing)
+and compatible `THREE.InstancedMesh` sets share indexed geometry
 in Defold’s lit and shadow passes. Use `instances: 'dynamic'` to edit individual
 transforms, tints and visibility from TypeScript. The compiler reports why
 other inputs expand. See [GPU instancing](instancing.md) for selection rules,
@@ -151,11 +155,17 @@ from Three.js by more than 10% fell from 0.29–0.33% to below 0.01%.
 The overlapping grids in `pattern` make the error easier to catch. The
 same measure fell from 43.7–44.9% to below 0.01%.
 
-**Remaining work.** Measure the extra texture reads on device. The baked
-room's mean image difference is still about 3.8%. The renderers use
-different ACES tone curves. Matching the curves in an isolated build cut
-that difference to about 0.4%. Review the effect on existing games before
-changing the shared tone mapper.
+**Color matching.** Defold now uses the Three.js ACES filmic curve and
+sRGB transfer functions by default. The mean RGB difference across the
+three baked-room poses fell from 3.82% to 0.11% on WebGL 2 with Metal.
+The synthetic overlapping grids averaged 0.12%. Other lighting and
+material differences still depend on the scene. Measure the cost of the
+extra probe texture reads on the target device.
+
+```sh
+bin/threefold compare scenes/probes.js --tour slide --set toneMapping=legacy
+bin/threefold compare scenes/probes.js --tour slide --max 0.003 --max-changed 0.001
+```
 
 ### Evaluate real-time ray tracing
 

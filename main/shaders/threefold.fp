@@ -277,10 +277,7 @@ vec2 dfg_approx(float ndv, float roughness)
     return vec2(-1.04, 1.04) * a004 + r.zw;
 }
 
-vec3 to_linear(vec3 c)
-{
-    return pow(max(c, vec3(0.0)), vec3(2.2));
-}
+#include "/main/shaders/threefold_color.glsl"
 
 // Tangent frame from screen-space derivatives (no per-vertex tangents needed).
 mat3 cotangent_frame(vec3 n, vec3 p, vec2 uv)
@@ -650,10 +647,5 @@ void main()
         color = mix(color, to_linear(fog_color.rgb), fog_amount);
     }
 
-    // ACES filmic tone mapping (Narkowicz fit), then linear -> sRGB
-    color *= 1.0 + camera_pos.w;
-    color = clamp((color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14), 0.0, 1.0);
-    color = pow(color, vec3(1.0 / 2.2));
-
-    out_fragColor = vec4(color, alpha);
+    out_fragColor = vec4(display_color(color * (1.0 + camera_pos.w)), alpha);
 }

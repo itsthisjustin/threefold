@@ -26,6 +26,22 @@ local function init_lighting()
     probes.init(scene)
 end
 
+local function apply_mesh(url, mat, L)
+    go.set(url, "base_color", v4(mat.base_color, mat.alpha or 1))
+    go.set(url, "emissive", v4(mat.emissive, 0))
+    go.set(url, "params", vmath.vector4(mat.roughness, mat.metallic, L.fog_density or 0, (L.fog_density or 0) > 0 and 1 or 0))
+    go.set(url, "fog_color", v4(L.background, 1))
+    local tp = mat.tex_params or { 0, 1, 0, 0 }
+    go.set(url, "tex_params", vmath.vector4(tp[1], tp[2], tp[3], tp[4]))
+    local tp2 = mat.tex_params2 or { 0, 0, 0, 0 }
+    go.set(url, "tex_params2", vmath.vector4(tp2[1], tp2[2], tp2[3], tp2[4]))
+    local tp3 = mat.tex_params3 or { 0, 0, 0, 0 }
+    go.set(url, "tex_params3", vmath.vector4(tp3[1], tp3[2], tp3[3], tp3[4]))
+    go.set(url, "light_dir", v4(L.sun_dir, L.sun_intensity))
+    go.set(url, "light_color", v4(L.sun_color, 1))
+    go.set(url, "ambient", v4(L.ambient_color, L.ambient_intensity))
+end
+
 local function apply_materials(self)
     instances.init()
     local L = scene.lighting
@@ -38,21 +54,7 @@ local function apply_materials(self)
         })
     end
     for i, m in ipairs(scene.meshes) do
-        local url = self.urls[i]
-        local mat = m.material
-        go.set(url, "base_color", v4(mat.base_color, mat.alpha or 1))
-        go.set(url, "emissive", v4(mat.emissive, 0))
-        go.set(url, "params", vmath.vector4(mat.roughness, mat.metallic, L.fog_density or 0, (L.fog_density or 0) > 0 and 1 or 0))
-        go.set(url, "fog_color", v4(L.background, 1))
-        local tp = mat.tex_params or { 0, 1, 0, 0 }
-        go.set(url, "tex_params", vmath.vector4(tp[1], tp[2], tp[3], tp[4]))
-        local tp2 = mat.tex_params2 or { 0, 0, 0, 0 }
-        go.set(url, "tex_params2", vmath.vector4(tp2[1], tp2[2], tp2[3], tp2[4]))
-        local tp3 = mat.tex_params3 or { 0, 0, 0, 0 }
-        go.set(url, "tex_params3", vmath.vector4(tp3[1], tp3[2], tp3[3], tp3[4]))
-        go.set(url, "light_dir", v4(L.sun_dir, L.sun_intensity))
-        go.set(url, "light_color", v4(L.sun_color, 1))
-        go.set(url, "ambient", v4(L.ambient_color, L.ambient_intensity))
+        apply_mesh(self.urls[i], m.material, L)
     end
 end
 
@@ -149,6 +151,7 @@ return {
     camera_rotation = camera_rotation,
     mesh_urls = mesh_urls,
     apply_materials = apply_materials,
+    apply_mesh = apply_mesh,
     apply_unlit = apply_unlit,
     send_camera = send_camera,
     current_camera = current_camera,

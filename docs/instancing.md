@@ -9,15 +9,15 @@ Start with the [five bars](../scenes/instances.js) or the
 
 ## Choose a representation
 
-Set `userData.threefold.instances` on the mesh itself. The setting applies to
-that set of copies. Separately authored `THREE.Mesh` objects keep the usual
-static batching rules.
+For separately authored `THREE.Mesh` objects, see [automatic sharing](#automatic-sharing).
+For a `THREE.InstancedMesh`, set `userData.threefold.instances` on the mesh itself.
 
 | Setting | Use it when | Compiler behavior |
 | --- | --- | --- |
 | `'auto'` (default) | You want to share repeated geometry. | Uses an indexed Model for compatible sets of two or more. Reports a reason for each fallback. |
 | `'expanded'` | A fixed field is usually fully visible and per-object work costs more than storage. | Bakes transforms and tints into ordinary vertices, or repeats the attributes a translated shader needs. |
 | `'dynamic'` | Gameplay edits individual copies. | Requires an explicit stable `id` and at least one compatible copy. Incompatible inputs fail validation. |
+| `'pool'` | A changing number of effects or props share one shape. | Requires a compatible named set. All slots start hidden. Acquire and release handles from TypeScript. |
 
 ```js
 import * as THREE from 'three';
@@ -68,6 +68,38 @@ intersection expands the whole set. Other sets remain eligible. The CLI
 passes these options automatically. In a custom pipeline use
 `compile(ir, { bakedAO: ao })` before the bake.
 
+## Automatic sharing
+
+Write a loop that places ordinary meshes with the same material. ThreeFold
+recognizes shared geometry and separate geometries with identical normalized
+attributes, indices and groups. It keeps each object's collision and source id.
+The [pine forest](../scenes/pines.js) contains 234 trunks and 702 crowns.
+Two shared shapes reduce stored vertices from 65,724 to 1,235 for the whole
+scene. Both versions draw 21,908 triangles in six batches before culling.
+
+```sh
+bin/threefold inspect scenes/pines.js --json
+bin/threefold inspect scenes/pines.js --set merged=true --json
+bin/threefold verify-geometry scenes/pines.js
+```
+
+The default considers complete static world batches with at least eight
+copies and 4,096 triangles. The copies must agree on zone, material and
+shadow casting. The threshold avoids adding a game object per copy to
+small batches. The usual Model compatibility checks still apply.
+
+Set `group.userData.threefold = { autoInstance: true }` to consider smaller
+sets of two or more, including subsets of a material batch and copies
+within a moving group. This may add draws. Set `autoInstance: false` to
+keep merged geometry, for example when editing a mesh buffer. Descendants
+inherit the setting and can override it. Factories keep their own meshes.
+Explicit `InstancedMesh` sets use their own `instances` setting.
+
+In `inspect --json`, look for `source: 'meshes'` under `instancing`. The
+first mesh id identifies the set and `savedVertices` counts avoided vertex
+records. Entries that stay merged include a reason. For stable editable
+indices, author an explicit dynamic set.
+
 ## Edit individual copies
 
 Import the controls from `threefold/runtime` in a [scene script](scripting.md)
@@ -112,6 +144,35 @@ export default defineScript({
   light grids and automatic sun framing come from the authored scene.
   Author collision separately for moving objects and allow room for motion
   in the [sun shadow volume](authoring.md#lighting-and-light-probes).
+
+## Reuse pool slots
+
+Set `instances: 'pool'` and a stable `id` on a `THREE.InstancedMesh`.
+The initial count is its capacity. An empty pool draws no copies. Use
+this for sparks, pickups with separate game logic and other visual effects.
+For individual scripts, collision or pick targets, [spawn objects](spawning.md).
+
+```ts
+import { acquireInstance, updateInstance, releaseInstance } from 'threefold/runtime';
+
+const spark = acquireInstance('sparks', {
+  position: vmath.vector3(1, 2, 3), color: [1, .7, .25],
+});
+if (spark) {
+  updateInstance(spark, { scale: vmath.vector3(.2, .2, .2) });
+  // When the effect ends
+  releaseInstance(spark);
+}
+```
+
+Acquisition returns `undefined` at capacity. Keep the actual handle. Its
+`id` and `index` let you inspect the slot with `getInstance`. Releasing it
+hides the Model and restores the authored pose and tint. Released slots
+are reused first. A release or reset invalidates old handles, so a late
+callback cannot change a new occupant. Indexed setters require `'dynamic'`.
+
+Run `bin/threefold tour scenes/instance_pool.js --tour reuse` to see the
+[pool script](../scenes/scripts/pool.ts) fill, release and reuse a slot.
 
 ## Verify the output
 
@@ -248,6 +309,30 @@ The animated phase changes every copy's scale each frame. Both sets
 remain loaded, so use the separate builds above for memory comparisons.
 
 ## What changed in the benchmark
+
+### Automatic sharing of ordinary meshes
+
+```sh
+node tools/benchmark-instancing.mjs --meshes --target both --webgl-metal --repeat 3 1000 10000
+```
+
+The single-material field uses ordinary `THREE.Mesh` boxes. On an Apple
+M4 Pro, three native launches per version at 10,000 copies gave these
+medians after 100 warmup frames and 600 measured updates per launch.
+Resource sizes are before archive compression.
+
+| Representation | Compiled geometry | Total resources | Resident memory | Median interval | 95th percentile |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Merged | 21,600,112 B | 22,050,098 B | 184.8 MiB | 2.20 ms | 13.30 ms |
+| Automatically shared | 1,837 B | 1,623,511 B | 127.1 MiB | 2.05 ms | 14.88 ms |
+
+Storage and memory fell. The longer 95th percentile shows why the game
+still needs a frame-time check. WebGL 2 on Metal averaged about 16.67 ms
+on both paths. The close camera submitted 747 shared copies, with all
+10,000 in the shadow pass. Neither camera had a pixel over the 10% RGB
+difference threshold compared with merged geometry.
+
+### Explicit InstancedMesh with individual tints
 
 The field already fits in one expanded draw per pass. On an Apple M4 Pro
 with Defold 1.14.2 the main benefit was storage. At 10,000 boxes the

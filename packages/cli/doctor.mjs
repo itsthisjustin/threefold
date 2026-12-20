@@ -76,7 +76,7 @@ const padB = (s, n) => s + ' '.repeat(Math.max(0, n - Buffer.byteLength(s)));
 
 // --- arguments -----------------------------------------------------------------------
 
-const BOOLEAN_FLAGS = new Set(['json', 'help', 'keep', 'verbose', 'all', 'no-browser']);
+const BOOLEAN_FLAGS = new Set(['json', 'help', 'keep', 'verbose', 'all', 'no-browser', 'check', 'global', 'project']);
 
 function parseArgs(argv) {
   const pos = [], flags = {}, sets = {};
@@ -164,6 +164,26 @@ const commands = {};
 
 commands.version = async () => {
   emit({ ok: true, name: 'threefold', version: manifest.version }, () => out(manifest.version));
+};
+
+commands.update = async ({ flags, pos, sets }) => {
+  if (pos.length || Object.keys(sets).length || (flags.global && flags.project) ||
+      Object.keys(flags).some(k => !['json', 'check', 'global', 'project'].includes(k) || flags[k] !== true))
+    die(2, 'Usage: threefold update [--check] [--project|--global] [--json]');
+  const { updateSDK } = await import('./update.mjs');
+  try {
+    const result = await updateSDK({ cwd: process.env.THREEFOLD_CWD, check: flags.check,
+      scope: flags.project ? 'project' : flags.global ? 'global' : undefined });
+    emit(result, () => {
+      out(`ThreeFold (${result.scope}): ${result.path}`);
+      out(`Installed: ${result.installed || 'missing'}` +
+        (result.pinned ? `  Pinned: ${result.pinned}  Locked: ${result.locked || 'missing'}` : '') +
+        (result.latest ? `  Latest: ${result.latest}` : ''));
+      if (result.scope === 'project' && result.cli !== result.installed && !result.changed)
+        out(`Invoked CLI: ${result.cli}. Game commands prefer the local install.`);
+      out(result.message);
+    });
+  } catch (error) { die(1, error.message); }
 };
 
 commands.setup = async ({ flags, pos }) => {

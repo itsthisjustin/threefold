@@ -7,6 +7,9 @@ M.getInstance = instances.getInstance
 M.setInstanceTransform = instances.setInstanceTransform
 M.setInstanceColor = instances.setInstanceColor
 M.setInstanceVisible = instances.setInstanceVisible
+M.acquireInstance = instances.acquireInstance
+M.updateInstance = instances.updateInstance
+M.releaseInstance = instances.releaseInstance
 
 function M.setCamera(camera)
     if camera then

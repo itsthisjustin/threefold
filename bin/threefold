@@ -1,8 +1,17 @@
 #!/usr/bin/env node
 // npm resolves this entry for both a local project and a global installation.
-import { SDK, installed } from '../packages/installation.mjs';
+import { pathToFileURL } from 'node:url';
+import { SDK, installed, gameCLI } from '../packages/installation.mjs';
 
 process.env.THREEFOLD_CWD = process.cwd();
 process.env.THREEFOLD_ROOT = installed ? process.cwd() : SDK;
 if (!installed) process.chdir(SDK);
-await import('../packages/cli/threefold.mjs');
+let local;
+try {
+  if (installed) local = gameCLI(process.cwd(), process.argv.slice(2));
+} catch (error) {
+  if (process.argv.includes('--json')) console.log(JSON.stringify({ok:false, error:error.message}));
+  else console.error('threefold: ' + error.message);
+  process.exit(1);
+}
+await import(local ? pathToFileURL(local).href : '../packages/cli/threefold.mjs');

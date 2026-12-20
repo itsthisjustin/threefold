@@ -20,6 +20,7 @@ export const id = 'probes';
 export const stage = false;
 export const description = 'Light probe reference: a red/green room lit by one lamp, a ball sliding between the walls.';
 export const params = {
+  toneMapping: { type: 'string', values: ['three', 'legacy'], default: 'three', description: 'Which Defold color transform to compare with Three.js.' },
   probes: { type: 'string', values: ['grid', 'global', 'none', 'pattern'], default: 'grid', description: 'Indirect light: a baked LightProbeGrid, one baked LightProbe, none, or `pattern`: two overlapping grids of synthetic, strongly varying probes and no lamp (checks the lookup itself: offset, filtering, probe order, grid priority).' },
   samples: { type: 'integer', default: 256, min: 16, max: 4096, description: 'Rays per probe.' },
   bounces: { type: 'integer', default: 2, min: 0, max: 8, description: 'Extra bounce passes.' },
@@ -34,7 +35,7 @@ const std = (color, roughness = 0.9) => new THREE.MeshStandardMaterial({ color, 
 const SLIDE = 4;   // seconds, red wall to green wall
 export const BALL_X = [-1.9, 1.9];
 
-export default function probes({ probes: mode = 'grid', samples = 256, bounces = 2 } = {}) {
+export default function probes({ probes: mode = 'grid', samples = 256, bounces = 2, toneMapping = 'three' } = {}) {
   const root = new THREE.Group();
   const W = 5, H = 2.8, D = 5, T = 0.1;
   const box = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); root.add(o); return o; };
@@ -90,7 +91,7 @@ export default function probes({ probes: mode = 'grid', samples = 256, bounces =
     fill(big, 0); fill(corner, 0.6);
     root.add(big, corner);
   }
-  return root;
+  return { root, lighting: { toneMapping } };
 }
 
 export const tours = {

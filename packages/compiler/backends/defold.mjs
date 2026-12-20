@@ -16,6 +16,7 @@
 
 import { createHash } from 'node:crypto';
 import { instanceGLB, instanceMaterial, litModelMaterial } from './defold_instances.mjs';
+import { TONE_MAPPINGS } from '../lighting.mjs';
 
 import { encodePNG } from '../../scene/textures.mjs';
 import { samplerFilters, shaderFileName, shaderMaterialText, shaderMeshData, shaderWarnings } from './defold_shader.mjs';
@@ -221,6 +222,8 @@ export function writeDefold(compiled, opts) {
   // the pixel data. Reject bad values before clearing any existing output.
   if (opts.pngCompression !== undefined && (!Number.isInteger(opts.pngCompression) || opts.pngCompression < 0 || opts.pngCompression > 9))
     throw new RangeError('pngCompression must be an integer from 0 to 9');
+  const { toneMapping = TONE_MAPPINGS[0] } = opts.lighting ?? {};
+  if (!TONE_MAPPINGS.includes(toneMapping)) throw new RangeError('Unknown lighting.toneMapping');
   const P = opts.project;
   const warnings = [];
   const rm = (d) => fs.rmSync(path.join(P, d), { recursive: true, force: true });
@@ -236,6 +239,9 @@ export function writeDefold(compiled, opts) {
     fs.copyFileSync(path.join(ROOT, 'main', f), path.join(P, 'main', f));
   }
 
+  const color = 'main/shaders/threefold_color.glsl';
+  fs.writeFileSync(path.join(P, color), (toneMapping === 'legacy' ? '#define THREEFOLD_LEGACY_COLOR 1\n' : '') +
+    fs.readFileSync(path.join(ROOT, color), 'utf8'));
   const litTemplate = fs.readFileSync(path.join(P, 'main/materials/threefold.material'), 'utf8');
   const depthTemplate = fs.readFileSync(path.join(P, 'main/materials/threefold_shadow.material'), 'utf8');
   for (const suffix of ['.vp', '.fp', '_shadow.vp']) {
@@ -476,7 +482,7 @@ export function writeDefold(compiled, opts) {
       const anchor = prefix + 'base';
       (c.children ??= []).push(anchor);
       const colors = b.instances.some(t => t.color) ? b.instances.map(t => (t.color ?? [1, 1, 1]).join(' ')).join(' ') : undefined;
-      const set = { ...record, id: b.sources[0], owner, prefix, colors, count: b.instances.length, dynamic: b.dynamic };
+      const set = { ...record, id: b.sources[0], owner, prefix, colors, count: b.instances.length, dynamic: b.dynamic, pool: b.pool };
       instanceSets.push({ set, anchor, batch: b });
       sources.batches[name] = { ...info, go: anchor, prefix, component: 'model', glb, count: set.count };
       continue;
@@ -551,7 +557,22 @@ export function writeDefold(compiled, opts) {
     if (scale) s += `  scale3 { x: ${f6(scale[0])} y: ${f6(scale[1])} z: ${f6(scale[2])} }\n`;
     return s + '}\n';
   };
-  out.push(instance('preview', 'components {\n  id: "preview"\n  component: "/main/preview.script"\n}\n', []));
+  // Reuse each rigid prototype's components, including its kinematic
+  // collision and interaction shapes. Only the host owns the factories.
+  let host = 'components {\n  id: "preview"\n  component: "/main/preview.script"\n}\n';
+  const factories = {};
+  let factoryIndex = 0;
+  for (const [id, obj] of Object.entries(objects)) {
+    if (!obj.spawnable) continue;
+    const name = 'spawn_' + factoryIndex++;
+    const c = comps.get(id);
+    if (obj.script) c.components.push('components { id: "relay" component: "/threefold/runtime/relay.script" }\n');
+    fs.writeFileSync(path.join(P, 'main/render', name + '.go'), c.components.join('') + c.embedded.join(''));
+    fs.writeFileSync(path.join(P, 'main/render', name + '.factory'), `prototype: "/main/render/${name}.go"\n`);
+    host += `components { id: "${name}" component: "/main/render/${name}.factory" }\n`;
+    factories[id] = name;
+  }
+  out.push(instance('preview', host, []));
   for (const g of groups.values()) {
     const c = comps.get(g.id);
     const children = [...groups.values()].filter((x) => x.parent === g.id).map((x) => goId.get(x.id));
@@ -616,6 +637,7 @@ export function writeDefold(compiled, opts) {
     shader_meshes: shaderMeshes,
     unlit,
     objects: objs,
+    factories: factoryIndex ? factories : undefined,
     // sampled clips (packages/scene/animation.mjs); channels as compact strings
     // (Lua 5.1 limits constants per chunk), parsed by threefold.runtime.animation
     animations: (ir.animations || []).map((c) => ({

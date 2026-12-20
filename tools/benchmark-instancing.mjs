@@ -13,11 +13,12 @@ import { compare, webglRenderer } from './instancing/pixels.mjs';
 import { findNativeBinary } from '../packages/preview/automation/native.mjs';
 import { findIndex, launch, open, serve } from '../packages/preview/automation/session.mjs';
 
-const { values: { target, repeat, shape, motion, detail, metal, 'webgl-metal': webglMetal }, positionals } = parseArgs({ allowPositionals: true, options: {
+const { values: { target, repeat, shape, motion, detail, metal, meshes, 'webgl-metal': webglMetal }, positionals } = parseArgs({ allowPositionals: true, options: {
   target: { type: 'string', default: 'html5' },
   repeat: { type: 'string', default: '1' },
   shape: { type: 'string', default: 'box' },
   motion: { type: 'boolean' },
+  meshes: { type: 'boolean' },
   detail: { type: 'boolean' },
   metal: { type: 'boolean' },
   'webgl-metal': { type: 'boolean' },
@@ -25,6 +26,8 @@ const { values: { target, repeat, shape, motion, detail, metal, 'webgl-metal': w
 const counts = positionals.length ? positionals.map(Number) : [1000];
 assert.ok(counts.every(n => Number.isInteger(n) && n > 0 && n <= 10000), 'Pass counts in [1, 10000]');
 assert.ok(['box', 'hex'].includes(shape), '--shape box|hex');
+assert.ok(!meshes || (!motion && counts.every(n => n * (shape === 'hex' ? 36 : 12) >= 4096)),
+  'Use --meshes with a static field of at least 4096 triangles (342 boxes or 114 hex columns)');
 assert.ok(['native', 'html5', 'both'].includes(target), '--target native|html5|both');
 assert.ok(Number.isSafeInteger(+repeat) && +repeat > 0, '--repeat needs a positive integer');
 assert.ok(target !== 'html5' || (!motion && !detail && !metal), 'Motion, --metal tracing and close-up timing require --target native');
@@ -40,7 +43,7 @@ function build(platform, count, mode) {
   const t = performance.now();
   const command = [path.join(root, 'packages/cli/threefold.mjs'), 'build', '--target', platform, '--variant', 'debug', '--entry', 'game', '--json'];
   const env = { ...process.env, THREEFOLD_CWD: project, THREEFOLD_ROOT: root, TF_INSTANCE_MODE: mode,
-    TF_INSTANCE_COUNT: String(count), TF_INSTANCE_SHAPE: shape };
+    TF_INSTANCE_COUNT: String(count), TF_INSTANCE_SHAPE: shape, TF_INSTANCE_MESHES: meshes ? '1' : '0' };
   const data = JSON.parse(execFileSync(process.execPath, command, { cwd: root, env, encoding: 'utf8', maxBuffer: 16 << 20 }));
   assert.ok(data.ok);
   const resources = json(path.join(data.dist, 'resources.json')).resources;
@@ -174,8 +177,8 @@ for (const platform of target === 'both' ? ['native', 'html5'] : [target]) {
   for (const count of counts) {
     const view = platform === 'native' && detail ? 'detail' : 'field';
     const label = platform === 'html5' && webglMetal ? 'html5-metal' : platform;
-    const file = path.join(out, [label, shape, count].join('-') + (view === 'detail' ? '-detail' : ''));
-    const report = { count, shape, view, host: [os.platform(), os.arch(), os.cpus()[0]?.model], paths: {} };
+    const file = path.join(out, [label, ...(meshes ? ['meshes'] : []), shape, count].join('-') + (view === 'detail' ? '-detail' : ''));
+    const report = { count, shape, view, source: meshes ? 'Mesh' : 'InstancedMesh', host: [os.platform(), os.arch(), os.cpus()[0]?.model], paths: {} };
     const modes = ['expanded', count === 1 ? 'dynamic' : 'auto'];
     if (motion && platform === 'native') modes.push('moving');
     for (const mode of modes) {

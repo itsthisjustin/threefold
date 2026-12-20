@@ -73,7 +73,15 @@ const scene = root.isScene ? root : new THREE.Scene();
 if (!root.isScene) scene.add(root);
 // Scripts pick the active HUD and effects when the game starts. Preview
 // the same initial frame in Three.js, where gameplay scripts do not run.
-root.traverse(o => { if (o.userData.previewHidden) o.visible = false; });
+root.traverse(o => {
+  if (o.userData.previewHidden) o.visible = false;
+  if (o.isInstancedMesh && o.userData.threefold?.instances === 'pool') {
+    // The browser renders the initial empty pool. Keep the authored bounds
+    // for the default cameras and let ordinary children remain visible.
+    o.computeBoundingBox();
+    o.count = 0;
+  }
+});
 const bg = lightingOpt.background || [0.16, 0.17, 0.19];
 scene.background = new THREE.Color().setRGB(bg[0], bg[1], bg[2], THREE.SRGBColorSpace);
 scene.updateMatrixWorld(true);

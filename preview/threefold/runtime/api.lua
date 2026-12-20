@@ -15,6 +15,9 @@ M.getInstance = instances.getInstance
 M.setInstanceTransform = instances.setInstanceTransform
 M.setInstanceColor = instances.setInstanceColor
 M.setInstanceVisible = instances.setInstanceVisible
+M.acquireInstance = instances.acquireInstance
+M.updateInstance = instances.updateInstance
+M.releaseInstance = instances.releaseInstance
 
 M.registry = {}   -- id -> object record (self in scripts)
 M.host = nil      -- the script host (interact.lua), set by it
@@ -34,6 +37,11 @@ function M.save() if M.save_hook then M.save_hook() end end
 
 function M.object(id) return M.registry[id] end
 
+function M.spawnObject(template, id, options) return M.host.spawn.create(template, id, options) end
+function M.cloneObject(source, id, options) return M.host.spawn.clone(source, id, options) end
+function M.reparentObject(copy, parent, keep_world) M.host.spawn.reparent(copy, parent, keep_world) end
+function M.destroyObject(copy) M.host.spawn.destroy(copy) end
+
 function M.objects()
     local out = {}
     for _, o in pairs(M.registry) do out[#out + 1] = o end
@@ -51,6 +59,7 @@ function M.captureInput(owner) M.host.capture(owner) end
 function M.inputFocus() return M.host.focus end
 
 function M.setEnabled(obj, enabled)
+    assert(M.registry[obj.id] == obj, "setEnabled needs a live object")
     if not enabled and obj == M.host.focus then M.host.capture(nil) end
     obj.disabled = not enabled
     msg.post(obj.go, enabled and "enable" or "disable")
@@ -119,9 +128,10 @@ end
 
 function M.meshes(obj)
     local out = {}
-    for _, m in ipairs(M.scene and M.scene.meshes or {}) do
-        if go.get_id(m.go) == obj.go then
-            out[#out + 1] = { url = msg.url(nil, m.go, m.component or "mesh"), material = m.material.id }
+    assert(M.registry[obj.id] == obj, "meshes needs a live object")
+    for _, m in ipairs(obj.spawn_meshes or (M.scene and M.scene.meshes) or {}) do
+        if obj.spawn_meshes or go.get_id(m.go) == obj.go then
+            out[#out + 1] = { url = msg.url(nil, obj.go, m.component or "mesh"), material = m.material.id }
         end
     end
     instances.append_meshes(obj.go, out)

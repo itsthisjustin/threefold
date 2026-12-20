@@ -23,7 +23,11 @@ export const SHAPE = {
 export const METADATA = {
   id: { type: 'string', desc: 'Stable identifier: letters, digits, _ and -. Required on anything with behaviour (interaction, collectible, container, independent motion, lights the game switches).' },
   zone: { type: 'string', desc: 'Spatial zone this object and its descendants belong to (room, floor, street section). Used for batching, culling, lighting and acoustics. Inherited.' },
-  instances: { type: 'enum', values: ['auto', 'expanded', 'dynamic'], desc: 'InstancedMesh only. auto selects shared Models for compatible geometry, expanded bakes the copies, dynamic requires a shared Model and explicit id for runtime updates.' },
+  instances: { type: 'enum', values: ['auto', 'expanded', 'dynamic', 'pool'], desc: 'InstancedMesh only. auto selects shared Models when compatible, expanded bakes copies. dynamic supports indexed edits and pool starts hidden for acquire/release. Both require a shared Model and explicit id.' },
+  autoInstance: { type: 'boolean', desc: 'Inherited by ordinary meshes. True considers even small repeated sets for shared Models, false keeps merged batches. By default only large, complete static batches qualify.' },
+  spawnable: { type: 'object', desc: 'Also compile this rigid object as a Defold factory. The authored object stays in the scene.', fields: {
+    capacity: { type: 'number', required: true, desc: 'Maximum live runtime copies, excluding the original. A positive integer.' },
+  } },
   motion: { type: 'enum', values: ['static', 'independent'], desc: 'independent: keeps its own transform in Defold (doors, drawers, collectibles, machine parts). static (default): may be merged into batches. interaction, collectible, container and inspectable imply independent.' },
   persistent: { type: 'boolean', desc: 'The runtime saves and restores this object\'s state (open/closed, collected, contents).' },
   collision: {
@@ -131,6 +135,8 @@ export function validateMetadata(meta, where) {
     else checkValue(METADATA[k], meta[k], `${where}.${k}`, out);
   }
   if (meta.id !== undefined && typeof meta.id === 'string' && !ID_RE.test(meta.id)) out.push(`${where}.id: '${meta.id}' may only contain letters, digits, _ and -`);
+  if (meta.spawnable && (!Number.isSafeInteger(meta.spawnable.capacity) || meta.spawnable.capacity < 1))
+    out.push(`${where}.spawnable.capacity: expected a positive integer`);
   const c = meta.collision;
   if (c && c.type === 'compound' && !Array.isArray(c.shapes)) out.push(`${where}.collision: compound needs shapes`);
   if (c && c.type === 'box' && !c.size) out.push(`${where}.collision: box needs size`);

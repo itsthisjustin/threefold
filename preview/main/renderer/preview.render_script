@@ -486,6 +486,7 @@ end
 function on_message(self, message_id, message)
     if message_id == hash("threefold_camera") then
         self.eye = message.eye
+        self.main_constants.camera_pos = vmath.vector4(self.eye.x, self.eye.y, self.eye.z, (message.exposure or 1) - 1)
         self.target = message.target
         self.fov = message.fov or self.fov
         self.near = message.near or self.near
@@ -516,6 +517,14 @@ function on_message(self, message_id, message)
         end
     elseif message_id == hash("threefold_local_shadow") then
         if message.off then self.local_light = nil else self.local_light = message end
+    elseif message_id == hash("threefold_spotlight") then
+        local c = self.main_constants
+        if message.off then
+            c.spot_pos = vmath.vector4(0, 0, 0, 0)
+        else
+            c.spot_pos, c.spot_dir = message.pos, message.dir
+            c.spot_color, c.spot_params = message.color, message.params
+        end
     elseif message_id == hash("threefold_beam") then
         if message.off then self.beam = nil else self.beam = message end
     elseif message_id == hash("threefold_shadow") then

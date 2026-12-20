@@ -9,11 +9,6 @@ local function mesh_urls()
     return out
 end
 
-local function set_all(self, name, value)
-    for _, url in ipairs(self.urls) do go.set(url, name, value) end
-end
-
-
 local function apply_materials(self)
     local L = scene.lighting
     for i, m in ipairs(scene.meshes) do
@@ -54,14 +49,8 @@ local function send_camera(self, eye, target, fov, cam)
     msg.post("@render:", "threefold_camera", {
         eye = eye, target = target, fov = fov or math.rad(self.fov_default or 50),
         near = cam.near or self.near or .05, far = cam.far or self.far or 200, ortho = cam.ortho, viewmodel = self.viewmodel_shown,
-        clear_color = v4(scene.lighting.background, 1),
+        clear_color = v4(scene.lighting.background, 1), exposure = cam.exposure,
     })
-    local exposure = cam.exposure or 1
-    if self.exposure ~= exposure or not self.last_eye or vmath.length_sqr(self.last_eye - eye) > 1e-10 then
-        set_all(self, "camera_pos", vmath.vector4(eye.x, eye.y, eye.z, exposure - 1))
-        self.exposure = exposure
-        self.last_eye = eye
-    end
 end
 
 -- The camera this frame: an inspection camera (a view, automation), else the
@@ -112,13 +101,17 @@ local function apply_spotlight(self, F)
             msg.post("@render:", "threefold_beam", {eye=pos,dir=dir,fov=math.rad((F.angle or 22)*2),range=F.range or 12})
         elseif self.beam_shadow then msg.post("@render:", "threefold_beam", {off=true}) end
         self.beam_shadow = shadow
-        set_all(self, "spot_pos", vmath.vector4(pos.x, pos.y, pos.z, F.range or 12))
-        set_all(self, "spot_dir", vmath.vector4(dir.x, dir.y, dir.z, math.cos(math.rad(F.angle or 22))))
-        set_all(self, "spot_color", v4(F.color or { 1, 0.95, 0.85 }, F.intensity or 40))
-        set_all(self, "spot_params", vmath.vector4(math.cos(math.rad((F.angle or 22) * (1 - (F.penumbra or 0.35)))), shadow and 1 or 0, F.softRadius or 0, F.bounce or 0))
+        -- These values are identical for every lit draw. Keep the beam
+        -- shadow independent so a shadowless light still illuminates.
+        msg.post("@render:", "threefold_spotlight", {
+            pos = vmath.vector4(pos.x, pos.y, pos.z, F.range or 12),
+            dir = vmath.vector4(dir.x, dir.y, dir.z, math.cos(math.rad(F.angle or 22))),
+            color = v4(F.color or { 1, 0.95, 0.85 }, F.intensity or 40),
+            params = vmath.vector4(math.cos(math.rad((F.angle or 22) * (1 - (F.penumbra or 0.35)))), shadow and 1 or 0, F.softRadius or 0, F.bounce or 0),
+        })
         self.spot_was_on = true
     elseif self.spot_was_on then
-        set_all(self, "spot_pos", vmath.vector4(0, 0, 0, 0))
+        msg.post("@render:", "threefold_spotlight", { off = true })
         if self.beam_shadow then msg.post("@render:", "threefold_beam", {off=true}) end
         self.beam_shadow = false
         self.spot_was_on = false

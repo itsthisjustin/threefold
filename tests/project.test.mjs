@@ -161,3 +161,48 @@ test('all lit mesh variants disable water and normal flow by default', () => {
     }
   }
 });
+
+test('camera exposure and flashlight changes reach every lit draw without per-mesh updates', t => {
+  // Execute the real message producer and receiver with a minimal Defold test
+  // double. The portable test suite does not require an external Lua binary.
+  const result = spawnSync('lua', ['-'], {cwd: ROOT, encoding: 'utf8', input: `
+    package.loaded['main.generated.passes'] = {}
+    package.loaded['main.generated.scene'] = {lighting={background={.3,.4,.5}}}
+    package.loaded['threefold.runtime.state'] = {}
+    sys = {get_config_int=function(_,n) return n end}
+    graphics = {}
+    vmath = {vector4=function(x,y,z,w) return {x=x,y=y,z=z,w=w} end,
+             normalize=function(v) return v end}
+    hash = function(s) return s end
+    go = {set=function() error('frame state written on an individual mesh') end}
+    local c = {}
+    local renderer = {main_constants=c}
+    dofile('preview/main/renderer/preview.render_script')
+    msg = {post=function(address, id, value)
+        assert(address == '@render:')
+        on_message(renderer, id, value)
+    end}
+    local P = dofile('preview/threefold/runtime/presentation.lua')
+    local frame = {urls={'first', 'second'}}
+    local eye = {x=1,y=2,z=3}
+    local dir = {x=0,y=0,z=-1}
+    P.send_camera(frame, eye, dir, 1, {exposure=1.25})
+    assert(c.camera_pos.x==1 and c.camera_pos.y==2 and c.camera_pos.z==3 and c.camera_pos.w==.25)
+    P.send_camera(frame, eye, dir, 1)
+    assert(c.camera_pos.w==0)
+    local light = {position=eye,direction=dir,range=11,angle=30,intensity=17,
+                   shadow=true,penumbra=.5,bounce=.4,softRadius=.2}
+    P.apply_spotlight(frame, light)
+    assert(c.spot_pos.z==3 and c.spot_pos.w==11 and c.spot_color.w==17)
+    assert(c.spot_dir.z==-1 and c.spot_dir.w==math.cos(math.rad(30)))
+    assert(c.spot_params.x==math.cos(math.rad(15)) and c.spot_params.y==1)
+    assert(c.spot_params.z==.2 and c.spot_params.w==.4 and renderer.beam.range==11)
+    light.shadow, light.bounce, light.range = false, nil, 3
+    P.apply_spotlight(frame, light)
+    assert(not renderer.beam and c.spot_params.y==0 and c.spot_pos.w==3)
+    P.apply_spotlight(frame, nil)
+    assert(c.spot_pos.w==0)
+  `});
+  if (result.error?.code === 'ENOENT') return t.skip('Lua unavailable');
+  assert.equal(result.status, 0, result.stderr);
+});

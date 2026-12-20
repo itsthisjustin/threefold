@@ -124,6 +124,7 @@ bin/threefold tour scenes/instance_controls.js --tour edit --target native
 bin/threefold tour scenes/instance_controls.js --tour edit --target defold
 bin/threefold compare scenes/instances.js --views palette
 node tools/instancing/verify.mjs
+node tools/instancing/verify.mjs --webgl-metal  # macOS
 ```
 
 The `instancing` array in JSON output from `validate`, `inspect`, `compile`
@@ -220,6 +221,7 @@ node tools/benchmark-instancing.mjs --target native --metal --motion --repeat 3 
 node tools/benchmark-instancing.mjs --target native --metal --detail --repeat 3 1000 10000
 node tools/benchmark-instancing.mjs --target native --metal --repeat 2 1 5 100
 node tools/benchmark-instancing.mjs --target html5 1 5 100 1000 10000
+node tools/benchmark-instancing.mjs --target html5 --webgl-metal --repeat 3 1000 10000
 ```
 
 Results go to `artifacts/instancing/`. The Metal trace requires Apple
@@ -227,6 +229,11 @@ Silicon and Xcode's debugger. It runs in a separate process from timing.
 WebGL captures the vertex and instance counts and compares both images
 at the same resolution. At one copy the comparison explicitly requests
 a dynamic Model. Automatic selection would expand that case.
+
+The default HTML5 run uses SwiftShader for reproducible software rendering.
+On macOS, `--webgl-metal` requests Chromium's ANGLE Metal renderer, checks
+the reported adapter and writes separate `html5-metal-*.json` files. Each
+report includes per-run timings, draw arguments and pixel differences.
 
 For the interactive three-phase test, run the following from the SDK root.
 
@@ -239,3 +246,42 @@ The interactive build includes both representations of 1,000 tinted
 hexagonal columns. It displays expanded, shared and animated phases.
 The animated phase changes every copy's scale each frame. Both sets
 remain loaded, so use the separate builds above for memory comparisons.
+
+## What changed in the benchmark
+
+The field already fits in one expanded draw per pass. On an Apple M4 Pro
+with Defold 1.14.2 the main benefit was storage. At 10,000 boxes the
+compiled geometry shrank from 21,600,112 bytes to 1,837 bytes. The complete
+native resource set, including the new game objects, fell from 22,038,159
+to 1,857,966 bytes before archive compression. With the close camera, the
+main draw submitted 747 copies while the sun draw still submitted 10,000.
+One draw in each pass was enough on both Metal and WebGL 2.
+
+The table shows medians across three launches per variant on macOS.
+Each native debug build requested uncapped presentation, warmed up for
+100 frames and sampled 600 update intervals on the full field. The moving
+case writes a new scale for every copy on every frame.
+
+| Boxes | Rendering | Median interval (ms) | 95th percentile (ms) | Resident memory (MiB) |
+| ---: | --- | ---: | ---: | ---: |
+| 1,000 | Expanded | 1.94 | 13.26 | 282.2 |
+| 1,000 | Shared | 2.29 | 14.06 | 277.6 |
+| 1,000 | Shared, moving | 2.61 | 5.30 | 278.8 |
+| 10,000 | Expanded | 3.32 | 11.19 | 367.7 |
+| 10,000 | Shared | 3.23 | 13.42 | 318.5 |
+| 10,000 | Shared, moving | 7.14 | 24.40 | 324.8 |
+
+Hardware WebGL 2 averaged 16.67 ms for the same static fields on both paths
+after 40 warmup frames and 180 timed frames per launch. A physical iPhone
+running the three-phase test with 1,000 tinted columns held about 60 fps
+in all phases. Frame pacing limits what either result says about headroom.
+The software browser renderer took longer with shared Models. Compare
+the actual game on the target device before choosing a representation.
+
+Frame intervals include engine work and presentation. The native tool
+checks draw arguments in a separate trace outside the timed sample.
+[Defold's memory counter](https://defold.com/ref/profiler-lua/#profiler.get_memory_usage)
+reports resident memory on macOS and allocated heap bytes on HTML5.
+Neither number measures GPU memory. For static scenery, keep the expanded
+option available when per-copy processing dominates. For animated scenery,
+update only the copies that changed.

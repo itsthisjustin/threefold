@@ -9,24 +9,26 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { traceMetal } from './instancing/metal.mjs';
-import { compare } from './instancing/pixels.mjs';
+import { compare, webglRenderer } from './instancing/pixels.mjs';
 import { findNativeBinary } from '../packages/preview/automation/native.mjs';
 import { findIndex, launch, open, serve } from '../packages/preview/automation/session.mjs';
 
-const { values: { target, repeat, shape, motion, detail, metal }, positionals } = parseArgs({ allowPositionals: true, options: {
+const { values: { target, repeat, shape, motion, detail, metal, 'webgl-metal': webglMetal }, positionals } = parseArgs({ allowPositionals: true, options: {
   target: { type: 'string', default: 'html5' },
   repeat: { type: 'string', default: '1' },
   shape: { type: 'string', default: 'box' },
   motion: { type: 'boolean' },
   detail: { type: 'boolean' },
   metal: { type: 'boolean' },
+  'webgl-metal': { type: 'boolean' },
 } });
 const counts = positionals.length ? positionals.map(Number) : [1000];
 assert.ok(counts.every(n => Number.isInteger(n) && n > 0 && n <= 10000), 'Pass counts in [1, 10000]');
 assert.ok(['box', 'hex'].includes(shape), '--shape box|hex');
 assert.ok(['native', 'html5', 'both'].includes(target), '--target native|html5|both');
 assert.ok(Number.isSafeInteger(+repeat) && +repeat > 0, '--repeat needs a positive integer');
-assert.ok(target !== 'html5' || (!motion && !detail && !metal), 'Motion, Metal and close-up timing require --target native');
+assert.ok(target !== 'html5' || (!motion && !detail && !metal), 'Motion, --metal tracing and close-up timing require --target native');
+assert.ok(!webglMetal || (target !== 'native' && os.platform() === 'darwin'), '--webgl-metal requires macOS and an HTML5 target');
 const root = path.resolve(import.meta.dirname, '..'), project = path.join(root, 'tools/instancing');
 const out = path.join(root, 'artifacts/instancing');
 fs.mkdirSync(out, { recursive: true });
@@ -115,7 +117,7 @@ function trace() {
 
 async function web(dist, count, result, prefix) {
   const server = await serve([['/', findIndex(dist)]]);
-  const browser = await launch({ offline: true });
+  const browser = await launch({ offline: true, webglMetal });
   try {
     const session = await open(browser, 'http://127.0.0.1:' + server.address().port + '/?view=field',
       { target: 'defold', controller: trace });
@@ -131,11 +133,7 @@ async function web(dist, count, result, prefix) {
     assert.doesNotMatch(log.join('\n'), errors);
     assert.deepEqual(session.errors, []);
     const measured = JSON.parse(log.join('\n').match(results)[1]);
-    const adapter = await page.evaluate(() => {
-      const gl = document.querySelector('canvas').getContext('webgl2');
-      const info = gl.getExtension('WEBGL_debug_renderer_info');
-      return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
-    });
+    const adapter = await webglRenderer(page, webglMetal);
     if (prefix) await session.screenshot(prefix + '-field.png');
     const model = result.mode !== 'expanded';
     for (const calls of frames) {
@@ -175,7 +173,8 @@ async function web(dist, count, result, prefix) {
 for (const platform of target === 'both' ? ['native', 'html5'] : [target]) {
   for (const count of counts) {
     const view = platform === 'native' && detail ? 'detail' : 'field';
-    const file = path.join(out, [platform, shape, count].join('-') + (view === 'detail' ? '-detail' : ''));
+    const label = platform === 'html5' && webglMetal ? 'html5-metal' : platform;
+    const file = path.join(out, [label, shape, count].join('-') + (view === 'detail' ? '-detail' : ''));
     const report = { count, shape, view, host: [os.platform(), os.arch(), os.cpus()[0]?.model], paths: {} };
     const modes = ['expanded', count === 1 ? 'dynamic' : 'auto'];
     if (motion && platform === 'native') modes.push('moving');

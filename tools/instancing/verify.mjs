@@ -4,11 +4,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { parseArgs } from 'node:util';
 import { findIndex, launch, serve } from '../../packages/preview/automation/session.mjs';
-import { compare } from './pixels.mjs';
+import { compare, webglRenderer } from './pixels.mjs';
 
+const { values: { 'webgl-metal': webglMetal } } = parseArgs({ options: { 'webgl-metal': { type: 'boolean' } } });
+assert.ok(!webglMetal || process.platform === 'darwin', '--webgl-metal requires macOS');
 const root = path.resolve(import.meta.dirname, '../..');
-const out = path.join(root, 'artifacts/instancing/materials');
+const out = path.join(root, 'artifacts/instancing', webglMetal ? 'materials-metal' : 'materials');
 fs.mkdirSync(out, { recursive: true });
 fs.mkdirSync(path.join(root, '.cache'), { recursive: true });
 const project = fs.mkdtempSync(path.join(root, '.cache/instance-materials-'));
@@ -109,6 +112,7 @@ async function check(browser, mode) {
       await page.goto('http://127.0.0.1:' + server.address().port + '/?view=' + view);
       await ready;
       assert.deepEqual(errors, []);
+      if (webglMetal) await webglRenderer(page, true);
       await page.locator('canvas').first().screenshot({ path: path.join(out, mode + '-' + view + '.png') });
       assert.deepEqual(errors, []);
     }
@@ -116,7 +120,7 @@ async function check(browser, mode) {
   } finally { server.close(); }
 }
 
-const browser = await launch({ offline: true });
+const browser = await launch({ offline: true, webglMetal });
 try {
   for (const mode of ['expanded', 'auto', 'custom', 'dusk-expanded', 'dusk-auto']) await check(browser, mode);
   const report = {

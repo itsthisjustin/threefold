@@ -78,9 +78,10 @@ export const BRIDGE_SHIM = () => {
 };
 
 /** offline: no network except localhost (clean-build verification). */
-export async function launch({ offline = false } = {}) {
+export async function launch({ offline = false, webglMetal = false } = {}) {
   // audio runs without a user gesture, so the game's mixer (and sound.get_rms) works headless
-  const args = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'];
+  const args = webglMetal ? ['--use-angle=metal'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+  args.push('--autoplay-policy=no-user-gesture-required');
   if (offline) args.push('--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1');
   return chromium.launch({ headless: true, args });
 }

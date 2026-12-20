@@ -2,6 +2,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { decodePNG } from '../../packages/scene/textures.mjs';
 
+// Chromium can silently fall back to a different backend. Check the game's
+// actual context before counting a hardware run.
+export async function webglRenderer(page, requireMetal) {
+  const adapter = await page.evaluate(() => {
+    const gl = document.querySelector('canvas').getContext('webgl2');
+    if (!gl) throw Error('Expected the game to create a WebGL 2 context');
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+  });
+  if (requireMetal) assert.match(adapter, /ANGLE Metal Renderer/i, 'Expected hardware WebGL 2 via Metal, got ' + adapter);
+  return adapter;
+}
+
 // Normalized mean absolute RGB difference and fraction of pixels over 10%.
 export function compare(a, b) {
   const src = decodePNG(fs.readFileSync(a)), dst = decodePNG(fs.readFileSync(b));

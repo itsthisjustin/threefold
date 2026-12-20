@@ -127,7 +127,9 @@ local function register_commands(self)
     -- automatically if the driver goes away without resuming the game.
     bridge.register("capture_frame", function(cmd)
         if cmd.hold then
-            self.capture_until = socket.gettime() + 30
+            -- Browser captures can take longer than native window reads.
+            local timeout = math.max(30, math.min(180, tonumber(cmd.timeout) or 30))
+            self.capture_until = socket.gettime() + timeout
             bridge.wait_frames(1)
         else
             self.capture_until = nil

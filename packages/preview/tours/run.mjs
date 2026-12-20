@@ -36,7 +36,7 @@
 import path from 'node:path';
 import { browserGamepad, controllerInput, setStandardPad } from './gamepad.mjs';
 import { scriptInput, actionBindings, wheelCode } from './actions.mjs';
-import { browserGesture, checkPoint, checkDuration, touchFrames, waitForHold } from './gesture.mjs';
+import { browserGesture, checkPoint, checkDuration, touchFrames, waitForHold, clockStalled } from './gesture.mjs';
 import { open } from '../automation/session.mjs';
 import { openNative } from '../automation/native.mjs';
 
@@ -51,7 +51,7 @@ export async function waitForState(s, expected, timeout = 5) {
   if (!Number.isFinite(timeout) || timeout <= 0 || !expected || typeof expected !== 'object' ||
       Array.isArray(expected) || !Object.keys(expected).length)
     throw new Error('until requires a state pattern and a positive timeout in seconds');
-  const deadline = Date.now() + Math.max(60000, timeout * 20000);
+  const stalled = clockStalled();
   let start;
   while (true) {
     const st = await s.run({ cmd: 'state' });
@@ -61,7 +61,8 @@ export async function waitForState(s, expected, timeout = 5) {
     if (player !== undefined) matchPlayer(player, st.player, errors);
     if (!Number.isFinite(st.clock)) throw new Error('until requires a game clock');
     if (!errors.length) return { waited: +(st.clock - start).toFixed(3) };
-    if (st.clock - start >= timeout || Date.now() > deadline)
+    if (stalled(st.clock)) throw new Error('Game clock stalled waiting for ' + errors.join(', '));
+    if (st.clock - start >= timeout)
       throw new Error('Timed out waiting for ' + errors.join(', '));
     await sleep(.012);
   }
@@ -71,7 +72,14 @@ export async function waitForState(s, expected, timeout = 5) {
 // window capture runs. Older bundles and the browser preview lack this hook.
 export async function captureTourFrame(s, file, hold) {
   if (!hold) return {file:await s.screenshot(file)};
-  const start = await s.run({cmd:'capture_frame', hold:true});
+  // The engine's default 30 s watchdog can expire inside Playwright's
+  // 90 s screenshot window. Allow the capture and one bridge round trip,
+  // keeping a finite escape hatch if the driver disconnects.
+  const request = {cmd:'capture_frame', hold:true};
+  if (Number.isFinite(s.screenshotTimeoutMs)) {
+    request.timeout = Math.max(30, Math.min(180, Math.ceil(s.screenshotTimeoutMs / 1000) + 15));
+  }
+  const start = await s.run(request);
   if (!Number.isInteger(start.frame)) throw Error(start.error || 'Could not hold the game frame');
   let end, saved;
   try {
@@ -382,12 +390,13 @@ export async function runTour(browser, url, steps, { target, outDir, fps, log = 
             const clock = async () => { try { return (await s.run({ cmd: 'state' })).clock; } catch { return undefined; } };
             const t0 = await clock();
             if (typeof t0 !== 'number') { await new Promise((ok) => setTimeout(ok, step.wait * 1000)); break; }
-            const deadline = Date.now() + Math.max(30, step.wait * 20) * 1000;
+            const stalled = clockStalled();
             let t = t0;
             while (t - t0 < step.wait) {
-              if (Date.now() > deadline) throw new Error(`wait ${step.wait} s: the game clock advanced only ${(t - t0).toFixed(2)} s`);
+              if (stalled(t)) throw new Error(`wait ${step.wait} s: the game clock advanced only ${(t - t0).toFixed(2)} s`);
               await new Promise((ok) => setTimeout(ok, 15));
-              t = (await clock()) ?? Infinity;
+              t = (await s.run({ cmd: 'state' })).clock;
+              if (!Number.isFinite(t)) throw new Error('Game clock disappeared during wait');
             }
             res = { waited: +(t - t0).toFixed(3) };
             break;

@@ -53,9 +53,11 @@ Commands that take a scene also accept `gen.<name>` for a generator or `starter.
 
 ## Build, Render & Preview
 
+Headless Chromium uses SwiftShader by default. On macOS, set `THREEFOLD_WEBGL=metal` to request Metal for hardware-accelerated WebGL during renders, comparisons and HTML5 tours. Use the same renderer for both sides of a visual comparison.
+
 | Command | Description |
 |---|---|
-| `compile <source> [--force]` | Writes IR to `generated/<id>/` and Defold resources to `preview/`. Cached on source import graph, params, and compiler files. |
+| `compile <source> [--force]` | Writes IR to `generated/<id>/` and Defold resources to `preview/`. The installed CLI puts both directories under the game’s `.threefold/work/`. Cached on source import graph, params, and compiler files. |
 | `build [--target native\|html5] [--variant release\|debug] [--entry game\|debug] [--output dir]` | Build the game in `threefold.config.ts`. Defaults to a native release unless the project specifies a target. |
 | `build --project-only [--variant debug] [--entry game]` | Write the managed Defold project to `.build/project` and leave existing bundles alone. The editor can then run Bob for its selected platform. |
 | `build <source>` | Compiles and bundles the Defold project for HTML5 with `bob.jar`. |

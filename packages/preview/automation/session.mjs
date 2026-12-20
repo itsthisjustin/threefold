@@ -78,7 +78,7 @@ export const BRIDGE_SHIM = () => {
 };
 
 /** offline: no network except localhost (clean-build verification). */
-export async function launch({ offline = false, webglMetal = false } = {}) {
+export async function launch({ offline = false, webglMetal = process.platform === 'darwin' && process.env.THREEFOLD_WEBGL === 'metal' } = {}) {
   // audio runs without a user gesture, so the game's mixer (and sound.get_rms) works headless
   const args = webglMetal ? ['--use-angle=metal'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
   args.push('--autoplay-policy=no-user-gesture-required');
@@ -113,7 +113,7 @@ export async function open(browser, url, { target, width = 1280, height = 720, t
   const err = await page.evaluate(() => window.threefold_error);
   if (err) throw Object.assign(new Error(err), { log });
   return {
-    page, log, errors,
+    page, log, errors, screenshotTimeoutMs: timeout,
     async run(cmd, ms = 60000) {
       let timer;
       try {

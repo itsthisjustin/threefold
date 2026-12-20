@@ -4,13 +4,15 @@ import { inputBindings } from '../packages/scripts/resources.mjs';
 import { actionBindings, keyAction, scriptInput } from '../packages/preview/tours/actions.mjs';
 import { controllerInput } from '../packages/preview/tours/gamepad.mjs';
 import { validateTour, matchPlayer, scriptFailures, tourCoverage, waitForState, captureTourFrame } from '../packages/preview/tours/run.mjs';
-import { gesture, touchFrames } from '../packages/preview/tours/gesture.mjs';
+import { gesture, touchFrames, waitForHold } from '../packages/preview/tours/gesture.mjs';
 
 test('tour screenshots preserve the gameplay frame and release it even when capture fails', async () => {
-  let held = false, expired = false;
+  let held = false, expired = false, watchdog;
   const session = {
-    async run({cmd,hold}) {
+    async run({cmd,hold,timeout}) {
       assert.equal(cmd,'capture_frame');
+      if (hold) watchdog = timeout;
+      else assert.equal(timeout, undefined);
       held = hold;
       return {frame:(!held && expired) ? 48 : 43, clock:2.15};
     },
@@ -22,6 +24,12 @@ test('tour screenshots preserve the gameplay frame and release it even when capt
   };
   assert.deepEqual(await captureTourFrame(session,'flip.png',true), {file:'flip.png',frame:43,clock:2.15});
   assert.equal(held,false);
+  assert.equal(watchdog,undefined);
+  for (const [screenshotTimeoutMs, expected] of [[90000,105],[90001,106],[5000,30],[1e6,180]]) {
+    await captureTourFrame({...session,screenshotTimeoutMs},'slow.png',true);
+    assert.equal(watchdog,expected);
+    assert.equal(held,false);
+  }
   await assert.rejects(captureTourFrame(session,'bad',true), /capture failed/);
   assert.equal(held,false);
   expired = true;
@@ -140,6 +148,23 @@ test('player checks share inclusive bounds, position tolerance and ordinary fiel
   assert.deepEqual(await waitForState(fixture,{player:{x_min:1},ready:true}), {waited:1});
   await assert.rejects(waitForState(fixture,{player:{z_max:-3}},1), /Timed out.*player.z/);
   await assert.rejects(waitForState(fixture,{},1), /state pattern/);
+});
+
+test('slow rendering keeps the game timeout while a stopped clock still fails', async t => {
+  t.mock.timers.enable({ apis:['Date'], now:1 });
+  let frame = 0;
+  const slow = {run:async () => {
+    t.mock.timers.tick(40000);
+    return {clock:frame++ / 30, ready:frame === 6};
+  }};
+  assert.deepEqual(await waitForState(slow,{ready:true},8), {waited:0.167});
+  await waitForHold(slow,{seconds:0.15},.2);
+  const stuck = {run:async () => {
+    t.mock.timers.tick(30000);
+    return {clock:2, ready:false};
+  }};
+  await assert.rejects(waitForState(stuck,{ready:true},8),/clock stalled/);
+  await assert.rejects(waitForHold(stuck,{seconds:1},2),/clock stalled/);
 });
 
 test('wheel actions carry the pointer and use Defold wheel codes', async () => {

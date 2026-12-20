@@ -75,15 +75,29 @@ export async function browserGesture(page, canvas, spec, tick, wait) {
   } finally { await cdp.detach(); }
 }
 
+// Software WebGL can run well below 1/20 speed, especially in parallel CI.
+// Until, wait and held input count game time. Wall time only detects a stall.
+export function clockStalled() {
+  let last = -Infinity, lastProgress = Date.now();
+  return clock => {
+    const now = Date.now();
+    if (clock >= last + .01) {
+      last = clock;
+      lastProgress = now;
+    }
+    return now - lastProgress >= 60000;
+  };
+}
+
 export async function waitForHold(s, spec, clock, waitForState) {
   if (spec.until !== undefined) return waitForState(s, spec.until, spec.timeout);
   const duration = spec.seconds ?? 1;
-  const deadline = Date.now() + Math.max(60000, duration * 20000);
+  const stalled = clockStalled();
   if (!Number.isFinite(clock)) throw new Error('Holding input requires a game clock');
   while (true) {
     const state = await s.run({cmd:'state'});
     if (!Number.isFinite(state.clock)) throw new Error('Holding input requires a game clock');
     if (state.clock - clock >= duration) return;
-    if (Date.now() > deadline) throw new Error('Game clock stalled while holding input');
+    if (stalled(state.clock)) throw new Error('Game clock stalled while holding input');
   }
 }

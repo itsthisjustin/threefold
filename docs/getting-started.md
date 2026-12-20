@@ -4,10 +4,6 @@ ThreeFold translates **Three.js** scenes and **TypeScript** gameplay scripts int
 
 ## 1. Install ThreeFold once
 
-### Install with a coding agent
-
-[Copy the install prompt](https://threefold.build/#agents) and paste it into Codex, Claude Code, Antigravity or another agent with terminal access. Your agent checks existing tools, installs the CLI if needed and reports anything missing. You can also [read the prompt as plain text](https://threefold.build/install.txt).
-
 ### Install from the terminal
 
 Use Node.js 23.6+ with npm and Java 25+. On Apple silicon, **Help → Game Tools…** in [ThreeFold Editor](https://threefold.build/#editor) supplies Java and the builder. The CLI also supports a JDK on your PATH or `JAVA=/path/to/java`.
@@ -21,6 +17,10 @@ threefold doctor
 Setup reuses the editor’s tools when available. Otherwise it downloads Defold’s pinned builder, verifies its SHA-256 and caches it in your account. It installs the matching Chromium for screenshots and tours. Use `threefold setup --no-browser` for compilation only. In that case the browser check may still fail.
 
 If npm cannot write to its global directory, choose a prefix in your home directory. For example, on macOS or Linux, run `npm install -g --prefix "$HOME/.local" https://threefold.build/downloads/threefold.tgz` and add `$HOME/.local/bin` to your PATH.
+
+### Install with a coding agent
+
+[Copy the install prompt](https://threefold.build/#agents) and paste it into Codex, Claude Code, Antigravity or another agent with terminal access. Your agent checks existing tools, installs the CLI if needed and reports anything missing. You can also [read the prompt as plain text](https://threefold.build/install.txt).
 
 ## 2. Try Bellwether
 

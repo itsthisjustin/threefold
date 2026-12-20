@@ -1,6 +1,6 @@
 {
   "name": "threefold",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "ThreeFold: Three.js in, native Defold games out, built and verified by coding agents",
   "homepage": "https://threefold.build",

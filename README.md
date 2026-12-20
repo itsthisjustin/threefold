@@ -2,6 +2,8 @@
 
 **Three.js in, native Defold games out, built and verified by coding agents.**
 
+[Quick start](#quick-start-humans) · [For coding agents](#for-coding-agents) · [ThreeFold vs. ThreeRT](#why-choose-threefold-over-threert)
+
 ![Bellwether gameplay built with ThreeFold](https://threefold.build/docs/media/bellwether.gif)
 
 ThreeFold is a toolchain for making 3D games with a coding agent (Claude Code,
@@ -14,13 +16,85 @@ line: they render it in the real Defold engine, compare it with a Three.js
 preview, and drive a player through the game with scripted tours that walk,
 look, use and assert.
 
-Three.js, Node and TypeScript are development tools only. The shipped game is
-a plain Defold project: native binaries for desktop, mobile and (with Defold's
-console SDKs) consoles.
+Three.js, Node and TypeScript are development tools only. Defold runs the game.
+The CLI builds for desktop and HTML5 and can export the full Defold project
+for mobile and console builds.
 
 Check [what TypeScript can be converted](docs/components.md#what-can-be-converted) before porting gameplay.
 For complete game builds with `threefold.config.ts`, see [TypeScript game and GUI components](docs/components.md).
 The [full Bellwether acceptance test](tools/test-bellwether.sh) runs separately from the SDK tests and requires the sibling game checkout.
+
+## Why choose ThreeFold over ThreeRT?
+
+**ThreeFold is the better fit for a small team shipping a new game across
+platforms.** From one terminal, you or your coding agent can build a level,
+play through it with simulated touch or controller input, and
+[verify a clean copy of the game](docs/verification.md#5-clean-room-builds-evidence-and-checkpoints).
+You get that workflow with the SDK, including the test driver and the
+connection to the running game.
+
+- **Start with working game systems.** `threefold init` gives you one of
+  [five playable games](docs/starters.md) with keyboard, controller and touch
+  input. Attach [behaviors](docs/scripting.md#standard-library-stdlib) to
+  Three.js objects for doors, pickups and inventory. ThreeFold generates
+  the Defold collection, collision shapes and Lua. You maintain the Three.js
+  scene and TypeScript gameplay in one project.
+- **Move scene construction off the player's device.** The Bellwether starter
+  compiles **1,473 meshes into 83 batches** (`threefold inspect starter.bellwether`).
+  The [desk](scenes/bellwether/station.js)
+  stays detailed and its drawer and fuse still move independently. Defold
+  loads those resources directly. The native game needs no JavaScript engine
+  to rebuild or traverse the Three.js scene.
+- **Catch bugs that a correct render can hide.** Move the drawer a few inches
+  and the fuse might become impossible to pick up. Run `npm run tour` in the
+  starter. The [touch tour](scenes/quickstart_bellwether.js) backs the player
+  up, taps the drawer and fuse on screen, checks the inventory, tunes the radio
+  and files the report. Your agent gets screenshots and the failing step.
+- **Keep the same engine through a console release.** Approved developers
+  can take the generated project to [Xbox, PlayStation 4 and 5, and Nintendo Switch](https://defold.com/2026/10/12/Defold-adds-support-for-Microsoft-Xbox/).
+  Defold supplies the platform integrations, including [Xbox users and saves](https://defold.com/manuals/microsoft-xbox/).
+  [ThreeRT's experimental console backends](https://github.com/meshy-dev/ThreeRT/blob/main/console/README.md)
+  target PS3, PS Vita and Nintendo 3DS.
+
+**Where [ThreeRT](https://github.com/meshy-dev/ThreeRT) wins.** Its native
+host runs your JavaScript and keeps the Three.js scene graph live. That's
+less porting work if you already have a game that creates meshes, reparents
+objects or drives an `AnimationMixer` every frame. ThreeFold requires
+[moving that logic](docs/components.md#what-can-be-converted) into TypeScript
+callbacks that operate on Defold resources. ThreeRT also offers real-time
+ray tracing on supported hardware.
+
+### Where the engines overlap
+
+Both support glTF models, physically based materials, skeletal animation,
+morph targets, GPU instancing, shadows and native desktop and mobile games.
+The details depend on the [ThreeFold compiler](docs/authoring.md) and the
+[ThreeRT renderer](https://github.com/meshy-dev/ThreeRT/blob/main/docs/RENDERING-METHODS.md) you target.
+
+| Capability | ThreeFold | ThreeRT |
+|---|---|---|
+| Animated characters | Samples [clips](docs/authoring.md#gltf-animation-rigs-skinning-and-morphs) at build time. Defold interpolates the tracks and runs skinning and morphs on the GPU. | Runs Three.js animation code live. The path tracer also tracks skeletal and morph deformation. |
+| GPU instancing | Shares compatible `InstancedMesh` geometry in lit and shadow passes. `inspect` explains fallbacks. [Dynamic sets](docs/instancing.md#edit-individual-copies) have a fixed count and editable transforms, tints and visibility. | Keeps the Three.js instance API. Update matrices and colors with [`setMatrixAt` and `setColorAt`](https://github.com/meshy-dev/ThreeRT/blob/main/webgpu/HYBRID.md#instance-change-tracking) during play. |
+| Materials | Compiles [metalness and roughness maps](docs/authoring.md#materials-uvs-and-textures). Warns on clearcoat, transmission and sheen. | The [path tracer](https://github.com/meshy-dev/ThreeRT/blob/main/packages/three/README.md#supported-threejs-surface) supports those additional `MeshPhysicalMaterial` properties. |
+| Lighting | Uses [environment lighting and baked probes](docs/authoring.md#lighting-and-light-probes) with shadow maps for the sun and one dynamic spotlight. | Offers WebGPU rasterization, hardware path tracing and [experimental hybrid lighting](https://github.com/meshy-dev/ThreeRT/blob/main/webgpu/HYBRID.md) on supported GPUs. |
+| Custom rendering | Translates supported [GLSL shaders and declared passes](docs/authoring.md#custom-shaders-and-render-passes) into Defold materials and render targets. | Runs `WebGPURenderer` and Three.js Shading Language (TSL) node materials on the WebGPU path. |
+| Gameplay | Use [TypeScript](docs/scripting.md) for input, positional audio, HUDs and saves. You can also [extend an existing Defold game](docs/components.md#integrating-an-existing-defold-collection). | Keep your JavaScript loop or use [`@threert/gameplay`](https://github.com/meshy-dev/ThreeRT/blob/main/packages/gameplay/README.md) for state, event handlers, input and HUDs. |
+| Testing and replay | [Compare Three.js and Defold frames](docs/verification.md), run gameplay tours in Defold and replay recorded input through the HTML5 game's own listeners. | Replay and verify state changes from gameplay event logs. The [hybrid material audit](https://github.com/meshy-dev/ThreeRT/blob/main/cli/README.md#desktop-webgpurenderer) reports rendering compatibility. |
+
+In [ThreeFold's 10,000-box benchmark](docs/instancing.md#what-changed-in-the-benchmark),
+switching from expanded meshes to shared Models cut uncompressed native
+resources from **22.04 MB to 1.86 MB**. Both ThreeFold builds drew the field
+once per pass. Median frame time on an Apple M4 Pro went from 3.32 ms to 3.23 ms.
+
+### Building and shipping
+
+In a ThreeFold project, `npm run build` produces a desktop game and
+`npm run build -- --target html5` produces a web bundle. For console work,
+[`threefold build --project-only`](docs/cli.md#debug-a-standalone-game)
+exports `.build/project/game.project` for Defold's platform tools.
+[ThreeFold Editor](https://threefold.build/#editor) deploys to iOS and Android.
+ThreeRT's [mobile CLI](https://github.com/meshy-dev/ThreeRT/blob/main/cli/README.md#android-and-ios)
+builds standalone apps and reloads edits on Android or the iOS Simulator.
 
 ## For coding agents
 

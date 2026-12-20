@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 
 const root = path.resolve(import.meta.dirname, '..');
 const base = 'https://threefold.build/downloads/';
@@ -37,13 +38,27 @@ export function artifact(dir) {
   return {info, data};
 }
 
+async function download(info, fetcher) {
+  const res = await fetcher(info.url, {redirect:'error', signal:AbortSignal.timeout(90000)});
+  if (!res.ok) throw Error(`Cannot download the published archive (HTTP ${res.status})`);
+  const bytes = Buffer.from(await res.arrayBuffer());
+  if (bytes.length !== info.bytes || digest(bytes) !== info.sha256)
+    throw Error('Published archive differs from its descriptor');
+  return bytes;
+}
+
 // Compare at the installed version first. Updating only a test or CI configuration
 // doesn't create a new SDK. A deliberate version bump in package.json wins.
-export function selectPackage(minimum, live, pack) {
+export async function selectPackage(minimum, live, pack, fetcher = fetch) {
   const order = compare(minimum, live.version);
   if (order > 0) return pack(minimum);
   const candidate = pack(live.version);
-  if (candidate.sha256 === live.sha256) return candidate;
+  if (candidate.info.sha256 === live.sha256) return candidate;
+  // npm on different CPUs can encode the very same tar stream differently.
+  // If only gzip changed, test the exact published bytes and keep their URL.
+  const previous = await download(live, fetcher);
+  const unpack = bytes => gunzipSync(bytes, {maxOutputLength:128 * 1024 ** 2});
+  if (unpack(candidate.data).equals(unpack(previous))) return {info:live, data:previous};
   const [major, minor, patch] = live.version.split('.').map(Number);
   if (patch >= 999999999) throw Error('Choose a new minor version in package.json');
   return pack(`${major}.${minor}.${patch + 1}`);
@@ -60,13 +75,14 @@ export async function prepare(dir, fetcher = fetch) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(),'threefold-pack-check-'));
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(root,'package.json')));
-    const info = selectPackage(pkg.version,live,version => {
+    const {info,data} = await selectPackage(pkg.version,live,version => {
       execFileSync(process.execPath,['tools/pack-cli.mjs',scratch,version],{cwd:root,stdio:'inherit'});
-      return artifact(scratch).info;
-    });
+      return artifact(scratch);
+    },fetcher);
     fs.mkdirSync(dir, {recursive:true});
     if (fs.readdirSync(dir).length) throw Error('Use an empty release output directory');
-    for (const name of [info.file, 'cli.json']) fs.copyFileSync(path.join(scratch,name),path.join(dir,name));
+    fs.writeFileSync(path.join(dir,info.file),data,{flag:'wx'});
+    fs.writeFileSync(path.join(dir,'cli.json'), JSON.stringify(info,null,2) + '\n',{flag:'wx'});
     console.log(`Verified candidate ${info.version} (public version ${live.version}).`);
     return info;
   } finally { fs.rmSync(scratch,{recursive:true,force:true}); }
@@ -112,9 +128,7 @@ export async function publish(dir, env = process.env, fetcher = fetch) {
     throw Error('Published descriptor differs from the tested package');
   const stable = await fetcher(base + 'threefold.tgz', {redirect:'manual', signal:AbortSignal.timeout(30000)});
   if (stable.status !== 302 || stable.headers.get('location') !== info.url) throw Error('Wrong stable download target');
-  const installed = await fetcher(info.url, {redirect:'error', signal:AbortSignal.timeout(90000)});
-  if (!installed.ok || digest(new Uint8Array(await installed.arrayBuffer())) !== info.sha256)
-    throw Error('Published archive differs from the tested package');
+  await download(info, fetcher);
   const status = before.version === info.version ? 'Verified existing' : 'Published';
   const message = `${status} ThreeFold CLI and SDK ${info.version} from ${revision}. SHA-256 ${info.sha256}`;
   console.log(message);

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { artifact, publish, selectPackage } from '../tools/release-cli.mjs';
 
 const base = 'https://threefold.build/downloads/';
@@ -31,14 +32,36 @@ function fixture(t) {
   return {dir, info};
 }
 
-test('version allocation compares numeric patches, respects higher manual versions and deduplicates identical packages', () => {
-  const live = release('0.9.9'), changed = v => ({...release(v),sha256:'e'.repeat(64)});
-  assert.equal(selectPackage('0.1.1',live,release).version,'0.9.9');
-  assert.equal(selectPackage('0.9.9',live,changed).version,'0.9.10');
-  assert.equal(selectPackage('0.1.2',live,changed).version,'0.9.10');
-  assert.equal(selectPackage('0.10.0',live,changed).version,'0.10.0');
-  assert.equal(selectPackage('1.0.0',live,release).version,'1.0.0');
-  assert.throws(() => selectPackage('main',live,release), /Invalid release/);
+function archive(version, text, level = 6) {
+  const data = gzipSync(text, {level});
+  const info = {...release(version),bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')};
+  return {info,data};
+}
+
+test('version allocation compares numeric patches, respects higher manual versions and deduplicates identical packages', async () => {
+  const live = archive('0.9.9','old');
+  const changed = version => archive(version,'new');
+  const prior = async () => new Response(live.data);
+  assert.deepEqual(await selectPackage('0.1.1',live.info,() => live,assert.fail),live);
+  assert.equal((await selectPackage('0.9.9',live.info,changed,prior)).info.version,'0.9.10');
+  assert.equal((await selectPackage('0.1.2',live.info,changed,prior)).info.version,'0.9.10');
+  assert.equal((await selectPackage('0.10.0',live.info,changed,assert.fail)).info.version,'0.10.0');
+  assert.equal((await selectPackage('1.0.0',live.info,changed,assert.fail)).info.version,'1.0.0');
+  await assert.rejects(selectPackage('main',live.info,changed,assert.fail), /Invalid release/);
+});
+
+test('changing only gzip encoding reuses the verified public bytes, including on another CPU', async () => {
+  const payload = 'tar contents'.repeat(500);
+  const live = archive('0.1.2',payload,1);
+  const pack = version => archive(version,payload,9);
+  assert.notEqual(live.info.sha256,pack('0.1.2').info.sha256);
+  const same = await selectPackage('0.1.2',live.info,pack,async (url,opts) => {
+    assert.equal(url,live.info.url);
+    assert.equal(opts.redirect,'error');
+    return new Response(live.data);
+  });
+  assert.deepEqual(same,live);
+  await assert.rejects(selectPackage('0.1.2',live.info,pack,async () => new Response('invalid')), /archive differs/);
 });
 
 test('the publish job checks the original artifact before requesting an identity', async t => {

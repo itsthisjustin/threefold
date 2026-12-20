@@ -5,7 +5,7 @@ Push to `release`. The [release workflow](../.github/workflows/release-cli.yml) 
 ## Version selection
 
 - A higher version in `package.json` and `package-lock.json` requests that release. Bump these together for a new minor or major line.
-- Otherwise CI first packs at the [public version](https://threefold.build/downloads/threefold.json). If the bytes changed, CI increments the patch in the archive's package and shrinkwrap files. Unchanged packages keep their version. The source version is the minimum, so the live CLI may have a newer patch.
+- Otherwise CI first packs at the [public version](https://threefold.build/downloads/threefold.json). If the tar contents changed, CI increments the patch in the archive's package and shrinkwrap files. Differences in gzip compression across machines reuse the original verified download. The source version is the minimum, so the live CLI may have a newer patch.
 - The workflow never writes to Git. Each released URL stays immutable for pinned games. Use `threefold update --check` to inspect a game, `threefold update --project` to update that game's npm dependency and lock, or `threefold update --global` for a standalone CLI.
 
 ## Test the candidate locally

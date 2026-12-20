@@ -5,7 +5,7 @@
 ![Bellwether gameplay built with ThreeFold](https://threefold.build/docs/media/bellwether.gif)
 
 ThreeFold is a toolchain for making 3D games with a coding agent (Claude Code,
-Codex, Cursor and the like). You describe the world in ordinary
+Codex, Antigravity and others). You describe the world in ordinary
 **Three.js**: models, materials, lights, cameras, animation and sound.
 ThreeFold compiles it into native **Defold** resources: meshes, collision,
 lighting, skinning and morph targets. Gameplay is written as **TypeScript
@@ -24,7 +24,7 @@ The [full Bellwether acceptance test](tools/test-bellwether.sh) runs separately 
 
 ## For coding agents
 
-[Copy the install prompt](https://threefold.build/#agents) into Codex, Claude Code, Cursor or your coding agent. It checks for an existing CLI, installs the tools and reports any missing prerequisites. The [plain text prompt](https://threefold.build/install.txt) works in any agent with terminal access.
+[Copy the install prompt](https://threefold.build/#agents) into Codex, Claude Code, Antigravity or your coding agent. It checks for an existing CLI, installs the tools and reports any missing prerequisites. The [plain text prompt](https://threefold.build/install.txt) works in any agent with terminal access.
 
 1. **Create a standalone game with the installed CLI**
 
@@ -133,7 +133,7 @@ probes. `scenes/` has a reference scene for each feature, with sample tours for 
 | `main/` | Shaders and Defold render materials shared by the Defold project. |
 | `stdlib/` | Standard gameplay scripts (player, hinge, slider, collectible…) written in TypeScript; read them as examples. |
 | `assets/`, `scenes/` | Asset constructors and reference scenes. |
-| `skills/` | Portable Agent Skill (`skills/threefold/SKILL.md`) for Claude Code, Codex, Cursor, Antigravity, etc. |
+| `skills/` | Portable Agent Skill (`skills/threefold/SKILL.md`) for Claude Code, Codex, Antigravity, etc. |
 | `tests/` | The test suite (`bin/threefold test`). |
 | `docs/` | Guides, CLI reference, design decisions, and diagnostics. |
 

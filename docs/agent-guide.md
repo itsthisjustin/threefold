@@ -1,6 +1,6 @@
 # Agent Guide
 
-ThreeFold is designed from the ground up for coding agents (Claude Code, Codex, Cursor, Antigravity, Gemini CLI, and similar tools). Every step — authoring, compiling, rendering, inspecting, and playtesting — can run from the command line without a GUI editor.
+ThreeFold is designed from the ground up for coding agents (Claude Code, Codex, Antigravity, Gemini CLI, and similar tools). Every step — authoring, compiling, rendering, inspecting, and playtesting — can run from the command line without a GUI editor.
 
 ## Install ThreeFold
 

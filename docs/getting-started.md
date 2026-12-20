@@ -6,7 +6,7 @@ ThreeFold translates **Three.js** scenes and **TypeScript** gameplay scripts int
 
 ### Install with a coding agent
 
-[Copy the install prompt](https://threefold.build/#agents) and paste it into Codex, Claude Code, Cursor or another agent with terminal access. Your agent checks existing tools, installs the CLI if needed and reports anything missing. You can also [read the prompt as plain text](https://threefold.build/install.txt).
+[Copy the install prompt](https://threefold.build/#agents) and paste it into Codex, Claude Code, Antigravity or another agent with terminal access. Your agent checks existing tools, installs the CLI if needed and reports anything missing. You can also [read the prompt as plain text](https://threefold.build/install.txt).
 
 ### Install from the terminal
 

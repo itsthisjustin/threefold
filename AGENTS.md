@@ -531,10 +531,12 @@ albedo alpha; `transparent: true` with alpha in the map blends, and
 { repeat, offset, rotation })` from `threefold/authoring`: it works in Node
 and the browser preview. Albedo is written as sRGB (linear data converted),
 normals raw, and roughness, metalness and AO packed into one ORM map with the
-material's factors baked in. Texture transforms are baked into UVs. Warned
-and skipped: clearcoat maps; clamp wrap and nearest filtering (Defold repeats
-with mipmaps: a cutout's edge texels can bleed across at u or v = 1). The
-reference: `scenes/maps.js`.
+material's factors baked in. Texture transforms are baked into UVs.
+Standard materials keep minification, mip level and magnification filters
+per exported map. For crisp sprites, use `THREE.NearestFilter` for both
+minification and magnification. The compiler warns about clearcoat maps
+and non-repeating wrap modes. The native material repeats at tile edges.
+See `scenes/maps.js` and `scenes/showcase_sidescroller.js`.
 
 The other maps are translated as Three.js uses them (reference:
 `scenes/surface_maps.js`, `compare`):
@@ -730,7 +732,8 @@ it over the bridge's TCP transport (enabled only by the automation's
 or `verify-build` to drive the script host through its generated bindings.
 This leaves operating-system input and physical device mappings unverified.
 Use the HTML5 target for browser input events. Native screenshots require
-Screen Recording permission on macOS. Everything else (walk through
+macOS 14 or later, Swift command line tools and Screen Recording permission.
+Everything else (walk through
 physics, look, use, settle, reload, reset, assertions) runs natively.
 
 ### Functional contracts (`functional` from `threefold/authoring`)

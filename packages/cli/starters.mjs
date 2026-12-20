@@ -20,6 +20,7 @@ export const quickstarts = {
     files: ['scripts/skate.ts','scripts/skateMotion.ts','scripts/skateHud.ts','scripts/skateView.ts','skate/park.js','skate/paint.js','skate/hud.js','skate/falcon.jpg'],
   },
   sidescroller: {
+    files: ['lib/showcase.js','showcase_sidescroller.js','vale/effects.js','scripts/round.ts','scripts/sidescroller.ts','scripts/valeMotion.ts'],
     controller: 'Move with the left stick or D-pad. Use the bottom face button to jump, left to strike, right to dash and top to restart. Start pauses or resumes.',
     title: 'Pixel Vale', view: 'hero',
     controls: 'Tap to reveal touch controls or move with A/D, jump with W or Space, hold E or the mouse to strike and dash with Shift. Break the guards’ defense, clear both banks and reach the seal. Tap Ⅱ or press P to pause. F restarts.',

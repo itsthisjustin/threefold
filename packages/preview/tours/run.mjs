@@ -288,7 +288,9 @@ export async function runTour(browser, url, steps, { target, outDir, fps, log = 
   }
   const audioOutput = steps.some(step => step.assert?.audio?.output !== undefined);
   const controller = steps.some(step => step.input?.gamepad !== undefined) ? setStandardPad : undefined;
-  const s = target === 'native' ? await openNative(url) : await open(browser, url, { target, ...viewport, audioOutput, controller });
+  const s = target === 'native'
+    ? await openNative(url, { screenshots: steps.some(st => kindOf(st) === 'screenshot') })
+    : await open(browser, url, { target, ...viewport, audioOutput, controller });
   const results = [], failures = [], unverified = [];
   if (actions) {
     unverified.push('Operating-system input and device mapping (using scripted actions)');

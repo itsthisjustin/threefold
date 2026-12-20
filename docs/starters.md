@@ -91,14 +91,16 @@ Each game’s `pause` tour checks movement, input and [sound output](verificatio
 Fight diving bats, charging hounds and armored guards. Clear both banks and cross the gap to reach the seal.
 
 - **Move** with **A/D** or the arrow keys. **W**, **Up** or **Space** jumps.
-- **Strike** by holding **E** or the mouse button. Press **Shift** to dash.
+- **Strike** with **E** or the mouse button. Hold to chain a cut, a rising slash and a thrust while moving. Press **Shift** to dash.
 - **On touchscreens**, tap to show the controls. Move with your left thumb and use your right to jump, strike or dash.
-- **Restart** with **F**, or tap to replay after a win or loss.
+- **Restart** with **F**, or tap to replay after a win or loss. **H** hides or restores the HUD for captures.
 
 ### Sprites and combat
 
 - `gen.sprites` paints the character sheet. Try `scarf`, `armor`, `trail` and `blade`. Blade length affects reach. `foes` ranges from 7 to 12 and `gap` from 48 to 92.
-- `showcase_sidescroller.js` draws the stage. `scripts/sidescroller.ts` changes poses using [atlas frames](scripting.md#sprite-atlases) and updates collisions.
+- `showcase_sidescroller.js` lays out the stage. `vale/effects.js` animates fire, banners, water, dust and impacts.
+- `scripts/valeMotion.ts` times the ranger’s stride, enemy attacks and hit windows. Watch a hound crouch before it springs or a guard brace before a jab.
+- `scripts/sidescroller.ts` samples [atlas clips](scripting.md#sprite-atlases), checks collisions and tracks the action with the camera. The `combo` tour checks three consecutive attacks while running and toggles the HUD.
 - `jump` checks movement and attack controls. `crossing` clears both sides and reaches the exit. `fall` and `ambush` cover defeat and restart. `touch` clears the whole stage with two contacts and checks dash direction after restarting.
 
 ```bash

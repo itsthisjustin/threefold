@@ -9,7 +9,26 @@ import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+const exec = promisify(execFile);
+const captureWindow = fileURLToPath(new URL('./window.swift', import.meta.url));
+let capture;
+
+// Compile once before the game starts. Invoking the Swift interpreter in
+// the middle of a tour can run past a short mid-air input window.
+function windowTool() {
+  if (capture !== undefined) return capture;
+  if (process.platform !== 'darwin' || spawnSync('/usr/bin/xcode-select', ['-p']).status !== 0)
+    return capture = null;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'threefold-window-'));
+  process.once('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'window');
+  const result = spawnSync('/usr/bin/swiftc', [captureWindow, '-o', file], { timeout: 30000 });
+  return capture = result.status === 0 ? file : null;
+}
 
 /** The engine binary inside a macOS bundle directory (or the binary itself). */
 export function findNativeBinary(dist) {
@@ -38,11 +57,16 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
  * Launch the native game and connect to its bridge.
  * saveApp: the save-folder name for this session (fresh by default, removed on close).
  */
-export async function openNative(binary, { timeout = 60000, saveApp } = {}) {
+export async function openNative(binary, { timeout = 60000, saveApp, screenshots = false } = {}) {
+  if (screenshots) windowTool();
   const save = saveApp || `threefold-test-${process.pid}-${Date.now().toString(36)}`;
   const saveDir = path.join(os.homedir(), 'Library/Application Support', save);
   let proc, sock, buf = '', seq = 0;
   const log = [], errors = [], waiting = new Map();
+  function failPending(reason) {
+    for (const request of waiting.values()) request.reject(new Error(reason));
+    waiting.clear();
+  }
 
   // after a crash, macOS asks whether to reopen the app's windows at the next
   // launch, and the game waits behind that modal dialog: turn window
@@ -55,6 +79,7 @@ export async function openNative(binary, { timeout = 60000, saveApp } = {}) {
 
   async function start() {
     const port = await freePort();
+    buf = '';
     proc = spawn(binary, [], { env: { ...process.env, THREEFOLD_BRIDGE_PORT: String(port), THREEFOLD_SAVE_APP: save }, stdio: ['ignore', 'pipe', 'pipe'] });
     let ready = false, failed = null;
     const onLine = (line) => {
@@ -66,20 +91,28 @@ export async function openNative(binary, { timeout = 60000, saveApp } = {}) {
       let rest = '';
       stream.on('data', (d) => { rest += d; const lines = rest.split('\n'); rest = lines.pop(); lines.forEach(onLine); });
     }
-    proc.on('exit', (code) => { if (!ready) failed = failed || `the game exited (code ${code}) before it was ready`; });
-    const t0 = Date.now();
-    while (!ready && !failed) {
-      if (Date.now() - t0 > timeout) throw Object.assign(new Error(`native game did not become ready within ${timeout / 1000} s\n${log.slice(-20).join('\n')}`), { log });
-      await sleep(50);
+    proc.on('error', e => { failed = e.message; });
+    proc.on('exit', (code) => { failed ||= `the game exited (code ${code}) before it was ready`; });
+    const deadline = Date.now() + timeout;
+    function remaining() {
+      if (failed) throw Object.assign(new Error(failed), { log });
+      const ms = deadline - Date.now();
+      if (ms <= 0) throw Object.assign(new Error(`native game did not become ready within ${timeout / 1000} s\n${log.slice(-20).join('\n')}`), { log });
+      return ms;
     }
-    if (failed) throw Object.assign(new Error(failed), { log });
-    // the bridge starts listening at its first poll after init
-    for (let i = 0; ; i++) {
+    // The release engine suppresses print(), including THREEFOLD_READY.
+    // The bridge listens from the first update, before the scene is ready.
+    while (!sock) {
+      remaining();
       try {
         sock = await new Promise((ok, fail) => { const c = net.connect(port, '127.0.0.1', () => ok(c)); c.on('error', fail); });
-        break;
-      } catch (e) { if (i > 100) throw e; await sleep(50); }
+      } catch (e) { if (e.code !== 'ECONNREFUSED') throw e; await sleep(50); }
     }
+    const connection = sock;
+    connection.once('close', () => {
+      // A reload may already have opened a different game process.
+      if (sock === connection) failPending('The native game closed its bridge');
+    });
     sock.setEncoding('utf8');
     sock.on('data', (d) => {
       buf += d;
@@ -88,33 +121,39 @@ export async function openNative(binary, { timeout = 60000, saveApp } = {}) {
         const line = buf.slice(0, i); buf = buf.slice(i + 1);
         const msg = JSON.parse(line);
         const w = waiting.get(msg.id);
-        if (w) { waiting.delete(msg.id); w(msg.result); }
+        if (w) { waiting.delete(msg.id); w.resolve(msg.result); }
       }
     });
+    // Match READY_AFTER_FRAMES in preview.script, including on reload.
+    while (!ready) {
+      const { frames } = await session.run({ cmd: 'ping' }, remaining());
+      if (frames >= 5) ready = true;
+    }
   }
 
   async function stop() {
     if (sock) { sock.destroy(); sock = null; }
-    if (proc && proc.exitCode === null) {
+    if (proc?.pid && proc.exitCode === null && proc.signalCode === null) {
       const exited = new Promise((ok) => proc.once('exit', ok));
       proc.kill('SIGTERM');
-      await Promise.race([exited, sleep(3000)]);
-      if (proc.exitCode === null) proc.kill('SIGKILL');
+      let timer;
+      await Promise.race([exited, new Promise(resolve => { timer = setTimeout(resolve, 3000); })]);
+      clearTimeout(timer);
+      if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
     }
-    for (const [, w] of waiting) w({ ok: false, error: 'the game closed' });
-    waiting.clear();
+    failPending('The native game closed');
   }
 
-  await start();
-  return {
+  const session = {
     native: true, page: null, log, errors,
     async run(cmd, ms = 60000) {
+      if (!sock || sock.destroyed) throw new Error('The native game bridge is closed');
       const id = ++seq;
       let timer;
       try {
         const result = await new Promise((resolve, reject) => {
           timer = setTimeout(() => reject(new Error(`command ${cmd.cmd} timed out after ${ms} ms`)), ms);
-          waiting.set(id, resolve);
+          waiting.set(id, { resolve, reject });
           sock.write(JSON.stringify({ ...cmd, id }) + '\n');
         });
         if (errors.length) throw Object.assign(new Error(errors.join('\n')), { log });
@@ -124,8 +163,18 @@ export async function openNative(binary, { timeout = 60000, saveApp } = {}) {
         waiting.delete(id);
       }
     },
-    async screenshot() {
-      throw Object.assign(new Error('native screenshots need Screen Recording permission for this process (System Settings > Privacy & Security); not available'), { unsupported: true });
+    async screenshot(file) {
+      const tool = windowTool();
+      if (!tool)
+        throw Object.assign(new Error('Native screenshots require macOS and the Swift command line tools'), { unsupported: true });
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      try {
+        await exec(tool, [String(proc.pid), file], { timeout: 15000 });
+      } catch (e) {
+        if (e.code === 2) throw Object.assign(new Error(e.stderr.trim()), { unsupported: true });
+        throw e;
+      }
+      return file;
     },
     /** Quit and start the game again with the same save folder: saved state survives. */
     async reload() { await stop(); await start(); },
@@ -134,4 +183,11 @@ export async function openNative(binary, { timeout = 60000, saveApp } = {}) {
       if (!saveApp) fs.rmSync(saveDir, { recursive: true, force: true });
     },
   };
+  try {
+    await start();
+    return session;
+  } catch (e) {
+    await session.close();
+    throw e;
+  }
 }

@@ -24,7 +24,7 @@ smallest change that tells causes apart. Change one variable per run.
 ## A texture is upside down, mirrored or the wrong colour
 
 - Run `validate`; texture problems are diagnostics with code `texture`:
-  clamp wrap, nearest filtering, unsupported maps, missing files.
+  clamp wrap, unsupported maps or missing files.
 - Orientation: render `tests/fixtures/texture_export.js --views front`.
   Red should be top-left, the arrow should point up, and the DataTexture's L
   should sit bottom-left.

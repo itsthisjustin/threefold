@@ -15,7 +15,7 @@
 // The glTF backend (backends/gltf.mjs) exports interchange files.
 
 import { encodePNG } from '../../scene/textures.mjs';
-import { shaderFileName, shaderMaterialText, shaderMeshData, shaderWarnings } from './defold_shader.mjs';
+import { samplerFilters, shaderFileName, shaderMaterialText, shaderMeshData, shaderWarnings } from './defold_shader.mjs';
 import * as THREE from 'three';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -237,6 +237,37 @@ export function writeDefold(compiled, opts) {
     return output;
   }
 
+  // The sampler is part of a material in Defold. Preserve the template's
+  // render tags and shaders, sharing variants regardless of image identity.
+  function withSampling(base, sampling) {
+    if (!sampling) return base;
+    const filters = new Map();
+    let name = path.basename(base, '.material');
+    const code = mode => mode === 'nearest' ? 'n' : 'l';
+    for (const [index, [slot]] of SLOTS.entries()) {
+      const mode = sampling[slot];
+      if (!mode) continue;
+      filters.set('tex' + index, samplerFilters(mode));
+      name += '_' + index + code(mode.min_filter) + (mode.mipmaps ? code(mode.mip_filter) : '0') + code(mode.filter);
+    }
+    const output = '/main/materials/' + name + '.material';
+    if (variants.has(name)) return output;
+    const template = fs.readFileSync(path.join(P, base), 'utf8');
+    const variant = template.replace(/^name: "[^"]+"/m, 'name: "' + name + '"')
+      .replace(/samplers\s*\{\s*name:\s*"(tex\d+)"[^}]*\}/g, (block, key) => {
+        const f = filters.get(key);
+        if (!f) return block;
+        filters.delete(key);
+        return block.replace(/filter_min: \w+/, 'filter_min: ' + f.min)
+          .replace(/filter_mag: \w+/, 'filter_mag: ' + f.mag)
+          .replace(/ *max_anisotropy: [\d.]+\n/, '');
+      });
+    if (filters.size) throw Error('Missing sampler in ' + base + ': ' + [...filters.keys()].join(', '));
+    fs.writeFileSync(path.join(P, output), variant);
+    variants.add(name);
+    return output;
+  }
+
   // --- materials, from the IR
   const copied = new Set();
   const copyTex = (file, name, png) => {
@@ -352,11 +383,12 @@ export function writeDefold(compiled, opts) {
     const vmPass = b.viewmodel && !b.skin && !b.morph && !blend;
     const double = ir.materials[b.material]?.double_sided;
     const deform = b.skin ? '_skinned' : b.morph ? '_morph' : '';
-    const material = vmPass ? '/main/materials/threefold_viewmodel.material'
+    const baseMaterial = vmPass ? '/main/materials/threefold_viewmodel.material'
       : deform ? (double ? twoSidedMaterial(true, deform) : '/main/materials/threefold' + deform + '.material')
       : blend ? '/main/materials/threefold_transparent.material'
       : double ? twoSidedMaterial(b.cast_shadow !== false)
       : b.cast_shadow === false ? '/main/materials/threefold_noshadow.material' : '/main/materials/threefold.material';
+    const material = withSampling(baseMaterial, ir.materials[b.material]?.sampling);
     fs.writeFileSync(path.join(P, `main/render/${name}.mesh`), `material: ${q(material)}\nvertices: ${q(`/main/render/${name}.buffer`)}\n${textures.map((t) => `textures: ${q(t)}\n`).join('')}position_stream: "position"\nnormal_stream: "normal"\n`);
     const c = comps.get(holder);
     const comp = `mesh_${c.components.length}`;

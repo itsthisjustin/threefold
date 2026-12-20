@@ -295,20 +295,46 @@ Every enabled scene script with this hook receives the scene’s clip events. Fi
 
 Use `atlasFrame(columns, rows, index)` in authoring code to get `{ scaleX, scaleY, u, v }` for the primary UVs. Indices count from zero across the top row. In gameplay, `setFrame` writes the mesh component’s `uv_transform` constant. Cache the component URL from `meshes(self)` when updating poses frequently.
 
+Set up this hound in the scene using the [character generator](generators.md#draw-and-animate-a-character).
+
+```js
+import { builder } from 'threefold/authoring';
+import { actorPanel, spriteMaterial, poses, clips, sheet } from 'threefold/generators/sprites';
+
+export default function scene() {
+  const b = builder();
+  const material = spriteMaterial();
+  const { columns, rows, cell } = sheet;
+  const props = { columns, rows, cell, start: poses.hound, gallop: clips.gallop };
+  b.moving('hound', [0, 0.5, 0], { script: './scripts/hound.ts', props }, () =>
+    actorPanel(b, material, 0.02, poses.hound));
+  return b.root;
+}
+```
+
+In `scripts/hound.ts`, sample the gallop twice a second. The phase is measured in cycles. `clipFrame(range, phase, true)` wraps in either direction. Omit `true` for a one-shot clip that holds its last pose.
+
 ```ts
 import { defineScript, meshes } from 'threefold/runtime';
-import { setFrame } from 'threefold/stdlib/atlas';
+import { clipFrame, setFrame, type AtlasCell, type FrameRange } from 'threefold/stdlib/atlas';
 
-export default defineScript({
-  onUse(self) {
-    const surface = meshes(self)[0];
-    setFrame(surface.url, 4, 8, 17, 16);
-    return 'running';
+type Props = {
+  columns: number; rows: number; cell: AtlasCell; start: number; gallop: FrameRange;
+};
+export default defineScript<Props, { time: number }>({
+  init(self) { self.state.time = 0; },
+  update(self, dt) {
+    self.state.time += dt;
+    const p = self.props;
+    const tile = clipFrame(p.gallop, self.state.time * 2, true);
+    setFrame(meshes(self)[0].url, p.columns, p.rows, tile, p.start, p.cell);
   },
 });
 ```
 
-This example changes a hound panel authored with frame 16 to frame 17. Omit the final argument for geometry whose UVs cover the whole image. Pass the original baked frame each time for [preselected tiles](generators.md#draw-and-animate-a-character). A mesh component can contain several batched objects, so give independently animated panels their own motion groups. Custom shaders need their own UV logic.
+The fifth argument to `setFrame` is the original frame baked into this panel. Use `undefined` for geometry that covers the whole texture. The optional sixth argument is the normalized size of a cell in a sheet padded on the right and bottom. For a sheet that fills the texture, omit it. The same two optional arguments follow `index` in `atlasFrame`.
+
+Give independently animated panels their own motion groups. Custom shaders need their own UV logic.
 
 ## Runtime API (`threefold/runtime`)
 
@@ -335,7 +361,7 @@ Vector math uses Defold's `vmath` methods (`a.add(b)`, `a.sub(b)`, `v.mul(2)`, `
 - `switch`, `button`, `inspectable` — Toggle, momentary trigger, and inspection text.
 
 ### Reusable TypeScript modules (`import ... from 'threefold/stdlib/<name>'`)
-- `atlas` — `atlasFrame` computes a tile transform. `setFrame` applies one at runtime.
+- `atlas` — `clipFrame` samples a clip. `atlasFrame` computes a tile transform and `setFrame` applies it at runtime.
 - `dynamic` — [Runtime mesh buffers and RGBA textures](components.md#editing-mesh-and-texture-resources-at-runtime).
 - `inventory` — `inventory.add`, `inventory.remove`, `inventory.count`.
 - `lock` — Lock/key checks with `locked` events.

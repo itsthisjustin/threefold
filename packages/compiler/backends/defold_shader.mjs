@@ -10,6 +10,16 @@ import { BUILTIN_CONSTANTS } from '../glsl.mjs';
 
 const WRAP = { repeat: 'WRAP_MODE_REPEAT', clamp: 'WRAP_MODE_CLAMP_TO_EDGE', mirror: 'WRAP_MODE_MIRRORED_REPEAT' };
 
+/** Filter constants accepted by a Defold material sampler. */
+export function samplerFilters(smp) {
+  const texel = smp.min_filter === 'nearest' ? 'NEAREST' : 'LINEAR';
+  const level = smp.mip_filter === 'nearest' ? 'NEAREST' : 'LINEAR';
+  return {
+    min: 'FILTER_MODE_MIN_' + texel + (smp.mipmaps === false ? '' : '_MIPMAP_' + level),
+    mag: smp.filter === 'nearest' ? 'FILTER_MODE_MAG_NEAREST' : 'FILTER_MODE_MAG_LINEAR',
+  };
+}
+
 /** The render-state tag the render script draws a shader material under (a customDepthMaterial: shadow passes only). */
 export function shaderTag(state, depth, pass) {
   if (depth) return `tf_depth_${state.side}`;
@@ -42,12 +52,10 @@ export function shaderMaterialText(matId, shader, cast, depth) {
     }
   }
   for (const smp of shader.samplers) {
-    const texel = smp.min_filter === 'nearest' ? 'NEAREST' : 'LINEAR';
-    const level = smp.mip_filter === 'nearest' ? 'NEAREST' : 'LINEAR';
-    const min = 'FILTER_MODE_MIN_' + texel + (smp.mipmaps === false ? '' : '_MIPMAP_' + level);
+    const { min, mag } = samplerFilters(smp);
     s += `samplers {\n  name: ${JSON.stringify(smp.name)}\n  wrap_u: ${WRAP[smp.wrap?.[0]] || WRAP.clamp}\n  wrap_v: ${WRAP[smp.wrap?.[1]] || WRAP.clamp}\n` +
       (smp.anisotropy > 1 ? `  max_anisotropy: ${smp.anisotropy}\n` : '') +
-      `  filter_min: ${min}\n  filter_mag: ${smp.filter === 'nearest' ? 'FILTER_MODE_MAG_NEAREST' : 'FILTER_MODE_MAG_LINEAR'}\n}\n`;
+      `  filter_min: ${min}\n  filter_mag: ${mag}\n}\n`;
   }
   return s + 'max_page_count: 0\n';
 }

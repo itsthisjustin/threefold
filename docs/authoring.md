@@ -63,6 +63,7 @@ ThreeFold faithfully translates `MeshStandardMaterial` and `MeshPhysicalMaterial
 
 - **Supported maps:** `map`, `normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `emissiveMap`, `alphaMap`, `displacementMap` (baked into vertices), `bumpMap` (per-pixel in shader), `lightMap`, and `envMap` / `scene.environment` (prefiltered GGX split-sum IBL).
 - **Textures:** load PNG/JPEG files with `texture('path.png', { repeat, offset, rotation })`, create procedural textures with `THREE.DataTexture`, or draw with `canvas(w, h)` (available in Node and browsers, with possible differences in font rendering).
+- **Pixel art.** Set `map.magFilter = map.minFilter = THREE.NearestFilter` and `map.generateMipmaps = false` on a sprite atlas. A standard material keeps each exported slot's magnification, minification and mip filter, including when materials share an image. Channels packed into a single image share its sampler. The Defold texture profile may still build mip levels. A sampler set to `NearestFilter` or `LinearFilter` for minification reads only the base level. Use [padded sprite sheets](generators.md#draw-and-animate-a-character) to avoid resizing at build time.
 - **UV projection (`userData.threefold.uv`):**
   - `'keep'` (default): keep the geometry's own UVs.
   - `'box'`: meter-scale planar UVs with U along each piece's longest side (ideal for wood grain).

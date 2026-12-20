@@ -25,7 +25,11 @@ For an example of a failing check, run `threefold compare scenes/room.js --max 0
 
 ## 2. Scripted gameplay tours (`tour`)
 
-Tours drive the player in a fresh Defold instance. Use `--target defold` for HTML5 or `--target native` for a desktop bundle. Native tours with `input` steps are unverified by default. Add `--native-input actions` to test script behavior using the compiled action bindings. Screen capture on macOS requires Screen Recording permission. Review skipped steps and the `unverified` list. This example uses the SDK fixture `scenes/room.js`. Add the following entry inside its existing `tours` object, where `enter` opens the door and walks inside.
+Tours drive the player in a fresh Defold instance. Use `--target defold` for HTML5 or `--target native` for a desktop bundle. Native tours with `input` steps are unverified by default. Add `--native-input actions` to test script behavior using the compiled action bindings. Review skipped steps and the `unverified` list.
+
+To capture a desktop tour, use macOS 14 or newer with the Swift command line tools and grant Screen Recording permission to the process running ThreeFold. The helper captures only the game window. If capture is unavailable, the tour marks screenshots unverified and continues with its other checks.
+
+This example uses the SDK fixture `scenes/room.js`. Add the following entry inside its existing `tours` object, where `enter` opens the door and walks inside.
 
 ```js
   collect: [

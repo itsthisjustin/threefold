@@ -247,7 +247,16 @@ export default function display(options) {
 
 ### Draw and animate a character
 
-`spriteSheet(options)` returns a transparent 640 × 512 canvas. Studio offers **Sprite sheet** for Pixel Vale and the character generator. Four columns and eight rows hold 32 frames, numbered left to right from the top. Each actor has eight poses with a shared pivot. The first frames are `poses.ranger` (0), `poses.bat` (8), `poses.hound` (16) and `poses.guard` (24).
+Choose **Sprite sheet** in Studio for Pixel Vale or the character generator. `spriteSheet(options)` returns the same transparent 1920 × 1280 canvas. The sheet holds 192 frames in 12 columns and 16 rows. Each frame measures 160 × 80 pixels. Read left to right, starting at the top.
+
+| Character | First frame | Clips |
+| --- | --- | --- |
+| Ranger | `poses.ranger` (0) | idle, run, rise, fall, land, dash, cut, lift, thrust, hurt |
+| Bat | `poses.bat` (96) | flap, dive, batHit |
+| Hound | `poses.hound` (120) | gallop, crouch, pounce, houndHit |
+| Guard | `poses.guard` (156) | march, brace, jab, guardHit |
+
+Use the exported `clips` and `poses` names to select frames. Each clip has a zero-based `first` and a `count`. Clips can span multiple rows.
 
 ```js
 import { builder } from 'threefold/authoring';
@@ -261,7 +270,9 @@ export default function cast() {
 }
 ```
 
-Pass `poses.hound` as the authored frame to [setFrame](scripting.md#sprite-atlases) to change the pose in gameplay. Keep one moving object per actor so changing its UVs leaves the rest of the cast alone.
+Use a separate moving object for each actor so a pose change affects only that actor. To animate this hound, pass `sheet.cell`, `clips.gallop` and `poses.hound` through the script's props as in the [atlas example](scripting.md#sprite-atlases). `spriteMaterial` pads the image to 2048 × 2048 and uses nearest filtering. The cell size accounts for that padding. Omit it when sampling an unpadded export.
+
+Pixel Vale uses separate `'upper'` and `'boots'` layers for its ranger. The upper body can swing the sword while the legs continue their stride. For a single-panel character, keep the default full-body sheet.
 
 ### Paint control prompts
 

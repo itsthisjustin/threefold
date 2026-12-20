@@ -607,6 +607,13 @@ export function normalize(root, opts = {}) {
       for (const [slot, img] of Object.entries(r.textures)) {
         if (!ir.textures[img.id]) { const { uv_transform, normal_scale, ...t } = img; ir.textures[img.id] = t; }
         ir.materials[id].maps[slot] = img.id;
+        // Image ids are content hashes. The same pixels can be sampled
+        // differently by two slots, even on the same mesh.
+        const { filter, min_filter, mip_filter, mipmaps } = img;
+        if (filter === 'nearest' || min_filter === 'nearest' || mip_filter === 'nearest' || !mipmaps) {
+          ir.materials[id].sampling ??= {};
+          ir.materials[id].sampling[slot] = { filter, min_filter, mip_filter, mipmaps };
+        }
         if (slot === 'normal') ir.materials[id].normal_strength = img.normal_scale;
         // a transparent material whose map has alpha blends even at opacity 1 (as in Three.js)
         if (slot === 'albedo' && mat.transparent) {

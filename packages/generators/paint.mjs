@@ -33,6 +33,24 @@ export function artwork(width, height, draw, { cutout = false, transparent = fal
   });
 }
 
+// Defold packs non-power-of-two images by resizing. Leave the spare pixels
+// transparent so each painted texel and every cell boundary stays exact.
+export function pixelGrid(columns, rows, width, height) {
+  const textureWidth = THREE.MathUtils.ceilPowerOfTwo(columns * width);
+  const textureHeight = THREE.MathUtils.ceilPowerOfTwo(rows * height);
+  return { columns, rows, width, height, cell: { u: width / textureWidth, v: height / textureHeight } };
+}
+
+export function pixelMaterial(sheet) {
+  const width = THREE.MathUtils.ceilPowerOfTwo(sheet.width);
+  const height = THREE.MathUtils.ceilPowerOfTwo(sheet.height);
+  const material = artwork(width, height, g => g.drawImage(sheet, 0, 0), { cutout: true });
+  const map = material.map; // shared with emissiveMap
+  map.magFilter = map.minFilter = THREE.NearestFilter;
+  map.generateMipmaps = false;
+  return material;
+}
+
 // Face-button positions are independent of platform-specific button names.
 // Use the same order as the standard browser gamepad (bottom, right, left, top).
 export function faceButton(g, x, y, index, accent, muted) {

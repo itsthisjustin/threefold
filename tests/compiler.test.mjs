@@ -958,3 +958,48 @@ test('changing a texture matrix does not mutate shared geometry or double-transf
   const legacy = compile(ir).batches[0];
   assert.deepEqual(Array.from(legacy.uvs.slice(0, 2)), [0, 1]);
 });
+
+test('standard materials retain per-slot filtering even when all the pixels are identical', async t => {
+  const { writeDefold } = await import('../packages/compiler/backends/defold.mjs');
+  const tex = (magFilter, minFilter, generateMipmaps = true) => {
+    const img = new THREE.DataTexture(new Uint8Array(16).fill(255), 2, 2);
+    img.wrapS = img.wrapT = THREE.RepeatWrapping;
+    return Object.assign(img, { magFilter, minFilter, generateMipmaps });
+  };
+  const sharp = tex(THREE.NearestFilter, THREE.NearestFilter);
+  const soft = tex(THREE.LinearFilter, THREE.LinearMipmapLinearFilter);
+  const stepped = tex(THREE.LinearFilter, THREE.LinearMipmapNearestFilter);
+  const flat = tex(THREE.NearestFilter, THREE.LinearMipmapLinearFilter, false);
+  const root = new THREE.Group();
+  for (const [map, emissiveMap] of [[soft, soft], [sharp, soft], [sharp, stepped], [flat, sharp]]) {
+    const material = new THREE.MeshStandardMaterial({ map, emissiveMap, emissive: 0xffffff });
+    root.add(new THREE.Mesh(new THREE.PlaneGeometry(), material));
+  }
+  const ir = normalize(root, { id: 'filtering' });
+  assert.deepEqual(ir.diagnostics.filter(d => d.code === 'texture'), []);
+  assert.equal(Object.keys(ir.textures).length, 1);
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-filter-'));
+  t.after(() => fs.rmSync(project, { recursive:true, force:true }));
+  writeDefold(compile(ir), { project, views:{front:{}}, lighting:{point_lights:[]} });
+  const meshes = path.join(project, 'main/render');
+  const materials = fs.readdirSync(meshes).filter(file => file.endsWith('.mesh')).map(file => {
+    const mesh = fs.readFileSync(path.join(meshes,file), 'utf8');
+    const target = mesh.match(/material: "(.+?)"/)[1];
+    const source = fs.readFileSync(path.join(project,target), 'utf8');
+    assert.match(source, /tags: "model"/);
+    const modes = [0,3].map(slot => {
+      const block = source.match(new RegExp('samplers\\s*\\{\\s*name: "tex'+slot+'"([^}]*)\\}'))[1];
+      const min = block.match(/filter_min: FILTER_MODE_MIN_(\w+)/)[1];
+      const mag = block.match(/filter_mag: FILTER_MODE_MAG_(\w+)/)[1];
+      if (min === 'NEAREST' || mag === 'NEAREST') assert.doesNotMatch(block, /max_anisotropy/);
+      return min + '/' + mag;
+    });
+    return modes.join(' ');
+  });
+  assert.deepEqual(materials.sort(), [
+    'LINEAR_MIPMAP_LINEAR/LINEAR LINEAR_MIPMAP_LINEAR/LINEAR',
+    'NEAREST/NEAREST LINEAR_MIPMAP_LINEAR/LINEAR',
+    'NEAREST/NEAREST LINEAR_MIPMAP_NEAREST/LINEAR',
+    'LINEAR/NEAREST NEAREST/NEAREST',
+  ].sort());
+});

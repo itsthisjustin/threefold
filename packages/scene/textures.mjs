@@ -219,7 +219,11 @@ const hash = (data, w, h) => crypto.createHash('sha256').update(`${w}x${h}`).upd
  */
 export function materialTextures(mat) {
   const warnings = [], textures = {};
-  const props = (t) => ({ wrap: [WRAP[t.wrapS] || 'repeat', WRAP[t.wrapT] || 'repeat'], filter: t.magFilter === THREE.NearestFilter ? 'nearest' : 'linear', mipmaps: t.generateMipmaps !== false, uv_transform: uvTransformOf(t) });
+  const props = (t) => ({
+    wrap: [WRAP[t.wrapS] || 'repeat', WRAP[t.wrapT] || 'repeat'],
+    ...textureFiltering(t),
+    uv_transform: uvTransformOf(t),
+  });
   const read = (key) => {
     const t = mat[key];
     if (!t) return null;
@@ -306,15 +310,25 @@ export function materialTextures(mat) {
     if (ao && mat.aoMap?.channel !== undefined && mat.aoMap.channel !== (base.t.channel ?? 0)) warnings.push('aoMap uses a different UV channel; the native renderer uses UV0 for all maps');
   }
   for (const key of ['clearcoatMap', 'specularMap', 'gradientMap']) if (mat[key]) warnings.push(`${key} is not exported yet; ignored`);
-  // per-map wrap/filter differences the native material can't express
+  // Standard materials currently use repeat wrapping on all slots.
   for (const [slot, img] of Object.entries(textures)) {
     img.id = `tex_${hash(img.data, img.width, img.height)}`;
     if (img.wrap.some((w) => w !== 'repeat')) warnings.push(`${slot} map wraps ${img.wrap.join('/')}; the native material repeats (author UVs inside 0..1 for clamp)`);
-    if (img.filter === 'nearest') warnings.push(`${slot} map uses nearest filtering; the native material filters linearly with mipmaps`);
   }
   const transforms = new Set(Object.entries(textures).filter(([k]) => k !== 'light' || light?.channel === 0).map(([, i]) => JSON.stringify(i.uv_transform)));
   if (transforms.size > 1) warnings.push('the maps of this material have different texture transforms; using the albedo map\'s for all');
   return { textures, warnings, light, displacement, uv_transform: (textures.albedo || textures.normal || textures.orm)?.uv_transform || null };
+}
+
+// Use the same WebGL sampling modes on stock and translated materials.
+function textureFiltering(t) {
+  const min = t.minFilter;
+  return {
+    filter: t.magFilter === THREE.NearestFilter ? 'nearest' : 'linear',
+    min_filter: [THREE.NearestFilter, THREE.NearestMipmapNearestFilter, THREE.NearestMipmapLinearFilter].includes(min) ? 'nearest' : 'linear',
+    mip_filter: [THREE.NearestMipmapNearestFilter, THREE.LinearMipmapNearestFilter].includes(min) ? 'nearest' : 'linear',
+    mipmaps: t.generateMipmaps !== false && min !== THREE.NearestFilter && min !== THREE.LinearFilter,
+  };
 }
 
 /**
@@ -327,14 +341,11 @@ export function materialTextures(mat) {
 export function shaderTexture(t) {
   const r = readTexture(t);
   if (r.error) return r;
-  const filter = t.magFilter === THREE.NearestFilter ? 'nearest' : 'linear';
-  const mipmaps = t.generateMipmaps !== false && ![THREE.NearestFilter, THREE.LinearFilter].includes(t.minFilter);
   return {
     id: `tex_${hash(r.data, r.width, r.height)}`, width: r.width, height: r.height, data: r.data,
     srgb: t.colorSpace === THREE.SRGBColorSpace, color_space: t.colorSpace === THREE.SRGBColorSpace ? 'srgb' : 'linear',
-    wrap: [WRAP[t.wrapS] || 'clamp', WRAP[t.wrapT] || 'clamp'], filter, mipmaps,
-    mip_filter: t.minFilter === THREE.NearestMipmapNearestFilter || t.minFilter === THREE.LinearMipmapNearestFilter ? 'nearest' : 'linear',
-    min_filter: t.minFilter === THREE.NearestFilter || t.minFilter === THREE.NearestMipmapNearestFilter || t.minFilter === THREE.NearestMipmapLinearFilter ? 'nearest' : 'linear',
+    wrap: [WRAP[t.wrapS] || 'clamp', WRAP[t.wrapT] || 'clamp'],
+    ...textureFiltering(t),
     sources: [r.file || `${r.kind}:${t.name || t.uuid.slice(0, 8)}`],
   };
 }

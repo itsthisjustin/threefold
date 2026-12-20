@@ -40,6 +40,7 @@ The visual preview runs in Three.js. Stop it with Ctrl-C, then run `npm run play
 | `gen.sprites` | `threefold/generators/sprites` | Ranger, guard, hound and bat poses, colors, scarf and blade length | `sidescroller` |
 | `gen.interior` | `threefold/generators/interior` | Floor plans, stairs, furniture and personal effects | Standalone building |
 | `gen.vehicle` | `threefold/generators/vehicle` | Bodywork, paint, signwriting, cargo, wear and damage | Standalone vehicle |
+| `gen.weeds` | `threefold/generators/weeds` | Wildflowers, grass, crops, hedges and wetland plants | Standalone planting |
 | `gen.tree` | `threefold/generators/tree` | EZ Tree species, shape, foliage, season and detail | Standalone tree |
 | `gen.fracture` | `threefold/generators/fracture` | Three Piñata fragments and an animated ceramic panel | Standalone fracture |
 | `gen.dispatch` | `threefold/generators/dispatch` | Radio housing, wear, dial, station list and work order | `bellwether` |
@@ -161,6 +162,53 @@ camera.position.set(0, 0.84, 0); // On an existing 84 cm high counter in its own
 Use `lights: false` when the game owns the lighting circuits. With `collision: false` a custom controller can use each planned footprint and height (`h`) directly. A material callback receives an sRGB colour and a role from `wood`, `darkWood`, `primary`, `accent`, `trim`, `ink`, `ivory`, `brass`, `leaf`, `clay` or `detail`. Return a shared material or leave it undefined for the default. Printed artwork retains its own texture.
 
 `personalEffect` returns a single decorative object at surface height. Choose `journal`, `books`, `portrait`, `camera`, `film`, `tools`, `clock`, `tea` or `plant`.
+
+## Plant a meadow
+
+Open [WeedsJS in Studio](https://threefold.build/studio#item=gen.weeds)
+or run `threefold studio weeds`. The generator calls
+[WeedsJS by maxliebscher](https://github.com/maxliebscher/WeedsJS) at build time.
+The pinned version includes 174 species. Try `wildflowers`, `fieldMargin`
+or `waterside` for a mixture. Use **Detail** to inspect the petals and
+**Overhead** to check spacing. For a single plant, set **Plants** to one.
+
+```bash
+threefold render gen.weeds --views border,detail --set species=wildflowers
+threefold render gen.weeds --views overhead --set species=wheat --set layout=rows --set count=25
+```
+
+```js
+import { plant, stand, weeds } from 'threefold/generators/weeds';
+
+const materials = new Map();
+const heightAt = (x, z) => 0.08 * x - 0.05 * z;
+const patch = weeds({ species: 'wildflowers', seed: 418, count: 16 }, { materials, heightAt });
+const iris = plant('yellowIris', { seed: 7, lod: 'near' }, { materials });
+iris.position.set(1, heightAt(1, 0), 0);
+const reeds = stand('cattail', {
+  seed: 43, lod: 'mid', heightAt,
+  roots: [{ x: 1.4, z: 0 }, { x: 1.52, z: .33, yaw: .8, scale: .86 }],
+}, { materials });
+patch.add(iris, reeds);
+```
+
+`plant` returns one mesh. `stand` combines roots of one species in one
+indexed mesh. Coordinates and spacing are in metres and yaw is in radians.
+Use `surfaceAt(x, z)` returning `{ height, normal }` to follow slopes.
+`weedsPlan(options)` returns the seeded `roots` plus the shorter `cover`
+that grows beneath mixed patches. Rows and single specimens have no cover.
+Changing `detail`, `growth`, `maturity` or `drought` preserves the planting layout.
+
+Use `near` for close views of flowers, `mid` for stands and `far` for distant
+plants. The SDK bakes the upstream CPU geometry, vertex colours and tissue
+masks into static meshes with a shared colour, normal and roughness atlas.
+Original UVs remain in `geometry.attributes.plantUv`. `plantTextures()`
+returns the shared textures. Pass the same `materials` map to batch nearby
+plants. Growth is a build parameter. The upstream WebGPU simulation and
+dynamic wind are outside this export. The meshes have no colliders.
+
+Studio includes author credit in the GLB. The [MIT notice](https://github.com/itsthisjustin/threefold/blob/release/THIRD_PARTY_NOTICES.md#weedsjs)
+is also in the SDK.
 
 ## Build a roadside scene
 

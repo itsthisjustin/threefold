@@ -11,6 +11,11 @@ export const generators = {
   interior: { name: 'Building interiors', starter: 'bellwether', standalone: true, view: 'overview', orbit: true },
   vehicle: { name: 'Road vehicles', starter: 'bellwether', standalone: true, view: 'forecourt', orbit: true,
     credit: { ...pinata, when: { condition: 'wrecked' } } },
+  weeds: { name: 'WeedsJS', standalone: true, view: 'border', orbit: true,
+    credit: {
+      name: 'WeedsJS', author: 'maxliebscher', url: 'https://github.com/maxliebscher/WeedsJS',
+      licenseUrl: 'https://github.com/maxliebscher/WeedsJS/blob/61e8996336a2bcd4471cc1c79b4be88d381d1bb6/LICENSE',
+    } },
   tree: { name: 'EZ Tree', starter: 'bellwether', standalone: true, view: 'canopy', orbit: true,
     credit: {
       name: 'EZ Tree', author: 'Daniel Greenheck', url: 'https://github.com/dgreenheck/ez-tree',

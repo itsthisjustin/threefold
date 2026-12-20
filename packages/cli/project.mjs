@@ -128,6 +128,7 @@ function sceneKey(config, file) {
     'preview/input/game.input_binding',
     'main/materials',
     'node_modules/three/package.json',
+    'package.json', // includes pinned generator revisions
   ])
     add(path.join(ROOT, dir));
   return hash.digest('hex');

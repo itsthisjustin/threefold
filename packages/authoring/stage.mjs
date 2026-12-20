@@ -23,7 +23,7 @@ export function needsStage(root) {
 
 // A curved studio backdrop. Keep the entire sweep in the stage zone so it
 // doesn't enlarge the framing bounds, cast shadows, or enter model exports.
-function sweep(r) {
+function sweep(r, color = 0x899496) {
   const profile = [new THREE.Vector2(5, 5)];
   for (let i = 14; i >= 0; i--) {
     const a = Math.PI * i / 28;
@@ -35,7 +35,7 @@ function sweep(r) {
   for (let i = 0; i < p.count; i++) {
     const d = Math.hypot(p.getX(i), p.getZ(i));
     const v = 0.33 + 0.67 * THREE.MathUtils.smoothstep(d, 0, 1.2);
-    tint.setHex(0x899496).multiplyScalar(v / (1 + d * d * 0.22 + p.getY(i) * 4));
+    tint.setHex(color).multiplyScalar(v / (1 + d * d * 0.22 + p.getY(i) * 4));
     tint.toArray(rgb, i * 3);
   }
   g.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
@@ -65,7 +65,7 @@ export function stage(root, opts = {}) {
   g.userData.threefold = { id: 'stage', zone: 'stage' };
   if (opts.ground !== false) {
     const side = Math.max(4, r * 12);
-    const ground = opts.sweep ? sweep(r) : new THREE.Mesh(
+    const ground = opts.sweep ? sweep(r, opts.backdrop) : new THREE.Mesh(
       new THREE.BoxGeometry(side, 0.02, side),
       new THREE.MeshStandardMaterial({ color: 0x8c8b87, roughness: 0.92, metalness: 0 }),
     );
@@ -76,7 +76,7 @@ export function stage(root, opts = {}) {
   }
   const sun = new THREE.DirectionalLight(0xfff4e6, 2.6);
   sun.name = 'stage_sun';
-  sun.position.set(-0.45, 0.78, 0.55).multiplyScalar(10).add(center);
+  sun.position.fromArray(opts.sunDirection ?? [-0.45, 0.78, 0.55]).multiplyScalar(10).add(center);
   sun.castShadow = true;
   g.add(sun);
   const sky = opts.sweep ? new THREE.HemisphereLight(0xf2f8ff, 0xb5a694, opts.fill ?? 2)

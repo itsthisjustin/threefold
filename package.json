@@ -26,7 +26,8 @@
     "@dgreenheck/three-pinata": "2.0.1",
     "jpeg-js": "^0.4.4",
     "playwright-core": "^1.50.0",
-    "three": "0.187.0"
+    "three": "0.187.0",
+    "weedsjs": "https://codeload.github.com/maxliebscher/WeedsJS/tar.gz/61e8996336a2bcd4471cc1c79b4be88d381d1bb6"
   },
   "exports": {
     "./authoring": "./packages/authoring/index.mjs",

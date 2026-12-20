@@ -1,0 +1,81 @@
+name: Release CLI and SDK
+on:
+  push:
+    branches: [release]
+
+permissions:
+  contents: read
+
+# Finish an in-progress promotion. Only the most recent pending push needs a build.
+concurrency:
+  group: threefold-cli-release
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '26.15.1'
+  NPM_CONFIG_AUDIT: 'false'
+  NPM_CONFIG_FUND: 'false'
+
+jobs:
+  package:
+    if: github.repository == 'itsthisjustin/threefold'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Prepare build tools
+        run: |
+          npm ci --ignore-scripts
+          npx --no-install playwright-core install --with-deps chromium
+          sudo apt-get install -y lua5.1
+          tools/fetch-bob.sh
+          bin/threefold doctor
+      - name: Test the SDK
+        run: bin/threefold test
+      - name: Build the npm archive
+        run: node tools/release-cli.mjs prepare "$RUNNER_TEMP/threefold-cli"
+      - name: Install and playtest the packaged CLI outside the checkout
+        run: bash tools/check-cli-package.sh "$RUNNER_TEMP/threefold-cli"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: threefold-cli
+          path: ${{ runner.temp }}/threefold-cli/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/release-cli.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: threefold-cli
+          path: ${{ runner.temp }}/threefold-cli
+      - name: Publish the tested archive and verify the public download
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/release-cli.mjs publish "$RUNNER_TEMP/threefold-cli"

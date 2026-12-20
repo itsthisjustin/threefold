@@ -9,7 +9,11 @@ import ts from 'typescript';
 import { SDK, manifest } from '../packages/installation.mjs';
 
 const dest = path.resolve(process.argv[2] || path.join(SDK, '.cache/cli-release'));
-const file = `threefold-${manifest.version}.tgz`;
+// CI can allocate a patch without editing or committing the source manifests.
+const version = process.argv[3] ?? manifest.version;
+if (!/^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/.test(version) || process.argv.length > 4)
+  throw Error('Usage: node tools/pack-cli.mjs [output-directory] [x.y.z]');
+const file = `threefold-${version}.tgz`;
 const url = `https://threefold.build/downloads/${file}`;
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'threefold-pack-'));
 try {
@@ -57,11 +61,12 @@ try {
     pkg.exports[key] = { types: source, default: js };
   }
   const lock = JSON.parse(fs.readFileSync(path.join(SDK, 'package-lock.json'), 'utf8'));
-  if (pkg.version !== lock.version || JSON.stringify(pkg.dependencies) !== JSON.stringify(lock.packages[''].dependencies) ||
+  if (pkg.version !== lock.version || pkg.version !== lock.packages[''].version || JSON.stringify(pkg.dependencies) !== JSON.stringify(lock.packages[''].dependencies) ||
       Object.entries(lock.packages).some(([k, v]) => k && (!v.integrity || !v.resolved?.startsWith('https://'))))
     throw Error('Refresh the SDK lockfile before packing.');
+  pkg.version = lock.version = lock.packages[''].version = version;
   fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({ ...pkg, threefoldDistribution: url }, null, 2) + '\n');
-  fs.copyFileSync(path.join(SDK, 'package-lock.json'), path.join(stage, 'npm-shrinkwrap.json'));
+  fs.writeFileSync(path.join(stage, 'npm-shrinkwrap.json'), JSON.stringify(lock, null, 2) + '\n');
   fs.mkdirSync(dest, {recursive:true});
   const [info] = JSON.parse(execFileSync('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', dest],
     { cwd: stage, encoding: 'utf8' }));

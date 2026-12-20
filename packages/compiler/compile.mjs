@@ -98,6 +98,10 @@ export function batch(ir, groups, diag) {
       b.cast_shadow ||= n.cast_shadow !== false && !n.mesh.depth_material;
       if (n.in_viewmodel) b.viewmodel = n.in_viewmodel;
       const useColor = mat.vertex_colors && C;
+      // Bake the instance multiplier into the existing colour stream, keeping one shared material.
+      const tint = n.mesh.instance_color;
+      const multiplier = tint && useColor ? new THREE.Color().fromArray(tint).convertSRGBToLinear() : null;
+      const mixed = multiplier && new THREE.Color();
       // custom attributes for a translated shader (normalize keeps them as custom_<name>)
       const custom = b.custom ? Object.entries(b.custom).map(([name, c]) => {
         const src = g.attributes[`custom_${name}`];
@@ -123,6 +127,10 @@ export function batch(ir, groups, diag) {
               transform[1] * texU + transform[4] * texV + transform[7]);
           } else b.uv.push(texU, texV);
           if (shaderColor) b.col.push(srgbToLinear(C[i * 4]), srgbToLinear(C[i * 4 + 1]), srgbToLinear(C[i * 4 + 2]), C[i * 4 + 3]);
+          else if (multiplier) {
+            mixed.fromArray(C, i * 4).convertSRGBToLinear().multiply(multiplier).convertLinearToSRGB();
+            b.col.push(mixed.r, mixed.g, mixed.b, C[i * 4 + 3]);
+          } else if (tint) b.col.push(tint[0], tint[1], tint[2], 1);
           else if (useColor) b.col.push(C[i * 4], C[i * 4 + 1], C[i * 4 + 2], C[i * 4 + 3]); else b.col.push(1, 1, 1, 1);
           if (custom) for (const { c, src, k, vid } of custom) for (let j = 0; j < c.size; j++) c.data.push(src && j < k ? src[i * k + j] : vid ? i : 0);
           if (b.morph) b.mv.push(i);

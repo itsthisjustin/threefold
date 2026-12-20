@@ -315,6 +315,18 @@ the compiler doesn't read (`packages/scene/normalize.mjs:114` errors on every
 
 ## R3: things that move in numbers
 
+### Current compiler coverage
+
+| Feature | Existing path | Remaining work and how to verify it |
+| --- | --- | --- |
+| Instance colors | [Static batches and shader attributes](authoring.md#instanced-meshes) preserve authored colors. | Use the five-bar fixture as a reference for future render paths. Verify both the rendered colors and the generated buffers. |
+| Hardware instancing | The [mesh backend](../packages/compiler/backends/defold.mjs) emits expanded buffers. Defold documents [instancing](https://defold.com/manuals/material/) with local-space models and per-instance attributes. | First prototype a shared model with different transforms and colors on the pinned Bob version. Measure draw calls with the profiler and resource bytes at 1, 100 and 1,000 copies. Check shadows and culling before selecting the path automatically. Keep expansion for incompatible shaders. |
+| Changing geometry | [Dynamic buffers](components.md#editing-mesh-and-texture-resources-at-runtime) already support mesh and texture updates. | Compare the cost of updating a buffer against moving instances independently on device. |
+| Blended poses | Defold supports [model animation layers](https://defold.com/manuals/model/). The SDK samples clips and drives joints through its own mesh path. | Check whether model import preserves required pivots, materials and bone IDs before using native layers. Compare poses against the Three.js mixer as described in R4. |
+| Camera-dependent detail | The scene traversal visits visible children. A Three.js LOD with several visible levels can export overlapping geometry. | Exercise a near and far view and a camera crossing the threshold. Verify one active level per object independently of chunk loading. |
+
+### Proposed runtime work
+
 - **Dynamic instances:** `InstancedMesh` with
   `userData.threefold.instances = 'dynamic'` stays instanced: one mesh
   resource, one draw through Defold's per-instance attributes (local-space

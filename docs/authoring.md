@@ -12,6 +12,24 @@ ThreeFold scenes and assets are standard JavaScript or TypeScript modules that b
 - **Stable IDs:** give every gameplay-relevant object a stable `id` (`[A-Za-z0-9_]+`).
 - **Share materials:** instantiate each `MeshStandardMaterial` once and reuse it. Static geometry batches per `(material, zone, motion group)`.
 
+## Instanced meshes
+
+Use `THREE.InstancedMesh.setMatrixAt()` and `setColorAt()` while building a scene.
+With a standard material the compiler bakes each tint into the batch's color
+stream. When the material enables vertex colors, the two RGB values multiply
+in linear space and the vertex alpha stays unchanged. Instances can share a
+material and batch even when their colors differ.
+
+Run `bin/threefold inspect scenes/instances.js --json` and check `instancing`.
+Each InstancedMesh reports its ID, count, whether it has colors, and how it
+was translated. `expanded-static` bakes transforms into ordinary geometry.
+`expanded-shader` repeats instance attributes per vertex for a custom shader.
+Both paths duplicate vertices. A single batch can still use memory proportional
+to the number of instances. Individual transforms and tints are fixed at build time.
+
+Compare the [five bars](../scenes/instances.js) with
+`bin/threefold compare scenes/instances.js --views palette`.
+
 ## Source module exports
 
 A source file default-exports `(params) => THREE.Object3D` (or an `Object3D` directly), and may also export:

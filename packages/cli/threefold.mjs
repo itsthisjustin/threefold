@@ -470,6 +470,9 @@ commands.inspect = async ({ pos, sets }) => {
   const out = {
     id: spec.id, source: spec.file, params: spec.params, stats: c.stats, timing: c.timing,
     saveKey: Object.values(c.objects).some(o => o.persistent) ? c.saveKey ?? spec.id : undefined,
+    instancing: c.ir.nodes.filter(n => n.instances != null).map(n => ({
+      id: n.id, count: n.instances, colors: n.instanceColors, representation: n.mesh ? 'expanded-shader' : 'expanded-static',
+    })),
     zones: c.ir.zones, materials: Object.values(c.ir.materials).map((m) => ({ id: m.id, source: m.source })),
     motion_groups: [...c.groups.values()].map((g) => ({ id: g.id, parent: g.parent, zone: g.zone })),
     batches: c.batches.map((b) => ({ id: b.id, group: b.group, zone: b.zone, material: b.material, triangles: b.triangles, sources: b.sources.length })),
@@ -479,6 +482,7 @@ commands.inspect = async ({ pos, sets }) => {
   emit(out, () => {
     const s = c.stats;
     console.log(`${spec.id}: ${s.triangles} triangles, ${s.meshes} meshes -> ${s.batches} batches${s.unlit_batches ? ` + ${s.unlit_batches} unlit (points, lines, sprites)` : ''} = ${s.draw_calls} draw calls, ${s.motion_groups} motion groups, ${s.collision_shapes} collision shapes in ${s.collision_bodies} bodies, ${s.materials} materials, ${s.lights} lights, ${s.zones} zones`);
+    for (const inst of out.instancing) console.log(`  ${inst.id}: ${inst.count} instances (${inst.representation}${inst.colors ? ', per-instance colors' : ''})`);
     if (out.saveKey) console.log('Save key:', out.saveKey);
     console.log('zones:', Object.keys(c.ir.zones).join(', ') || '(none)');
     console.log('motion groups:'); for (const g of out.motion_groups) console.log(`  ${g.id}${g.parent ? ` (in ${g.parent})` : ''}`);

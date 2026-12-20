@@ -711,14 +711,21 @@ export function normalize(root, opts = {}) {
       const modes = ids.map((m) => ir.materials[m].uv);
       const uvMode = (raw?.uv) || (modes.includes('world') ? 'world' : modes.includes('box') ? 'box' : 'keep');
       const ws = new THREE.Vector3(); obj.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), ws);
+      if (obj.isInstancedMesh) {
+        node.instances = obj.count;
+        node.instanceColors = !!obj.instanceColor;
+      }
       if (obj.isInstancedMesh && !shaderInstanced) {
         const gid = geometryId(obj.geometry, where, uvMode === 'world' ? 'box' : uvMode, ws, obj.matrixWorld);
-        if (obj.instanceColor) diagnostics.push({ level: 'warning', code: 'instance-color', node: where, message: 'InstancedMesh.instanceColor is ignored; instances are expanded with the shared material.' });
-        node.instances = obj.count;
+        const tint = obj.instanceColor ? new THREE.Color() : null;
         for (let i = 0; i < obj.count; i++) {
           const m = new THREE.Matrix4(); obj.getMatrixAt(i, m);
           const w = obj.matrixWorld.clone().multiply(m);
           const inst = { id: uniqueId(`${id}_${i}`), type: 'InstancedMesh.instance', parent: id, matrix: arr(m), world: arr(w), zone, motion: 'static', group: node.group, mesh: { geometry: gid, materials: ids } };
+          if (tint) {
+            obj.getColorAt(i, tint);
+            inst.mesh.instance_color = srgb(tint);
+          }
           ir.nodes.push(inst);
         }
       } else {

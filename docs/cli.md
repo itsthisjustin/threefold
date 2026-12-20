@@ -1,6 +1,6 @@
 # CLI Reference
 
-Invoke via `threefold <command> [args] [--json]` (after `npm link` or inside a scaffolded project with `npx threefold`) or `bin/threefold` inside the ThreeFold repository.
+[Install with your agent](https://threefold.build/#agents) or follow the [terminal instructions](getting-started.md#1-install-threefold-once). Use `threefold <command> [args] [--json]` on PATH, `npx threefold` inside an installed game, or `bin/threefold` for SDK development.
 
 Use `--json` with commands such as `list`, `describe`, `validate`, `tour`, and `evidence`. Help and preview messages are plain text.
 
@@ -18,9 +18,11 @@ Use `--json` with commands such as `list`, `describe`, `validate`, `tour`, and `
 
 | Command | Description |
 |---|---|
-| `init [dir] [--quickstart id] [--set key=value] [--force]` | Creates a project linked to this SDK. Bellwether is the default (`package.json`, `scenes/main.js`, `scenes/scripts/terminal.ts`, `AGENTS.md`, `CLAUDE.md`, `.agents/skills/threefold/SKILL.md`). |
+| `init [dir] [--quickstart id] [--set key=value] [--force]` | Creates a project pinned to the installed SDK version. Bellwether is the default (`package.json`, `scenes/main.js`, `scenes/scripts/terminal.ts`, `AGENTS.md`, `CLAUDE.md`, `.agents/skills/threefold/SKILL.md`). |
 | `skill [show\|install [dir]]` | Shows the Agent Skill path or installs `SKILL.md` (`--claude` for `~/.claude/skills/threefold`, `--project` for `.agents/skills/threefold`, default `~/.agents/skills/threefold`). |
-| `doctor` | Verifies Java, `bob.jar`, Node, `three`, `playwright-core`, headless Chromium, and the preview project. |
+| `--version` | Prints the SDK version. |
+| `setup [--no-browser]` | Prepares the Defold builder and the matching Chromium for screenshots and tests. Use `--no-browser` to skip Chromium. |
+| `doctor` | Checks Java 25+, the builder, Node.js, dependencies, headless Chromium and the preview project. |
 
 ## Discovery
 

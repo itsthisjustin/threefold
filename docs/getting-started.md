@@ -2,7 +2,9 @@
 
 ThreeFold translates **Three.js** scenes and **TypeScript** gameplay scripts into native **Defold** games, then builds, renders, and playtests them from the command line.
 
-## 1. Install with a coding agent
+## 1. Install ThreeFold once
+
+### Install with a coding agent
 
 [Copy the install prompt](https://threefold.build/#agents) and paste it into Codex, Claude Code, Cursor or another agent with terminal access. Your agent checks existing tools, installs the CLI if needed and reports anything missing. You can also [read the prompt as plain text](https://threefold.build/install.txt).
 

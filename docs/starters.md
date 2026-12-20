@@ -4,14 +4,14 @@ Try a game in Defold, keep the parts you like and change the scene in Three.js. 
 
 ## Play a game
 
-After [setup](getting-started.md#1-install-threefold-once), run one of these commands from the SDK checkout. Open the printed URL in a browser. Stop the server with Ctrl-C.
+After [setup](getting-started.md#1-install-threefold-once), run one of these commands in your working folder. Open the printed URL in a browser. Stop the server with Ctrl-C.
 
 ```bash
-bin/threefold play starter.bellwether
-bin/threefold play starter.railway
-bin/threefold play starter.sidescroller
-bin/threefold play starter.skate
-bin/threefold play starter.wave_shooter
+threefold play starter.bellwether
+threefold play starter.railway
+threefold play starter.sidescroller
+threefold play starter.skate
+threefold play starter.wave_shooter
 ```
 
 For a local menu of all five games, run `npm run arcade` from the checkout. It creates fresh projects, installs dependencies and builds each HTML5 release. The menu and games live in `artifacts/arcade/`. Use `npm run arcade:serve` to reopen the built copies or `npm run arcade:build` to rebuild without serving. Open the printed URL to play. The public website and Studio use separate builds.

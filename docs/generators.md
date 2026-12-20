@@ -4,11 +4,11 @@ Studio lets you change a Three.js model or scene, keep a few variations side by 
 
 ## Start with a deck
 
-After [installing the SDK](getting-started.md#1-install-threefold-once), run these commands from the checkout.
+After [installing the SDK](getting-started.md#1-install-threefold-once), run these commands in your working folder.
 
 ```bash
-bin/threefold list generators
-bin/threefold studio deck
+threefold list generators
+threefold studio deck
 ```
 
 Open the printed local URL. Choose a print, change the width and orbit under the board to check the trucks. **New seed** changes only the seed. **Vary settings** also changes dimensions and colors. Choose **Keep variation** to save a thumbnail for this session. Click the thumbnail to restore its parameters. **Undo** and **Redo** move through parameter changes.
@@ -18,7 +18,7 @@ Open the printed local URL. Choose a print, change the width and orbit under the
 - **Save PNG** captures the current Three.js view at the viewport resolution.
 - **Export GLB** saves the visible artwork and compatible animation clips. Game scripts, input mappings, Defold collision behavior and renderer effects stay with the game. For a runtime screenshot, use `threefold render` or a tour.
 
-Studio prints a command you can run in a terminal. Once you have linked the CLI with `npm link`, try this example.
+Studio prints a command you can run in a terminal. Try this example.
 
 ```bash
 threefold init my-game --quickstart skate --set seed=17 --set printStyle=tide --set sky=midnight
@@ -27,7 +27,7 @@ npm install
 npm run studio
 ```
 
-The visual preview runs in Three.js. Stop it with Ctrl-C, then run `npm run play` for the playable Defold build or `npm run tour` for the scripted checks. A customized project keeps the recipe in `scenes/main.js` and the editable scene in `scenes/starter.js`. A plain init places the scene directly in `scenes/main.js`. Keep the SDK checkout in place.
+The visual preview runs in Three.js. Stop it with Ctrl-C, then run `npm run play` for the playable Defold build or `npm run tour` for the scripted checks. A customized project keeps the recipe in `scenes/main.js` and the editable scene in `scenes/starter.js`. A plain init places the scene directly in `scenes/main.js`.
 
 ## Generator library
 
@@ -46,7 +46,7 @@ The visual preview runs in Three.js. Stop it with Ctrl-C, then run `npm run play
 | `gen.dispatch` | `threefold/generators/dispatch` | Radio housing, wear, dial, station list and work order | `bellwether` |
 | `gen.railway` | `threefold/generators/railway` | Branches, stops, train paint, orchard density, season and orders | `railway` |
 
-Use a source ID with `validate`, `inspect`, `render` or `compare`. The `starter.` prefix selects a whole game in the SDK checkout. Use `threefold list quickstarts --json` for the current controls.
+Use a source ID with `validate`, `inspect`, `render` or `compare`. The `starter.` prefix selects a starter game from the SDK. Use `threefold list quickstarts --json` for the current controls.
 
 ```bash
 threefold render gen.deck --views graphic,profile --set printStyle=signal
@@ -57,7 +57,7 @@ threefold tour starter.skate --tour ollie --set seed=17
 
 ## Render a Silverscreen scene
 
-[Open Silverscreen in Studio](https://threefold.build/studio?silverscreen=ocean&t=3) or run `bin/threefold studio silverscreen`. Studio loads [Gökay Aydoğan’s Silverscreen](https://github.com/gokayfem/silverscreen) engine, shaders and textures from the [original site](https://gokayfem.github.io/silverscreen/) in an isolated frame. The hosted Studio requires an internet connection. Both modes require WebGL 2 with floating-point textures for the preview. Some scenes contain flashing light.
+[Open Silverscreen in Studio](https://threefold.build/studio?silverscreen=ocean&t=3) or run `threefold studio silverscreen`. Studio loads [Gökay Aydoğan’s Silverscreen](https://github.com/gokayfem/silverscreen) engine, shaders and textures from the [original site](https://gokayfem.github.io/silverscreen/) in an isolated frame. The hosted Studio requires an internet connection. Both modes require WebGL 2 with floating-point textures for the preview. Some scenes contain flashing light.
 
 Select a scene and a shot, then use the timeline to choose a frame. The counter shows seconds and frames at 24 fps. **Copy link** records the current scene and time. **Save PNG** renders a 1920 × 1080 still regardless of preview resolution. **Open original** opens the author's player with sound controls.
 

@@ -98,6 +98,22 @@ export function passesData(ir, batches, warnings) {
   return { targets, passes };
 }
 
+// Use the positions of the actual emitted triangles in component space.
+// Defold transforms the box with its game object, including rigid animation.
+function meshBounds(b) {
+  if (b.skin || b.morph || b.instances || !b.positions.length) return;
+  const p = b.positions;
+  const bounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < p.length; i += 3) {
+    for (let axis = 0; axis < 3; axis++) {
+      const v = p[i + axis];
+      bounds[axis] = Math.min(bounds[axis], v);
+      bounds[axis + 3] = Math.max(bounds[axis + 3], v);
+    }
+  }
+  return bounds.map(f6);
+}
+
 function bufferJSON(b, uvSwap) {
   const n = b.positions.length / 3;
   const s = (arr, k, map) => {
@@ -409,6 +425,7 @@ export function writeDefold(compiled, opts) {
         tex_params3: [resolved[4] ? ir.materials[b.material]?.light?.intensity ?? 1 : 0, ir.materials[b.material]?.light?.channel ? 1 : 0,
           resolved[5] ? ir.materials[b.material]?.environment?.intensity ?? 1 : 0, ir.materials[b.material]?.environment?.rotation ?? 0],
       },
+      bounds: meshBounds(b),
       cast_shadow: b.cast_shadow,
       skin: b.skin,
       morph,

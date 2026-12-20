@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildComponents } from 'threefold/components';
 import { buildScripts } from '../packages/scripts/build.mjs';
-import { coloredVertices, litVertices, copyVertices, createMesh, replaceMesh, rgba8, setBounds } from 'threefold/stdlib/dynamic';
+import { coloredVertices, litVertices, copyVertices, createMesh, replaceMesh, rgba8, setBounds, setMeshBounds } from 'threefold/stdlib/dynamic';
 
 test('dynamic streams, offsets, ownership, bounds and texture reuse', t => {
   const calls = [];
@@ -22,7 +22,9 @@ test('dynamic streams, offsets, ownership, bounds and texture reuse', t => {
       copy_buffer: (...args) => calls.push(['copy',...args]),
       set_metadata: (...args) => calls.push(['bounds',...args]),
     },
+    go: { get: (mesh,property) => {assert.equal(property,'vertices');return mesh+'-vertices';} },
     resource: {
+      get_buffer: name => name+'-data',
       create_buffer: (...args) => {calls.push(['create',...args]); return 7;},
       set_buffer: (...args) => calls.push(['replace',...args]),
       create_texture: (...args) => {calls.push(['texture',...args]); return 8;},
@@ -58,6 +60,11 @@ test('dynamic streams, offsets, ownership, bounds and texture reuse', t => {
     ['create','/chunk.bufferc',{buffer:dst.data,transfer_ownership:false}],
     ['bounds',src.data,'AABB',bounds,3],['replace',7,src.data],
   ]);
+  setMeshBounds('fence#posts',bounds,.25);
+  assert.deepEqual(calls.at(-1),['bounds','fence#posts-vertices-data','AABB',[-1.25,-4.25,-1.25,1.25,13.25,1.25],3]);
+  setMeshBounds('fence#posts',bounds);
+  assert.deepEqual(calls.at(-1),['bounds','fence#posts-vertices-data','AABB',[-1,-4,-1,1,13,1],3]);
+  for(const padding of [-1,Infinity,NaN]) assert.throws(()=>setMeshBounds('x',bounds,padding),/padding/);
   const tex=rgba8(2,3);
   assert.equal(tex.pixels.length,24);
   const texture=tex.create('/height.texturec');
@@ -76,7 +83,7 @@ test('both compilers accept native stream declarations and lower indexed writes 
   fs.mkdirSync(source);
   const file=path.join(source,'entry.ts');
   fs.writeFileSync(file,`
-    import { rgba8, coloredVertices, replaceMesh } from 'threefold/stdlib/dynamic'
+    import { rgba8, coloredVertices, replaceMesh, setMeshBounds } from 'threefold/stdlib/dynamic'
     export function init() {
       const buf=buffer.create(3,[{name:hash('weight'),type:buffer.VALUE_TYPE_FLOAT32,count:1}])
       const weights=buffer.get_stream(buf,'weight')
@@ -84,6 +91,7 @@ test('both compilers accept native stream declarations and lower indexed writes 
       const mesh=coloredVertices(3)
       mesh.position[8]=weights[0]
       replaceMesh('/field.bufferc',mesh,[-1,-1,-1,1,1,1])
+      setMeshBounds('#grass',[-1,-1,-1,1,1,1],.3)
       const map=rgba8(4,2)
       map.pixels[31]=255
       map.create('/layer.texturec')

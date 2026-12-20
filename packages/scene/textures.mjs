@@ -261,8 +261,20 @@ export function materialTextures(mat) {
   const normal = read('normalMap');
   if (normal) {
     if (!normal.linear) warnings.push('normalMap is tagged sRGB; normal maps are data and are used without colour conversion');
-    textures.normal = { width: normal.width, height: normal.height, data: normal.data, color_space: 'linear', sources: [normal.source], normal_scale: mat.normalScale?.x ?? 1, ...props(normal.t) };
-    if (mat.normalScale && Math.abs(mat.normalScale.x - mat.normalScale.y) > 1e-6) warnings.push(`normalScale (${mat.normalScale.x}, ${mat.normalScale.y}): only a uniform scale is supported; using x`);
+    // GLTFLoader reverses Y when it derives tangents. Preserve both signs
+    // in RG. A negative strength in the native shader selects bump mapping.
+    const { x, y } = mat.normalScale ?? { x: 1, y: 1 };
+    const strength = Math.max(Math.abs(x), Math.abs(y));
+    let data = normal.data;
+    if (x !== strength || y !== strength) {
+      data = new Uint8Array(data);
+      const sx = x / strength, sy = y / strength;
+      for (let i = 0; i < data.length; i += 4) {
+        data[i] = Math.round(127.5 + (data[i] - 127.5) * sx);
+        data[i + 1] = Math.round(127.5 + (data[i + 1] - 127.5) * sy);
+      }
+    }
+    textures.normal = { width: normal.width, height: normal.height, data, color_space: 'linear', sources: [normal.source], normal_scale: strength, ...props(normal.t) };
   }
   // bumpMap: the height (red) goes in the normal map's slot and the shader perturbs the
   // normal per pixel as Three.js does (threefold.fp bump_normal); a normalMap wins, as in Three.js

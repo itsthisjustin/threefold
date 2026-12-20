@@ -32,11 +32,26 @@ export function copyVertices(target: VertexBlock, offset: number, source: Vertex
 
 /** Supply local bounds including any shader displacement before uploading. */
 export function setBounds(block: VertexBlock, bounds: Bounds) {
+  applyBounds(block.data, bounds)
+}
+
+function applyBounds(data: unknown, bounds: Bounds) {
   for (let i=0; i<3; i++) {
     if (!(bounds[i] > -Infinity && bounds[i] <= bounds[i+3] && bounds[i+3] < Infinity))
       throw new Error('Invalid mesh bounds')
   }
-  buffer.set_metadata(block.data, hash('AABB'), bounds, buffer.VALUE_TYPE_FLOAT32)
+  buffer.set_metadata(data, hash('AABB'), bounds, buffer.VALUE_TYPE_FLOAT32)
+}
+
+/** Enable frustum culling on an existing rigid mesh's shared vertex buffer.
+ * Set once on startup and include any wind or shader travel in padding. */
+export function setMeshBounds(mesh: string | url, bounds: Bounds, padding = 0) {
+  if (!(padding >= 0 && padding < Infinity)) throw new Error('Invalid mesh padding')
+  const vertices = go.get(mesh, 'vertices') as hash
+  applyBounds(resource.get_buffer(vertices), padding === 0 ? bounds : [
+    bounds[0]-padding, bounds[1]-padding, bounds[2]-padding,
+    bounds[3]+padding, bounds[4]+padding, bounds[5]+padding,
+  ])
 }
 
 /** Create a private mesh resource. When transferring ownership, discard

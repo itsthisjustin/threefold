@@ -361,6 +361,29 @@ test('DataTexture: bottom-first rows are flipped, linear data is encoded to sRGB
   assert.deepEqual(Array.from(orm.data.subarray(0, 3)), [255, 100, 64], 'occlusion 1, roughness 200*0.5, metallic 255*0.25');
 });
 
+test('signed normal scales survive tangent-free glTF import without changing the shared map', () => {
+  const bytes = new Uint8Array([30, 200, 240, 255, 251, 31, 215, 70]);
+  const normalMap = new THREE.DataTexture(bytes, 2, 1);
+  normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
+  function bake(x, y) {
+    const { textures, warnings } = materialTextures(new THREE.MeshStandardMaterial({
+      normalMap, normalScale: new THREE.Vector2(x, y),
+    }));
+    assert.deepEqual(warnings, []);
+    assert.equal(textures.normal.normal_scale, Math.max(Math.abs(x), Math.abs(y)));
+    return textures.normal;
+  }
+  const original = bake(.74, .74);
+  const flipped = bake(.74, -.74);
+  assert.notEqual(original.id, flipped.id);
+  assert.deepEqual([...flipped.data], [30, 55, 240, 255, 251, 224, 215, 70]);
+  assert.deepEqual([...bake(-1, -1).data], [225, 55, 240, 255, 4, 224, 215, 70]);
+  assert.deepEqual([...bake(-.5, 1).data], [176, 200, 240, 255, 66, 31, 215, 70]);
+  assert.deepEqual([...bake(0, 0).data], [...bytes]);
+  assert.deepEqual([...bytes], [30, 200, 240, 255, 251, 31, 215, 70]);
+  assert.deepEqual([...original.data], [...bytes]);
+});
+
 test('texture problems are reported, not silently dropped', () => {
   const canvasTex = new THREE.CanvasTexture({ width: 4, height: 4 });
   const w = materialTextures(new THREE.MeshStandardMaterial({ map: canvasTex, bumpMap: new THREE.DataTexture(new Uint8Array(4), 1, 1) })).warnings.join('\n');
@@ -860,6 +883,21 @@ test('only designated materials receive rain, with a bounded scalar response', (
   assert.equal(Object.values(road(.8).materials)[0].rain_exposure, .8);
   assert.equal(Object.values(road().materials)[0].rain_exposure, undefined);
   for (const x of [-.01, 1.01, '0.5', NaN]) assert.ok(road(x).diagnostics.some(d => d.code === 'rain-exposure'));
+});
+
+test('rigid batch bounds use emitted positions in component space', async t => {
+  const {writeDefold} = await import('../packages/compiler/backends/defold.mjs');
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-bounds-'));
+  t.after(() => fs.rmSync(project, {recursive:true, force:true}));
+  const b = builder(), material = new THREE.MeshStandardMaterial();
+  b.moving('leaf', [12, 5, -8], () => {
+    b.box(material, [1, 2, 3], 2, 2, 2);
+    b.box(material, [-3, 1, 2], 2, 4, 2);
+  });
+  const scene = compile(normalize(b.root,{id:'localBox'}));
+  writeDefold(scene,{project,views:{front:{}},lighting:{point_lights:[]}});
+  const lua = fs.readFileSync(path.join(project,'main/generated/scene.lua'),'utf8');
+  assert.match(lua,/bounds = \{ -4, -1, 1, 2, 3, 4 \}/);
 });
 
 test('opaque DoubleSide emits dedicated depth and colour tags without duplicating geometry', async () => {

@@ -88,7 +88,10 @@ export function plantTextures() {
   const relief = new Uint8Array(pigment.length);
   // Leave a tangent-space neutral normal in unused space for distant mips.
   new Uint32Array(relief.buffer).fill(new Uint32Array(Uint8Array.of(128, 128, 255, 255).buffer)[0]);
-  const rough = new Uint8Array(pigment.length).fill(255);
+  // glTF shares roughness (G) and metalness (B). Packing here also keeps
+  // GLTFExporter from drawing a raw DataTexture onto a browser canvas.
+  const rough = new Uint8Array(pigment.length);
+  new Uint32Array(rough.buffer).fill(new Uint32Array(Uint8Array.of(255, 255, 0, 255).buffer)[0]);
   const height = new Float32Array(size * size);
   const masks = new Map();
   for (const [tile, kind] of tiles.entries()) {
@@ -165,9 +168,10 @@ export function plantTextures() {
       relief[off+3] = 255;
     }
   }
+  const mr = texture(rough, 'roughness + metalness');
   return cached = {
     map: texture(pigment, 'pigment', true),
     normalMap: texture(relief, 'veins'),
-    roughnessMap: texture(rough, 'roughness'),
+    roughnessMap: mr, metalnessMap: mr,
   };
 }

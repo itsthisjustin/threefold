@@ -111,6 +111,8 @@ test('Shared atlas preserves smooth leaf UVs, hedge cores and unmapped boards', 
   assert.equal(hedge.material.map, map);
   assert.equal(hedge.material.normalMap, normalMap);
   assert.equal(hedge.material.roughnessMap, roughnessMap);
+  assert.equal(hedge.material.metalnessMap, roughnessMap);
+  assert.ok(roughnessMap.image.data.every((v, i) => (i % 4 !== 2) || v === 0));
   assert.equal(normalMap.colorSpace, THREE.NoColorSpace);
   assert.equal(roughnessMap.colorSpace, THREE.NoColorSpace);
   const { uv, plantUv, organ } = hedge.geometry.attributes;

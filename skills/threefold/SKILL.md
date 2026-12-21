@@ -1,6 +1,6 @@
 ---
 name: threefold
-description: Build, compile, and verify 3D native Defold games using Three.js scenes and TypeScript gameplay scripts via the ThreeFold CLI. Use when creating or editing ThreeFold scenes, assets, gameplay scripts, tours, or scaffolding a new ThreeFold game project.
+description: Build and verify ThreeFold games with Three.js scenes, TypeScript gameplay and Defold. Use for scaffolding, assets, scripts, tours and platform builds, including native iOS builds for iPhone and iPad.
 ---
 
 # ThreeFold
@@ -8,6 +8,17 @@ description: Build, compile, and verify 3D native Defold games using Three.js sc
 ThreeFold compiles **Three.js** worlds (geometry, PBR materials, lights, light probes, glTF, animations, rigs, skinning, morph targets, sound, viewmodels) and **TypeScript gameplay scripts** into native **Defold** resources, then verifies them headlessly from the command line (HTML5 + native desktop builds, browser vs Defold visual diffs, scripted gameplay tours, and deterministic input replays).
 
 Three.js, Node, and TypeScript are development tools only. Nothing from them runs in the shipped game except the Lua compiled from your scripts.
+
+## Choose the shipping platform before building
+
+Use the destination the user requested. Clarify it if the choice affects delivery and is unclear. ThreeFold's two CLI build targets are shortcuts. Defold can package the exported project for additional platforms.
+
+- **Host desktop** — run `threefold build --target native` from the game root.
+- **Browser** — run `threefold build --target html5`. A web tour (`--target defold`) proves browser behavior only.
+- **iPhone or iPad** — run `threefold build --project-only` and package `.build/project` with Bob. Use `arm64_sim-ios` for Simulator or `arm64-ios` for a physical device. Follow [Native iOS](#native-ios) to check the bundle and launch it on the requested target. A simulator launch proves only the simulator build.
+- **Other Defold platforms** — run `threefold build --project-only`, then use the target's Defold toolchain and verify on that target.
+
+If native packaging or launch is blocked, report the failed step, the specific blocker and what remains unverified. Get explicit approval before substituting a WebView or any HTML5 wrapper.
 
 ## Game source
 
@@ -27,8 +38,8 @@ implement reusable support in the SDK with a test and expose it to game authors.
 Otherwise report the limitation before taking a native approach. Keep engine Lua
 and shader implementation in the SDK unless the user explicitly requests a custom host.
 
-Build a complete game with `threefold build` from the game root. Declare the
-scene and title in `threefold.config.ts`. Use scene scripts by default.
+Declare the scene and title in `threefold.config.ts` at the game root.
+Use scene scripts by default.
 Configure HUD, assets, input and effects there as needed. A custom TypeScript
 `main` replaces player and object script dispatch. Let the SDK generate the
 collection and resources. See `docs/components.md` in the SDK.
@@ -225,6 +236,76 @@ Use `input.hold` with either `seconds` or `until`. In `input.until`, `until` and
 - **Steps:** `walk`, `look`, `use`, `input` (`press`, `hold`, `mouse`, `wheel`, `point`, `click`, `touch`, `fingers`, `gamepad`), `until` (wait for matching Defold state), `settle`, `wait`, `assert`, `screenshot`, `view`, `camera`, `player`, `interact`, `flashlight`, `animation`, `reset`, `reload`, `fps`.
 - **Use `walk` + `look` + `use` (or `input`) to prove gameplay**, not `player` (teleport) or `interact` (setup/inspection only).
 - **Write paired tours:** intended path, alternative path, failure cases (what must NOT work), recovery, reset, and persistence (`reload`). Break the feature on purpose once to verify the tour actually fails.
+
+## Native iOS
+
+On a Mac with Xcode, use the absolute `java` and `bob.jar` paths from `threefold doctor --json` as `JAVA` and `BOB`. Set `IOS_BUNDLE_ID` to the project's iOS identifier. Run the blocks in the same Bash session from the game root. Keep the iOS settings outside the generated project.
+
+**Choose one destination.** For Simulator on Apple silicon, use these settings.
+
+```bash
+target=(--platform arm64_sim-ios --architectures arm64_sim-ios)
+EXPECTED=IOSSIMULATOR
+```
+
+For a physical iPhone or iPad, **get approval before signing**. Use the matching identity and absolute provisioning profile path for the approved device build.
+
+```bash
+target=(--platform arm64-ios --architectures arm64-ios
+        --identity "${IDENTITY:?}" --mobileprovisioning "${PROFILE:?}")
+EXPECTED=IOS
+```
+
+**Export and package.** Keep `--entry game` for the playable entry. For a release, use `--variant release` in both commands.
+
+```bash
+set -eu
+threefold build --project-only --variant debug --entry game
+OUT=$(mktemp -d "$PWD/.build/ios.XXXXXXXX")
+printf '[ios]\nbundle_identifier = %s\n' "${IOS_BUNDLE_ID:?}" > "$OUT/ios.settings"
+(
+  cd .build/project
+  "$JAVA" -cp "$BOB" com.dynamo.bob.Bob --variant debug "${target[@]}" \
+    --settings "$OUT/ios.settings" --bundle-output "$OUT" resolve build bundle
+)
+```
+
+**Check the new bundle before installing.** Verify the actual Defold executable and all four nonempty game files even if Bob reported success. Stop on any failed check.
+
+```bash
+set -eu
+apps=("$OUT"/*.app)
+test "${#apps[@]}" -eq 1
+APP=${apps[0]}
+ID=$(plutil -extract CFBundleIdentifier raw -o - "$APP/Info.plist")
+test "$ID" = "$IOS_BUNDLE_ID"
+EXE="$APP/$(plutil -extract CFBundleExecutable raw -o - "$APP/Info.plist")"
+test -x "$EXE"
+xcrun lipo -verify_arch arm64 "$EXE"
+xcrun vtool -show-build "$EXE" | grep -E "platform +$EXPECTED$"
+strings -a "$EXE" | grep -F 'Defold Engine' >/dev/null
+for file in game.projectc game.arci game.arcd game.dmanifest; do
+  test -f "$APP/$file"
+  test -s "$APP/$file"
+done
+```
+
+**Install and launch the checked app.** Set `SIM` to the chosen UDID from `xcrun simctl list devices available`.
+
+```bash
+xcrun simctl bootstatus "$SIM" -b
+xcrun simctl install "$SIM" "$APP"
+xcrun simctl launch --terminate-running-process "$SIM" "$ID"
+```
+
+For an approved physical device, set `DEVICE` from `xcrun devicectl list devices` and use these commands in place of `simctl`.
+
+```bash
+xcrun devicectl device install app --device "$DEVICE" "$APP"
+xcrun devicectl device process launch --terminate-existing --device "$DEVICE" "$ID"
+```
+
+Confirm the game stays open and presents a playable frame. Inspect the device screen. On Simulator, run `xcrun simctl io "$SIM" screenshot "$OUT/launch.png"` and open the PNG. Report the target, bundle checks and launch result. A PID alone is insufficient.
 
 ## Not implemented yet (do not invent or call)
 

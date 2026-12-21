@@ -25,8 +25,19 @@ implement reusable support in the SDK with a test and expose it to game authors.
 Otherwise report the limitation before taking a native approach. Keep engine Lua
 and shader implementation in the SDK unless the user explicitly requests a custom host.
 
-Build a complete game with `threefold build` from the game root. Declare the
-scene and title in `threefold.config.ts`. Use scene scripts by default.
+Choose the shipping platform first. From the game root, run
+`threefold build --target native` for the host desktop or
+`threefold build --target html5` for the browser.
+
+For iPhone or iPad, use `threefold build --project-only` and run
+Bob on `.build/project` with `arm64_sim-ios` for Simulator or `arm64-ios` for a
+device. Follow the [iOS instructions](skills/threefold/SKILL.md#native-ios)
+to check the Defold executable and archives and launch the app on the requested
+target. A web tour proves browser behavior only. Report native blockers and get
+explicit approval before substituting a WebView.
+
+Declare the scene and title in `threefold.config.ts` at the game root.
+Use scene scripts by default.
 Configure HUD, assets, input and effects there as needed. A custom TypeScript
 `main` replaces player and object script dispatch. Let the SDK generate the
 collection and resources. See `docs/components.md` in the SDK.

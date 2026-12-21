@@ -67,6 +67,22 @@ test('standalone quickstarts load their own artwork, scripts and tours', async t
   }
 });
 
+test('project skill install refreshes an older copy without changing game instructions', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'threefold-skill-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const skill = path.join(dir, '.agents/skills/threefold/SKILL.md');
+  fs.mkdirSync(path.dirname(skill), {recursive: true});
+  fs.writeFileSync(skill, 'older skill');
+  const instructions = path.join(dir, 'AGENTS.md');
+  fs.writeFileSync(instructions, 'Project-specific shipping instructions');
+  const result = spawnSync(path.join(root, 'bin/threefold'), ['skill', 'install', '--project', '--json'],
+    {cwd: dir, encoding: 'utf8'});
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  assert.equal(fs.realpathSync(JSON.parse(result.stdout).installed), fs.realpathSync(skill));
+  assert.deepEqual(fs.readFileSync(skill), fs.readFileSync(path.join(root, 'skills/threefold/SKILL.md')));
+  assert.equal(fs.readFileSync(instructions, 'utf8'), 'Project-specific shipping instructions');
+});
+
 test('generated saves stay attached to a level, independently of the visuals and scene id', () => {
   const railway = (...args) => cli('inspect','starter.railway','--set','seed=12',...args);
   const map = railway();

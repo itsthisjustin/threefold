@@ -26,8 +26,19 @@ implement reusable support in the SDK with a test and expose it to game authors.
 Otherwise report the limitation before taking a native approach. Keep engine Lua
 and shader implementation in the SDK unless the user explicitly requests a custom host.
 
-Build a complete game with `threefold build` from the game root. Declare the
-scene and title in `threefold.config.ts`. Use scene scripts by default.
+Choose the shipping platform first. From the game root, run
+`threefold build --target native` for the host desktop or
+`threefold build --target html5` for the browser.
+
+For iPhone or iPad, use `threefold build --project-only` and run
+Bob on `.build/project` with `arm64_sim-ios` for Simulator or `arm64-ios` for a
+device. Follow the [iOS instructions](cli.md#native-ios-builds)
+to check the Defold executable and archives and launch the app on the requested
+target. A web tour proves browser behavior only. Report native blockers and get
+explicit approval before substituting a WebView.
+
+Declare the scene and title in `threefold.config.ts` at the game root.
+Use scene scripts by default.
 Configure HUD, assets, input and effects there as needed. A custom TypeScript
 `main` replaces player and object script dispatch. Let the SDK generate the
 collection and resources. See `docs/components.md` in the SDK.
@@ -68,7 +79,7 @@ threefold skill install --claude   # -> ~/.claude/skills/threefold/SKILL.md
 threefold skill install --project  # -> ./.agents/skills/threefold/SKILL.md
 ```
 
-The skill follows the open Agent Skills format (`SKILL.md` with YAML frontmatter) and gives the agent the full authoring/scripting/verification workflow plus explicit guardrails on what is not implemented yet.
+Each installation copies `SKILL.md` from the CLI you run. To refresh an older game's copy after updating its SDK, review local edits first, then run `npx threefold skill install --project` in the game root. This replaces the skill and leaves your game instructions in `AGENTS.md` intact.
 
 ### 3. Machine-readable web docs (`llms.txt`)
 

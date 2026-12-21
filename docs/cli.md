@@ -78,12 +78,23 @@ Headless Chromium uses SwiftShader by default. On macOS, set `THREEFOLD_WEBGL=me
 | Command | Description |
 |---|---|
 | `compile <source> [--force]` | Writes IR to `generated/<id>/` and Defold resources to `preview/`. The installed CLI puts both directories under the game’s `.threefold/work/`. Cached on source import graph, params, and compiler files. |
-| `build [--target native\|html5] [--variant release\|debug] [--entry game\|debug] [--output dir]` | Build the game in `threefold.config.ts`. Defaults to a native release unless the project specifies a target. |
+| `build [--target native\|html5] [--variant release\|debug] [--entry game\|debug] [--output dir]` | Build the game in `threefold.config.ts` for the host desktop or the browser. Defaults to a host desktop release unless the project specifies a target. |
 | `build --project-only [--variant debug] [--entry game]` | Write the managed Defold project to `.build/project` and leave existing bundles alone. The editor can then run Bob for its selected platform. |
 | `build <source>` | Compiles and bundles the Defold project for HTML5 with `bob.jar`. |
 | `render <source> [--target defold\|browser] [--views a,b\|all\|orbit] [--output dir\|file.png] [--no-build]` | Captures screenshots to `artifacts/<id>/<target>/<view>.png` (default target: `defold`). |
 | `play <scene> [--host h] [--port n]` | Builds and serves the playable HTML5 game on localhost by default. |
 | `preview <source> [--port n]` | Starts a live Three.js visual preview without gameplay scripts (reload after edits). |
+
+### Native iOS builds
+
+From the game root, export the playable game with `threefold build --project-only --variant debug --entry game`. Run [Defold’s Bob](https://defold.com/manuals/bob/) in `.build/project`. Use the same value for `--platform` and `--architectures`.
+
+- **Simulator on Apple silicon** — choose `arm64_sim-ios`. Install and launch with `xcrun simctl`.
+- **Physical iPhone or iPad** — choose `arm64-ios`. Get approval before signing. Install and launch with `xcrun devicectl`.
+
+Before installing, check that `CFBundleExecutable` names the Defold engine for the requested platform. Confirm `game.projectc`, `game.arci`, `game.arcd` and `game.dmanifest` are present and nonempty. After launch, inspect a running game frame. The [ThreeFold skill](../skills/threefold/SKILL.md) includes the commands in its **Native iOS** section.
+
+Report simulator and device results separately. A web tour covers the browser only. If native packaging fails, report the blocker and get explicit approval before substituting a WebView.
 
 ### Debug a standalone game
 

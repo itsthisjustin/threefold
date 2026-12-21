@@ -1510,7 +1510,13 @@ export default defineScript<{ light: string; intensity: number }, { on: boolean 
 
 ## Game source
 
-Run \`npm run build\` for the native release or \`npm run build -- --target html5\` for the web.
+Choose the shipping platform first. Use \`npm run build -- --target native\` for this
+desktop or \`npm run build -- --target html5\` for the browser. For iPhone or iPad,
+run \`npx threefold build --project-only\` and follow [Native iOS](.agents/skills/threefold/SKILL.md#native-ios)
+to package \`.build/project\` with Bob, check the bundle and launch it on the target.
+A web tour proves browser behavior only. Report native blockers and get explicit
+approval before substituting a WebView.
+
 Keep project resources in \`threefold.config.ts\`. See \`docs/components.md\` in the SDK checkout.
 Write gameplay, camera logic, UI and saves in TypeScript with \`defineScript\`
 from \`threefold/runtime\`. Follow the existing script binding in \`scenes/main.js\` or its imported starter.
@@ -1624,9 +1630,10 @@ ${installed ? '' : '  test                            the test suite (tests/*.te
 
 build and look
   compile <source> [--force]      IR (generated/<id>/) + Defold resources (preview/)
-  build [--target native|html5]   build threefold.config.ts (default native, --variant release|debug)
+  build [--target native|html5]   build threefold.config.ts for the host desktop or web (--variant release|debug)
     --entry game                  use the normal gameplay entry even in a debug build
-    --project-only                export .build/project without bundling (native target)
+    --project-only                export .build/project for Defold's Bob without bundling
+                                  iOS: use Bob with arm64_sim-ios (Simulator) or arm64-ios (device)
   build <source>                  compile, then bundle with bob (HTML5)
   render <source> [--target defold|browser] [--views a,b|all|orbit] [--output dir|file.png] [--no-build]
                                   screenshots (artifacts/<id>/<target>/<view>.png)

@@ -15,6 +15,9 @@ smallest change that tells causes apart. Change one variable per run.
    - `tests/fixtures/texture_export.js`: textures authored on Three.js
      materials (orientation arrow, DataTexture L, 2×2 repeat,
      roughness/metal halves).
+   - `tests/fixtures/ao.js` checks local ambient occlusion.
+   - `tests/fixtures/shadow_depth.js` checks shadow depth.
+   - `tests/fixtures/thin.js` compares points, lines and sprites with converted geometry.
 3. Fixed this way so far:
    - phantom point lights in the shader;
    - the sun colour not converted to linear;

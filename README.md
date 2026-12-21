@@ -28,7 +28,7 @@ own, and automated playtests you can run after every change.**
   with [built-in behaviors](docs/scripting.md#standard-library-stdlib).
 - **Let your coding agent check its own work.** Ask it to redesign a room
   and check that the player can still finish the puzzle. In the
-  [Bellwether starter](scenes/quickstart_bellwether.js), `npm run tour`
+  [Bellwether starter](starters/bellwether.js), `npm run tour`
   runs a scripted playtest in the actual game. It opens a drawer, picks
   up a fuse, checks the inventory and tunes the radio. If the new layout
   puts the fuse out of reach, the test tells you which step failed.
@@ -131,7 +131,7 @@ separately from the SDK tests and requires the sibling game checkout.
 A good first prompt in a fresh clone:
 
 > Read AGENTS.md, do the setup until `bin/threefold doctor` passes, then
-> render and tour `scenes/quickstart_bellwether.js` and show me the screenshots.
+> render and tour `starter.bellwether` and show me the screenshots.
 
 ## Documentation & Website
 

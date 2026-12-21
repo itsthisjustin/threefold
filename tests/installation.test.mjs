@@ -67,6 +67,12 @@ test('the published layout compiles the Bellwether starter including TypeScript 
   const lua = fs.readFileSync(path.join(game,'.threefold/work',generated),'utf8');
   assert.match(lua, /\["lua_modules\.threefold\.stdlib\.atlas"\]\s*=\s*function/);
   assert.equal(fs.existsSync(path.join(sdk,generated)), false);
+  const preview = JSON.parse(run(game,cli,'clean','--dry-run','--json'));
+  assert.ok(preview.bytes > 0);
+  assert.deepEqual(JSON.parse(run(game,cli,'clean','--json')), { ...preview, dryRun: false });
+  assert.equal(JSON.parse(run(game,cli,'clean','--dry-run','--json')).bytes, 0);
+  run(game,cli,'compile','scenes/main.js');
+  assert.equal(fs.readFileSync(path.join(game,'.threefold/work',generated),'utf8'), lua);
   // The production package must resolve the same shared colors and runtime
   // modules as the source checkout, including examples with TS behaviors.
   for (const file of ['main/shaders/threefold_color.glsl', 'preview/threefold/runtime/spawn.lua',

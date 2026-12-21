@@ -26,7 +26,7 @@ export function stageArcade(projects, dest = output) {
   fs.cpSync(path.join(branding, 'fonts'), path.join(dest, 'fonts'), { recursive: true });
   fs.copyFileSync(path.join(branding, 'logo.webp'), path.join(dest, 'images/logo.webp'));
   for (const { id, bundle } of entries) {
-    fs.copyFileSync(path.join(root,'scenes/sounds',id,'CREDITS.md'), path.join(dest,'credits',id+'.md'));
+    fs.copyFileSync(path.join(root,'starters/sounds',id,'CREDITS.md'), path.join(dest,'credits',id+'.md'));
     fs.cpSync(bundle, path.join(dest,id), {recursive:true,filter:file=>!path.basename(file).startsWith('.')});
   }
   fs.writeFileSync(path.join(dest,'games.json'), JSON.stringify(entries.map(({ bundle, ...entry }) => entry), null, 2)+'\n');

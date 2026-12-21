@@ -996,7 +996,7 @@ commands.evidence = async ({ pos, flags, sets }) => {
 // --- recoverable checkpoints ---
 
 const CHECKPOINTS = path.join(ROOT, '.threefold', 'checkpoints');
-const SOURCE_DIRS = ['packages', 'scenes', 'assets', 'tests', 'preview/threefold', 'preview/main', 'preview/input', 'main', 'bin', 'docs', 'recordings'];
+const SOURCE_DIRS = ['packages', 'starters', 'scenes', 'assets', 'tests', 'preview/threefold', 'preview/main', 'preview/input', 'main', 'bin', 'docs', 'recordings'];
 
 function git(args, opts = {}) { const r = spawnSync('git', args, { cwd: ROOT, encoding: opts.encoding ?? 'utf8', maxBuffer: 256 * 1024 * 1024 }); return r.status === 0 ? r.stdout : null; }
 
@@ -1383,14 +1383,15 @@ commands.init = async ({ pos, flags, sets }) => {
   }, null, 2) + '\n'));
 
   if (choice !== 'room') {
-    const files = starter.files ?? ['lib/showcase.js', 'showcase_' + choice + '.js', 'scripts/round.ts', 'scripts/' + choice + '.ts'];
+    const entry = builtInSource('starter.' + choice);
+    const source = path.dirname(entry);
     const soundDir = 'sounds/' + choice;
-    const audio = fs.existsSync(path.join(SDK, 'scenes', soundDir))
-      ? fs.readdirSync(path.join(SDK, 'scenes', soundDir)).filter(f => /\.(ogg|wav|md)$/i.test(f)).sort().map(f => soundDir + '/' + f)
+    const audio = fs.existsSync(path.join(source, soundDir))
+      ? fs.readdirSync(path.join(source, soundDir)).filter(f => /\.(ogg|wav|md)$/i.test(f)).sort().map(f => soundDir + '/' + f)
       : [];
-    for (const file of ['quickstart_' + choice + '.js', 'lib/soundtrack.js', ...files, ...audio]) {
-      const dest = file.startsWith('quickstart_') ? (custom ? 'starter.js' : 'main.js') : file;
-      created.push(write('scenes/' + dest, fs.readFileSync(path.join(SDK, 'scenes', file))));
+    for (const file of [path.basename(entry), 'lib/soundtrack.js', ...starter.files, ...audio]) {
+      const dest = file === path.basename(entry) ? (custom ? 'starter.js' : 'main.js') : file;
+      created.push(write('scenes/' + dest, fs.readFileSync(path.join(source, file))));
     }
     if (custom) {
       created.push(write('scenes/main.js', `// Studio recipe. Edit the values here or override them with --set.
@@ -1605,6 +1606,7 @@ usage: threefold <command> [args] [--json]
 
 project & agents
   init [dir] [--quickstart id] [--set key=value] [--force]  scaffold a game (default: bellwether)
+  clean [--dry-run]               clear compiler caches and Bob intermediates in this checkout or game
   list quickstarts                available starter games
   play <scene> [--host h] [--port n]         build and serve the playable Defold HTML5 bundle locally
   skill [show|install [dir]]      show or install the portable ThreeFold Agent Skill (--claude | --project)
@@ -1693,6 +1695,17 @@ async function main() {
   // the toolchain check and the material inventory
   if (TOOLCHAIN_COMMANDS.has(cmd)) return runToolchainCommand(cmd, rest);
   JSON_OUT = rest.includes('--json'); // malformed --set must also report JSON
+  if (cmd === 'clean') {
+    if (rest.some(arg => arg !== '--dry-run' && arg !== '--json')) die(2, 'usage: threefold clean [--dry-run] [--json]');
+    const { clean } = await import('./clean.mjs');
+    let result;
+    try { result = clean(CWD, rest.includes('--dry-run')); }
+    catch (error) { die(1, error.message); }
+    return emit(result, () => {
+      for (const item of result.targets) console.log('  ' + item.path + ' (' + item.files + ' files)');
+      console.log((result.dryRun ? 'Would remove ' : 'Removed ') + result.bytes + ' bytes from ' + result.root);
+    });
+  }
   const args = parseArgs(rest);
   JSON_OUT ||= !!args.flags.json;
   if (Object.hasOwn(args.flags, 'viewport')) {

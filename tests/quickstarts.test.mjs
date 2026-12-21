@@ -117,7 +117,7 @@ test('unknown quickstarts fail before creating a project', () => {
 
 test('Bellwether workbench exposes only one surface at each plank', async () => {
   const { Raycaster, Vector3 } = await import('three');
-  const { default: depot } = await import('../scenes/quickstart_bellwether.js');
+  const { default: depot } = await import('../starters/bellwether.js');
   const scene = depot();
   scene.updateMatrixWorld(true);
   // Sample the clear end of the bench, away from the vise and tools.
@@ -132,8 +132,8 @@ test('Bellwether workbench exposes only one surface at each plank', async () => 
 test('evidence checks Bellwether batching and reads and writes the calling project’s artifacts', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'threefold-evidence-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const scene = path.join(root, 'scenes/quickstart_bellwether.js');
-  const art = path.join(dir, 'artifacts/quickstart_bellwether');
+  const scene = path.join(root, 'starters/bellwether.js');
+  const art = path.join(dir, 'artifacts/bellwether');
   fs.mkdirSync(path.join(art, 'tour-terminal-defold'), { recursive: true });
   fs.writeFileSync(path.join(art, 'tour-terminal-defold/tour.json'), '{"ok":true,"fingerprint":"old"}');
   const result = spawnSync(path.join(root, 'bin/threefold'), ['evidence', scene, '--json'], { cwd: dir, encoding: 'utf8' });

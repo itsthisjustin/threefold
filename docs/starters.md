@@ -2,6 +2,11 @@
 
 Try a game in Defold, keep the parts you like and change the scene in Three.js. All five examples use TypeScript for gameplay. They share the SDK’s compiler and renderer. Each game owns its controls, objectives and artwork.
 
+In the SDK checkout, the five games live in `starters/`. Each entry point is
+`starters/<id>.js`. The `scenes/` folder holds focused SDK examples
+and regression scenes. In a game created with `threefold init`, edit
+`scenes/main.js` and its neighboring files.
+
 ## Play a game
 
 After [setup](getting-started.md#1-install-threefold-once), run one of these commands in your working folder. Open the printed URL in a browser. Stop the server with Ctrl-C.

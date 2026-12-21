@@ -7,7 +7,7 @@ import { addSounds } from './lib/soundtrack.js';
 import { railHud } from './railway/hud.js';
 
 export { params };
-export const id = 'quickstart_railway';
+export const id = 'railway';
 // Changing livery or season keeps the same work order and excavations.
 export const saveKey = ({seed}) => 'orchard_v1_' + seed;
 export const stage = false;

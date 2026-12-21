@@ -5,7 +5,7 @@
 /tools/bob.jar
 /tools/bob.jar.*
 
-# Compiler output: reproducible from scenes/ and assets/ (threefold compile)
+# Compiler output: reproducible from starters/, scenes/ and assets/ (threefold compile)
 /generated/
 
 # Screenshots and reports written by `threefold render` (default output folder)

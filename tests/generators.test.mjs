@@ -12,7 +12,7 @@ import { builder } from 'threefold/authoring';
 import { applePose, tippingWagon } from '../packages/generators/railway-cargo.mjs';
 import { palette as railwayPalette } from '../packages/generators/railway-art.mjs';
 import { streetPlan } from 'threefold/generators/street';
-import { encounter } from '../scenes/showcase_wave_shooter.js';
+import { encounter } from '../starters/showcase_wave_shooter.js';
 import { spriteSheet, sheet } from 'threefold/generators/sprites';
 import { deck } from 'threefold/generators/deck';
 import { skyline } from 'threefold/generators/skyline';

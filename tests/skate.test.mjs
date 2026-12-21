@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rng } from 'threefold/authoring';
-import { rider, start, pop, advance, ground } from '../scenes/scripts/skateMotion.ts';
-import { course } from '../scenes/skate/park.js';
+import { rider, start, pop, advance, ground } from '../starters/scripts/skateMotion.ts';
+import { course } from '../starters/skate/park.js';
 
 function run(hz = 60) {
   const board = rider(course),

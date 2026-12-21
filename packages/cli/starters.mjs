@@ -40,6 +40,7 @@ export const quickstarts = {
     ),
   },
   wave_shooter: {
+    files: ['lib/showcase.js', 'showcase_wave_shooter.js', 'scripts/round.ts', 'scripts/wave_shooter.ts'],
     controller: 'Move with the left stick or D-pad. Point the right stick to aim and fire. Use the bottom face button for auto fire, left to reload, right to dodge and top to restart. Start pauses or resumes.',
     title: 'Last Stop', view: 'hero',
     ...guides(
@@ -65,7 +66,7 @@ export function builtInSource(id) {
   if (type === 'gen' && Object.hasOwn(generators, name))
     return path.join(ROOT, 'packages/generators', name + '.mjs');
   if (type === 'starter' && Object.hasOwn(quickstarts, name) && name !== 'room')
-    return path.join(ROOT, 'scenes/quickstart_' + name + '.js');
+    return path.join(ROOT, 'starters/' + name + '.js');
 }
 
 export async function studioEntries() {

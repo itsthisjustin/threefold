@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { boots, clips, poses, sheet, spriteMaterial } from '../packages/generators/sprites.mjs';
-import { dashTime, foe, footPose, hitWindow, patrol } from '../scenes/scripts/valeMotion.ts';
+import { dashTime, foe, footPose, hitWindow, patrol } from '../starters/scripts/valeMotion.ts';
 
 const inClip = (tile, name) => {
   const { first, count } = clips[name];

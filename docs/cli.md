@@ -18,6 +18,7 @@ Use `--json` with commands such as `list`, `describe`, `validate`, `tour`, and `
 
 | Command | Description |
 |---|---|
+| `clean [--dry-run] [--json]` | Run from the SDK checkout or a game root. Preview with `threefold clean --dry-run`, then run `threefold clean` to remove compiler caches and Bob build intermediates. Keeps exported project sources, bundles, checkpoints, recordings and artifacts. |
 | `init [dir] [--quickstart id] [--set key=value] [--force]` | Creates a project pinned to the installed SDK version. Bellwether is the default (`package.json`, `scenes/main.js`, `scenes/scripts/terminal.ts`, `AGENTS.md`, `CLAUDE.md`, `.agents/skills/threefold/SKILL.md`). |
 | `skill [show\|install [dir]]` | Shows the Agent Skill path or installs `SKILL.md` (`--claude` for `~/.claude/skills/threefold`, `--project` for `.agents/skills/threefold`, default `~/.agents/skills/threefold`). |
 | `--version` | Prints the SDK version. |

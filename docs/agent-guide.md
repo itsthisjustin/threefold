@@ -105,4 +105,4 @@ A disciplined agent loop in ThreeFold follows four rules:
 > Use the ThreeFold skill to scaffold a new project in `./my-game` with `threefold init`, install dependencies, verify `npx threefold doctor`, and build a small interactive puzzle room with a locked door, a key inside a drawer, and paired tours proving both the happy path and locked-door failure. Render all views and show me the screenshots.
 
 **Working inside the ThreeFold repo:**
-> Read `AGENTS.md`, run `bin/threefold doctor`, then render and tour `scenes/quickstart_bellwether.js` and show me the screenshots.
+> Read `AGENTS.md`, run `bin/threefold doctor`, then render and tour `starter.bellwether` and show me the screenshots.

@@ -1,4 +1,4 @@
-// Calibration fixture for local AO (packages/scene/ao.mjs): small objects in a
+// Calibration fixture for local AO (packages/compiler/ao.mjs): small objects in a
 // corner, under sky light only plus a weak sun, so ambient occlusion is what
 // you see. Compare both targets; THREEFOLD_NO_AO=1 for the same without AO.
 //

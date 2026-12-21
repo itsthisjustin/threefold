@@ -18,7 +18,7 @@ const url = `https://threefold.build/downloads/${file}`;
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'threefold-pack-'));
 try {
   const paths = execFileSync('git', ['ls-files', '-z', '--', 'LICENSE', 'README.md', 'THIRD_PARTY_NOTICES.md',
-    'assets', 'bin/threefold', 'main', 'packages', 'preview', 'scenes', 'skills/threefold', 'stdlib'],
+    'assets', 'bin/threefold', 'main', 'packages', 'preview', 'scenes', 'starters', 'skills/threefold', 'stdlib'],
     { cwd: SDK, encoding: 'utf8' }).split('\0').filter(Boolean);
   // Keep local installation tests useful while new runtime files are
   // unstaged. Explicit paths only, so a scratch scene or generated game
@@ -42,7 +42,7 @@ try {
     fs.copyFileSync(src, path.join(stage, name));
   }
   for (const required of ['preview/game.project',
-    'main/render.render', 'stdlib/player.ts', 'scenes/quickstart_bellwether.js', 'skills/threefold/SKILL.md']) {
+    'main/render.render', 'stdlib/player.ts', 'starters/bellwether.js', 'skills/threefold/SKILL.md']) {
     if (!paths.includes(required)) throw Error(`Missing tracked file ${required}`);
   }
   // Include npm's integrity-pinned dependency graph. All generator dependencies

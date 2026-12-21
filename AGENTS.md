@@ -73,8 +73,8 @@ are all reproducible and git-ignored.
 Start with the Bellwether depot quickstart. The [starter guide](docs/starters.md) maps all five games to their source files, generators and tours. Run `npm run arcade` to build a local menu of release games. Check those files with `npm run arcade:check` (browser controls and save continuity) and `npm run arcade:tours` (all starter tours). The original room remains a regression fixture.
 
 ```bash
-bin/threefold render scenes/quickstart_bellwether.js --views desk,bench
-bin/threefold tour scenes/quickstart_bellwether.js --tour all
+bin/threefold render starter.bellwether --views desk,bench
+bin/threefold tour starter.bellwether --tour all
 bin/threefold list quickstarts
 ```
 
@@ -114,6 +114,7 @@ Use `--json` with commands such as `validate`, `inspect`, and `tour`. Help and p
 | Command | What it does |
 |---|---|
 | `play <scene> [--host h] [--port n]` | Build and serve the Defold game locally. |
+| `clean [--dry-run]` | Preview or clear compiler caches and Bob intermediates. Keeps checkpoints, exports, bundles and evidence. |
 | `init [dir] [--quickstart id] [--set key=value] [--force]` | Defaults to Bellwether. Use `list quickstarts` for choices.  Scaffolds a standalone ThreeFold game project (`package.json`, starter scene, TypeScript script, `AGENTS.md`, `CLAUDE.md`, and `.agents/skills/threefold/SKILL.md`). |
 | `skill [show\|install [dir]]` | Prints or installs the portable ThreeFold Agent Skill (`--claude` for `~/.claude/skills/threefold`, `--project` for `.agents/skills/threefold`, default `~/.agents/skills/threefold`). |
 | `--version` | Prints the installed SDK version. |
@@ -556,7 +557,7 @@ Standard materials keep minification, mip level and magnification filters
 per exported map. For crisp sprites, use `THREE.NearestFilter` for both
 minification and magnification. The compiler warns about clearcoat maps
 and non-repeating wrap modes. The native material repeats at tile edges.
-See `scenes/maps.js` and `scenes/showcase_sidescroller.js`.
+See `scenes/maps.js` and `starters/showcase_sidescroller.js`.
 
 The other maps are translated as Three.js uses them (reference:
 `scenes/surface_maps.js`, `compare`):
